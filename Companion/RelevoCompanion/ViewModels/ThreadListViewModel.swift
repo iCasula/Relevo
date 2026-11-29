@@ -42,8 +42,9 @@ final class ThreadListViewModel {
                     $0.title.localizedStandardContains(query) || ($0.preview?.localizedStandardContains(query) ?? false)
                         || ($0.team?.name.localizedStandardContains(query) ?? false)
                 }
-                if threads.isEmpty { return nil }
             }
+            // A project without threads isn't listed (you start one there from «Nuevo hilo en…»).
+            if threads.isEmpty { return nil }
             // A team's threads go together under the team, most recently active team first.
             let teams = (snapshot.hostTeams ?? []).filter { $0.projectId == project.id }.compactMap { team -> TeamSection? in
                 let members = team.members.compactMap { m in threads.first { $0.id == m.threadId } }

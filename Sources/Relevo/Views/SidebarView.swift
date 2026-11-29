@@ -20,7 +20,9 @@ struct SidebarView: View {
                     }
                 }
                 Section("Proyectos") {
-                    ForEach(store.projects) { project in
+                    // A project without threads isn't listed: ⌘N starts one in the current project, and adding a
+                    // project (again) starts its first thread.
+                    ForEach(store.projects.filter { !store.threads(in: $0.id).isEmpty }) { project in
                         ProjectGroup(project: project)
                     }
                     if store.projects.isEmpty {

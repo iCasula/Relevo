@@ -105,7 +105,8 @@ function renderSidebar() {
     out.push(`<div class="side-section" title="${esc(h.info.reason ?? '')}">${several || !h.info.local ? esc(nameOf(h)) : 'Proyectos'}<span class="host-state">${esc(state)}</span></div>`);
     if (!s) continue;
     if (!s.projects.length) { out.push('<div class="side-empty">Aún no hay proyectos</div>'); continue; }
-    for (const p of s.projects) {
+    // A project without threads isn't listed: you start one there from Nuevo hilo or by adding it again.
+    for (const p of s.projects.filter((x) => s.threads.some((t) => t.projectId === x.id))) {
       const key = `${hostId}/${p.id}`;
       const open = !app.collapsedProjects.has(key);
       out.push(`<div class="proj-row${open ? ' open' : ''}" data-project="${esc(p.id)}" data-host="${esc(hostId)}" title="${esc(p.path)}">`
@@ -114,7 +115,6 @@ function renderSidebar() {
         + `<button class="new-in" data-new-in="${esc(p.id)}" data-host="${esc(hostId)}" title="Nuevo hilo en ${esc(p.name)}">${icon('square.and.pencil', { size: 11 })}</button></div>`);
       if (!open) continue;
       const threads = s.threads.filter((t) => t.projectId === p.id).sort((a, b) => b.updatedAt - a.updatedAt);
-      if (!threads.length) out.push(`<button class="start-thread" data-new-in="${esc(p.id)}" data-host="${esc(hostId)}">Empieza un hilo</button>`);
       // A team's threads together, in the team's order, where its most recent one would be.
       const shown = new Set();
       for (const t of threads) {
