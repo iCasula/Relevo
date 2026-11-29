@@ -731,3 +731,20 @@ test('a new executor works like the others: «Acceso total» if they are, unless
   const src = (await import('node:fs')).readFileSync(new URL('../lib/team.mjs', import.meta.url), 'utf8');
   assert.match(src, /const mode = \['ask', 'autoEdit', 'full'\]\.includes\(changes\.mode\) \? changes\.mode : usual \?\? 'autoEdit';/);
 });
+
+test('a hidden subscription is never chosen for you: not by relays, not as the default; it keeps its threads', () => {
+  const cx = acct('CX', 'codex', ['gpt-6.1-sol']);
+  const api = { ...acct('API', 'codex', ['gpt-6.2-astra']), def: { hidden: true } };
+  const { h } = stand([acct('CL', 'claude', ['opus']), api, cx]);
+  const t = { id: 'T', accountId: 'CL', model: 'opus' };
+  assert.equal(h._usableTarget('API', 'gpt-6.2-astra'), false);
+  assert.deepEqual(h._planTarget(t, { mode: 'smart', tier: 'heavy' }), { accountId: 'CX', model: 'gpt-6.1-sol' });
+  // Not the default for new threads, even if you had chosen it before hiding it.
+  h.settings.defaultAccountId = 'API';
+  assert.equal(P._defaultAccount.call(h).id, 'CL');
+  // The apps hear it (to leave it out of their pickers).
+  const defs = P._accountDefs.call({ state: { accountList: [{ id: 'API', type: 'codex', name: 'Codex API', hidden: true, keyLogin: true }] } });
+  assert.equal(defs[0].hidden, true);
+  assert.equal(defs[0].keyLogin, true);
+  assert.equal(P._defFrom({ hidden: false }, { id: 'API', hidden: true }).hidden, undefined, 'shown again');
+});

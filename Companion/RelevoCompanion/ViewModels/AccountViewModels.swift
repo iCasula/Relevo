@@ -11,7 +11,7 @@ final class LimitsViewModel {
         self.client = client
     }
 
-    var accounts: [RemoteAccount] { client.snapshot?.accounts ?? [] }
+    var accounts: [RemoteAccount] { (client.snapshot?.accounts ?? []).filter { $0.hidden != true } }
     var hasSnapshot: Bool { client.snapshot != nil }
 
     func refresh() async {

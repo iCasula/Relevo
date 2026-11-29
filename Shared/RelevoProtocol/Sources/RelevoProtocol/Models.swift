@@ -86,9 +86,12 @@ public struct RemoteAccount: Codable, Hashable, Identifiable, Sendable {
     public var models: [RemoteModel]
     public var defaultModel: String
     public var refreshing: Bool
+    /// You hid it in Ajustes › Suscripciones (Relevo hosts): it isn't offered, but threads on it keep it.
+    public var hidden: Bool?
 
     public init(id: UUID, kind: String, name: String, agentName: String, symbol: String, tint: String, usesAPIKey: Bool,
-                status: RemoteStatus?, models: [RemoteModel], defaultModel: String, refreshing: Bool) {
+                status: RemoteStatus?, models: [RemoteModel], defaultModel: String, refreshing: Bool, hidden: Bool? = nil) {
+        self.hidden = hidden
         self.id = id
         self.kind = kind
         self.name = name

@@ -420,15 +420,18 @@ export async function codexProbe({ bin, env, cwd }) {
     if (init.error) { status.error = init.error.message; return status; }
     rpc.notify('initialized');
     const acc = await rpc.request('account/read', {});
+    const keyed = acc.result?.account?.type === 'apiKey';
     if (acc.result?.account) {
       status.loggedIn = true;
       status.email = acc.result.account.email ?? null;
-      status.plan = planName(acc.result.account.planType);
+      status.plan = keyed ? 'API de OpenAI · pago por uso' : planName(acc.result.account.planType);
+      // OpenAI doesn't tell an API key its balance: what it spent is in Uso (estimated from the tokens).
+      if (keyed) status.note = 'Sin límites de 5 h ni semanales: cada token se cobra. OpenAI no da el saldo a una API key; el gasto estimado está en Uso y en esta ficha.';
     } else {
       status.loggedIn = false;
       status.error = 'Sin sesión: ejecuta «relevo-host login codex» en el host';
     }
-    if (status.loggedIn) {
+    if (status.loggedIn && !keyed) {
       const rl = await rpc.request('account/rateLimits/read');
       if (rl.result?.rateLimits) {
         status.windows = codexWindows(rl.result.rateLimits);

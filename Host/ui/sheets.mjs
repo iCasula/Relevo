@@ -137,7 +137,7 @@ function drawAccounts(body, state, redraw) {
   if (!state.account || !accounts.some((a) => a.id === state.account)) state.account = accounts[0]?.id ?? null;
   body.className = 'settings-body split';
   const statusIc = (a) => (a.status?.loggedIn === false ? `<span class="st warn">${icon('exclamationmark.circle.fill', { size: 15 })}</span>` : a.status?.loggedIn ? `<span class="st ok">${icon('checkmark.circle.fill', { size: 15 })}</span>` : `<span class="st off">${icon('pause.circle', { size: 15 })}</span>`);
-  body.innerHTML = `<div class="acct-list">${hostPickerHTML(state) ? `<div style="padding:10px 10px 0">${hostPickerHTML(state)}</div>` : ''}<div class="items">${accounts.map((a) => `<button class="acct-item${a.id === state.account ? ' on' : ''}" data-acc="${esc(a.id)}">${badge(a, 18)}<div class="grow"><div class="nm">${esc(a.name)}</div><div class="em">${esc(a.status?.email ?? a.agentName)}</div></div>${statusIc(a)}</button>`).join('')}</div>
+  body.innerHTML = `<div class="acct-list">${hostPickerHTML(state) ? `<div style="padding:10px 10px 0">${hostPickerHTML(state)}</div>` : ''}<div class="items">${accounts.map((a) => `<button class="acct-item${a.id === state.account ? ' on' : ''}${a.hidden ? ' hidden-acc' : ''}" data-acc="${esc(a.id)}">${badge(a, 18)}<div class="grow"><div class="nm">${esc(a.name)}</div><div class="em">${a.hidden ? 'Oculta' : esc(a.status?.email ?? a.agentName)}</div></div>${a.hidden ? `<span class="st off">${icon('eye.slash', { size: 14 })}</span>` : statusIc(a)}</button>`).join('')}</div>
     <div class="bottom"><button class="tb-btn" data-add-acc title="Añadir proveedor">${icon('plus', { size: 13 })}</button><button class="tb-btn" data-del-acc${state.account ? '' : ' disabled'}>${icon('minus', { size: 13 })}</button><span class="grow"></span><button class="btn link small" data-detect>Detectar CLIs</button></div></div>
     <div class="acct-detail" data-detail></div>`;
   bindHostPicker(body, state, redraw);
@@ -178,12 +178,17 @@ function drawAccounts(body, state, redraw) {
       ${HELP[kind] ? `<div class="form-row"><div class="caption">${HELP[kind]}</div></div>` : ''}
       ${(s.windows ?? []).map((w) => `<div class="form-row">${usageBar(w, true)}</div>`).join('')}
       ${s.note ? `<div class="form-row"><div class="caption">${esc(s.note)}</div></div>` : ''}${s.error ? `<div class="form-row"><div class="caption orange">${esc(s.error)}</div></div>` : ''}</div>
+    ${def.type === 'codex' && has(hostId, 'codexKey') ? `<div class="form-section">API key de OpenAI</div>
+    <div class="form-group"><div class="form-row"><input type="password" class="field-input grow" data-codex-key placeholder="${def.keyLogin ? 'Ya usa una API key: pega otra para cambiarla' : 'sk-… (en lugar de tu cuenta de ChatGPT)'}" autocomplete="off"><button class="btn" data-codex-key-save>Usar esta clave</button></div>
+      <div class="form-row"><div class="caption">Codex la guarda en la carpeta de esta suscripción; Relevo no la guarda ni la envía a ningún otro sitio. Con una API key cada token se paga y no hay límites de 5 h ni semanales. Para volver a tu cuenta de ChatGPT, usa Volver a iniciar sesión.</div></div></div>` : ''}
+    ${isAPI || def.keyLogin ? '<div class="form-section">Gasto</div><div class="form-group"><div class="form-row"><div class="caption" data-spend>Calculando…</div></div></div>' : ''}
     <div class="form-section">Modelos</div>
     <div class="form-group">${a.models.filter((m) => m.id !== 'default').length ? a.models.map((m) => `<div class="form-row"><label style="display:flex;gap:8px;align-items:center;min-width:0"><input type="checkbox" class="check" data-model="${esc(m.id)}"${m.hidden ? '' : ' checked'}${m.id === 'default' ? ' disabled' : ''}> <span>${esc(m.name)}</span>${m.detail ? `<span class="caption" style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${esc(m.detail)}</span>` : ''}</label></div>`).join('') : '<div class="form-row caption">Esta suscripción aún no ha dado su lista de modelos.</div>'}
       <div class="form-row"><span class="caption grow">${s.updatedAt ? `Lista del proveedor comprobada ${esc(relative(s.updatedAt))}` : 'Aún no se ha comprobado en esta sesión'}</span><button class="btn small" data-check>Actualizar lista</button></div></div>
     <div class="caption" style="margin:6px 12px 0">Los que desmarques no salen en el menú del modelo del hilo, ni en relevos, comparaciones o sugerencias. Los hilos que ya usan uno lo conservan.</div>
     <div class="form-section">Configuración</div>
-    <div class="form-group"><div class="form-row"><span style="width:120px">Nombre</span><input class="field-input grow" data-f="name" value="${esc(a.name)}"></div>
+    <div class="form-group">${has(hostId, 'hideAccounts') ? `<div class="form-row"><label class="te-check" style="margin:0"><input type="checkbox" class="check" data-hide-acc${a.hidden ? ' checked' : ''}><span><b>Ocultar esta suscripción</b> · no sale al elegir modelo ni en los equipos, y Relevo no la usa para relevos ni la comprueba. Los hilos que ya la usan siguen con ella. Se conserva tal cual: desmárcalo para volver a usarla.</span></label></div>` : ''}
+      <div class="form-row"><span style="width:120px">Nombre</span><input class="field-input grow" data-f="name" value="${esc(a.name)}"></div>
       ${def.type === 'api' && def.preset === 'custom' ? `<div class="form-row"><span style="width:120px">URL de la API</span><input class="field-input grow mono" data-f="baseURL" value="${esc(def.baseURL ?? '')}"></div><div class="form-row"><span style="width:120px">Modelos</span><input class="field-input grow mono" data-f="models" value="${esc((def.models ?? []).join(', '))}"></div>` : ''}
       ${def.type === 'acp' && def.preset === 'custom' ? `<div class="form-row"><span style="width:120px">Ruta del ejecutable</span><input class="field-input grow mono" data-f="command" value="${esc(def.command ?? '')}"></div><div class="form-row"><span style="width:120px">Argumentos ACP</span><input class="field-input grow mono" data-f="args" value="${esc((def.args ?? []).join(' '))}"></div>` : ''}
       <div class="form-row"><span class="grow"></span><button class="btn" data-save-cfg>Guardar cambios</button></div></div>
@@ -198,6 +203,29 @@ function drawAccounts(body, state, redraw) {
   });
   detail.querySelectorAll('[data-check]').forEach((b) => { b.onclick = () => { sendTo(hostId, Client.refreshUsage()); toast('Comprobando…'); }; });
   $('[data-login]')?.addEventListener('click', () => openLogin(hostId, a.id));
+  $('[data-hide-acc]')?.addEventListener('change', async (e) => {
+    const r = await request(hostId, { updateAccount: { accountId: a.id, account: { hidden: e.target.checked } } });
+    toast(r.ok ? (e.target.checked ? `${a.name} oculta` : `${a.name} vuelve a estar disponible`) : r.error);
+    setTimeout(redraw, 400);
+  });
+  $('[data-codex-key-save]')?.addEventListener('click', async (e) => {
+    const key = $('[data-codex-key]').value.trim();
+    if (!key) return;
+    e.currentTarget.disabled = true;
+    const r = await request(hostId, { loginWithKey: { accountId: a.id, key } });
+    $('[data-codex-key]').value = '';
+    toast(r.ok ? `${a.name} usa ahora tu API key de OpenAI` : r.error);
+    setTimeout(redraw, 400);
+  });
+  // What it has spent, estimated from its turns' tokens (an API key's provider doesn't tell its balance).
+  const spend = $('[data-spend]');
+  if (spend) {
+    Promise.all([1, 30].map((days) => request(hostId, { usageReport: { days } }))).then(([d, m]) => {
+      const of = (r) => (r.ok ? (r.usage?.byModel ?? []).filter((x) => x.accountId === a.id).reduce((n, x) => n + (x.cost ?? 0), 0) : null);
+      const [day, month] = [of(d), of(m)];
+      spend.textContent = day === null ? 'No he podido calcularlo' : `Estimado por los tokens: ${usd(day)} en las últimas 24 h · ${usd(month)} en 30 días. El saldo que te queda solo lo ves en la web del proveedor.`;
+    });
+  }
   $('[data-save-key]')?.addEventListener('click', async () => {
     const key = $('[data-key]').value.trim();
     if (!key) return;
@@ -222,6 +250,30 @@ function drawAccounts(body, state, redraw) {
 
 function addAccountMenu(anchor, hostId, state, redraw) {
   const prov = snap(hostId)?.hostProviders ?? { api: [], acp: [] };
+  // Codex with an OpenAI API key (pay per use) instead of a ChatGPT sign-in: a Codex subscription of its own.
+  const addCodexKey = () => {
+    const s = openSheet({ width: 440, body: `<div class="sheet-title">OpenAI API · Codex</div>
+      <div class="sheet-sub">Pega una API key de OpenAI. Codex la guarda en la carpeta de esta suscripción en el host; Relevo no la guarda. Cada token se paga, sin límites de 5 h ni semanales. <a href="https://platform.openai.com/api-keys" target="_blank" rel="noopener">Crear una API key</a></div>
+      <div class="form-group"><div class="form-row"><span style="width:90px">Nombre</span><input class="field-input grow" data-name value="Codex API"></div>
+        <div class="form-row"><span style="width:90px">API key</span><input type="password" class="field-input grow" data-key placeholder="sk-…" autocomplete="off"></div></div>
+      <div class="caption red" data-err></div>
+      <div class="sheet-buttons"><span class="grow"></span><button class="btn" data-no>Cancelar</button><button class="btn primary" data-yes>Añadir</button></div>` });
+    const $ = (q) => s.el.querySelector(q);
+    $('[data-no]').onclick = () => s.close();
+    $('[data-yes]').onclick = async () => {
+      const key = $('[data-key]').value.trim();
+      if (!/^sk-/.test(key)) { $('[data-err]').textContent = 'Una API key de OpenAI empieza por sk-'; return; }
+      $('[data-yes]').disabled = true;
+      $('[data-yes]').innerHTML = '<span class="spinner"></span> Iniciando sesión…';
+      const r = await request(hostId, { addAccount: { account: { type: 'codex', name: $('[data-name]').value.trim() || 'Codex API' } } });
+      if (!r.ok) { $('[data-err]').textContent = r.error; $('[data-yes]').disabled = false; $('[data-yes]').textContent = 'Añadir'; return; }
+      const k = await request(hostId, { loginWithKey: { accountId: r.accountId, key } });
+      state.account = r.accountId;
+      s.close();
+      toast(k.ok ? 'Añadida: Codex con tu API key' : `Añadida, pero ${k.error}. Pega la clave otra vez en su ficha.`);
+      setTimeout(redraw, 500);
+    };
+  };
   const add = async (account) => {
     let apiKey;
     if (account.type === 'api' && account.preset !== 'custom') {
@@ -260,6 +312,7 @@ function addAccountMenu(anchor, hostId, state, redraw) {
   showMenu(anchor, [
     { label: 'Claude', action: () => add({ type: 'claude' }) },
     { label: 'ChatGPT · Codex', action: () => add({ type: 'codex' }) },
+    ...(has(hostId, 'codexKey') ? [{ label: 'OpenAI API · Codex (API key)', action: () => addCodexKey() }] : []),
     { label: 'Gemini (Antigravity)', action: () => add({ type: 'antigravity' }) },
     '-',
     ...prov.api.map((p) => ({ label: p.id === 'custom' ? 'Otra API compatible con Anthropic…' : `${p.name} (API)`, action: () => add({ type: 'api', preset: p.id }) })),
@@ -282,7 +335,7 @@ function drawGeneral(body, state, redraw) {
       <div class="form-row"><div class="l">Si se acaba la cuota<span class="cap">Lo que hace un hilo cuando su agente se queda sin cuota, salvo que el hilo tenga lo suyo (en su menú de modelo). Al relevar, pasa la petición con todo el contexto; al esperar, el mismo agente sigue donde lo dejó cuando se reinicia.</span></div>
         <select class="field" data-set="limitPlan">${opt('ask', 'Avisarme y decidir yo', planMode)}${opt('mostQuota', 'Pasar a la suscripción con más cuota', planMode)}${opt('chain', 'Pasar a las que elija, en orden', planMode)}${opt('wait', 'Esperar a que se reinicie y seguir', planMode)}</select></div>
       ${planMode === 'chain' ? `<div class="form-row"><span class="caption grow">${esc(st.limitPlanSummary ?? '')}</span><button class="btn small" data-edit-chain>Editar orden…</button></div>` : ''}
-      <div class="form-row"><div class="l">Suscripción por defecto</div><select class="field" data-set="defaultAccountId">${opt('', 'La que tenga más cuota libre', st.defaultAccountId ?? '')}${accounts.map((a) => opt(a.id, a.name, st.defaultAccountId)).join('')}</select></div>
+      <div class="form-row"><div class="l">Suscripción por defecto</div><select class="field" data-set="defaultAccountId">${opt('', 'La que tenga más cuota libre', st.defaultAccountId ?? '')}${accounts.filter((a) => !a.hidden || a.id === st.defaultAccountId).map((a) => opt(a.id, a.name, st.defaultAccountId)).join('')}</select></div>
       <div class="form-row"><div class="l">Segundos antes de relevar</div><input type="number" class="field-input" style="width:70px" min="0" max="300" data-set="relayDelay" value="${st.relayDelay ?? 10}"></div>
     </div>
     <div class="form-section">Relevo sugiere</div>
@@ -840,7 +893,7 @@ function openActionsEditor(hostId, projectId) {
 // MARK: - «Varios agentes» (CompareLaunchSheet)
 
 export function openCompare(hostId, threadId, draft = '') {
-  const accounts = (snap(hostId)?.accounts ?? []).filter((a) => a.status?.loggedIn !== false);
+  const accounts = (snap(hostId)?.accounts ?? []).filter((a) => !a.hidden && a.status?.loggedIn !== false);
   const rows = accounts.slice(0, 2).map((a) => ({ accountId: a.id, model: visibleModels(a)[0]?.id ?? 'default' }));
   while (rows.length < 2 && accounts[0]) rows.push({ accountId: accounts[0].id, model: visibleModels(accounts[0])[1]?.id ?? 'default' });
   const project = projectOf(hostId, summaryOf(hostId, threadId)?.projectId);
@@ -888,8 +941,8 @@ export function openCompare(hostId, threadId, draft = '') {
 
 /** «Sin cuota →»: what a member does when its subscription runs out (its thread's out-of-quota plan). */
 function fallbackSelect(hostId, attrs, value) {
-  const accounts = (snap(hostId)?.accounts ?? []).filter((a) => a.status?.loggedIn !== false);
   const chosen = String(value ?? '').split('|').slice(0, 2).join('|'); // «account|model», its effort apart
+  const accounts = (snap(hostId)?.accounts ?? []).filter((a) => a.status?.loggedIn !== false && (!a.hidden || chosen.startsWith(`${a.id}|`)));
   const opt = (v, label) => `<option value="${esc(v)}"${chosen === v ? ' selected' : ''}>${esc(label)}</option>`;
   return `<select class="field team-fb" ${attrs} title="Qué hace este agente cuando se le acaba la cuota. Automático: el mejor modelo con cuota para su papel (el más potente para un ejecutor, uno ligero para el orquestador y el investigador). Con «→ otro modelo» va al que tú elijas. En los dos casos vuelve solo a su modelo en cuanto recupera la cuota">${has(hostId, 'smartFallback') ? opt('auto', 'Sin cuota: automático') : ''}${opt('', 'Sin cuota: como en Ajustes')}${opt('wait', 'Sin cuota: esperar y seguir aquí')}`
     + accounts.map((a) => `<optgroup label="Sin cuota → ${esc(a.name)}">${visibleModels(a).map((m) => opt(`${a.id}|${m.id}`, `→ ${a.name} · ${m.name} (y vuelve)`)).join('')}</optgroup>`).join('') + '</select>';
@@ -918,7 +971,7 @@ export function openNewTeam(hostId, projectId, goal = '', { threadId = null } = 
   if (joining?.team) { toast('Este hilo ya está en un equipo'); return; }
   if (joining) projectId = joining.projectId;
   const project = projectOf(hostId, projectId);
-  const accounts = (snap(hostId)?.accounts ?? []).filter((a) => a.status?.loggedIn !== false);
+  const accounts = (snap(hostId)?.accounts ?? []).filter((a) => !a.hidden && a.status?.loggedIn !== false);
   if (!project || !accounts.length) { toast(project ? 'No hay ninguna suscripción con sesión iniciada' : 'Elige un proyecto'); return; }
   if (joining && !goal) goal = threadOf(hostId, threadId)?.items.find((i) => i.kind === 'user')?.text ?? joining.title ?? '';
   // Out of quota, each agent goes by default to the best model with quota for its role (if the host can).
@@ -1042,7 +1095,7 @@ export function openTeamEditor(hostId, teamId) {
   const team = snap(hostId)?.hostTeams?.find((x) => x.id === teamId);
   if (!team) { toast('Equipo desconocido'); return; }
   const accounts = snap(hostId)?.accounts ?? [];
-  const usable = accounts.filter((a) => a.status?.loggedIn !== false);
+  const usable = accounts.filter((a) => !a.hidden && a.status?.loggedIn !== false);
   const ROLE_UI = { orchestrator: ['crown.fill', 'r-orchestrator', 'Orquestador'], executor: ['wrench.and.screwdriver', 'r-executor', 'Ejecutor'], researcher: ['globe', 'r-researcher', 'Investigador'] };
   const st = {
     goal: team.goal,
@@ -1120,7 +1173,7 @@ export function openTeamEditor(hostId, teamId) {
       ${open ? `<div class="te-body">
         <div class="caption">Un modelo con ojos frescos y solo lectura revisa si el equipo avanza hacia el objetivo y le pasa al orquestador prioridades y desvíos. Mejor de otra familia que el orquestador. Solo audita cuando tú se lo pides (Auditar ahora, en Auditorías) o cuando lo eliges aquí; las revisiones periódicas, solo si el equipo ha trabajado desde la última.</div>
         <div class="te-grid">
-          ${field('Suscripción', `<select class="field" data-audit-acc><option value="">Sin auditor</option>${usable.map((x) => `<option value="${esc(x.id)}"${x.id === st.audit.accountId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`)}
+          ${field('Suscripción', `<select class="field" data-audit-acc><option value="">Sin auditor</option>${accounts.filter((x) => usable.includes(x) || x.id === st.audit.accountId).map((x) => `<option value="${esc(x.id)}"${x.id === st.audit.accountId ? ' selected' : ''}>${esc(x.name)}</option>`).join('')}</select>`)}
           ${a ? field('Modelo', `<select class="field" data-audit-model>${visibleModels(a).map((m) => `<option value="${esc(m.id)}"${m.id === st.audit.model ? ' selected' : ''}>${esc(m.name)}</option>`).join('')}</select>`) : ''}
           ${a && efforts ? field('Esfuerzo', effortSelect(hostId, st.audit.accountId, st.audit.model, st.audit.effort, 'data-audit-effort', 'Esfuerzo del auditor') || '<span class="caption">Este modelo no tiene niveles</span>') : ''}
           ${a ? field('Cuándo', `<select class="field" data-audit-every>${[[0, 'Solo cuando lo pida'], [1, 'Cada 1 h'], [2, 'Cada 2 h'], [3, 'Cada 3 h'], [4, 'Cada 4 h'], [6, 'Cada 6 h'], [8, 'Cada 8 h'], [12, 'Cada 12 h'], [24, 'Cada 24 h']].map(([v, l]) => `<option value="${v}"${v === Number(st.audit.every) ? ' selected' : ''}>${l}</option>`).join('')}</select>`) : ''}
@@ -1513,7 +1566,7 @@ export function openLimitPlanEditor(hostId, threadId) {
     s.el.querySelectorAll('[data-up]').forEach((b) => { b.onclick = () => { const i = Number(b.dataset.up); [plan.targets[i - 1], plan.targets[i]] = [plan.targets[i], plan.targets[i - 1]]; draw(); }; });
     s.el.querySelectorAll('[data-down]').forEach((b) => { b.onclick = () => { const i = Number(b.dataset.down); [plan.targets[i + 1], plan.targets[i]] = [plan.targets[i], plan.targets[i + 1]]; draw(); }; });
     s.el.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = () => { plan.targets.splice(Number(b.dataset.rm), 1); draw(); }; });
-    s.el.querySelector('[data-add]')?.addEventListener('click', (e) => showMenu(e.currentTarget, (snap(hostId)?.accounts ?? []).flatMap((a) => [{ section: a.name }, ...visibleModels(a).map((m) => ({ label: m.name, action: () => { plan.targets.push({ accountId: a.id, model: m.id }); draw(); } }))])));
+    s.el.querySelector('[data-add]')?.addEventListener('click', (e) => showMenu(e.currentTarget, (snap(hostId)?.accounts ?? []).filter((a) => !a.hidden).flatMap((a) => [{ section: a.name }, ...visibleModels(a).map((m) => ({ label: m.name, action: () => { plan.targets.push({ accountId: a.id, model: m.id }); draw(); } }))])));
     s.el.querySelector('[data-no]').onclick = s.close;
     s.el.querySelector('[data-yes]').onclick = async () => {
       const p = { mode: plan.mode, targets: plan.mode === 'chain' ? plan.targets : [], ...(plan.mode === 'smart' ? { tier: plan.tier } : {}) };

@@ -717,3 +717,5 @@ textarea.field.te-notes { min-height: 64px; font-family: var(--font); font-size:
 .kb-actions .caption { margin-right: auto; }
 .kb-gits { border: 1px solid var(--separator); border-radius: 10px; padding: 8px 12px; }
 .kb-gits > summary { cursor: pointer; font-size: 12.5px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+
+.acct-item.hidden-acc .nm, .acct-item.hidden-acc .em { opacity: .55; }

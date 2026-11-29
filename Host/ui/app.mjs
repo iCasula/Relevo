@@ -207,7 +207,7 @@ function renderLimits() {
   let any = false;
   const several = app.hosts.size > 1;
   for (const [hostId, h] of app.hosts) {
-    const accounts = h.data.snapshot?.accounts ?? [];
+    const accounts = (h.data.snapshot?.accounts ?? []).filter((a) => !a.hidden);
     if (!accounts.length) continue;
     if (several) out.push(`<div class="limits-host">${esc(nameOf(h))}</div>`);
     for (const a of accounts) { out.push(accountUsageHTML(hostId, a)); any = true; }
@@ -272,7 +272,7 @@ function welcomeHTML() {
       <div style="display:flex;gap:8px;width:min(560px,90%)"><input class="field-input grow mono" id="welcome-link" placeholder="relevocompanion://pair?…"><button class="btn primary" data-cmd="pairWelcome">Conectar</button></div>
       <div class="caption" style="max-width:560px;text-align:center">${sheets.PAIR_HELP}</div></div>`;
   }
-  const accounts = [...app.hosts.entries()].flatMap(([id, h]) => (h.data.snapshot?.accounts ?? []).map((a) => [id, a]));
+  const accounts = [...app.hosts.entries()].flatMap(([id, h]) => (h.data.snapshot?.accounts ?? []).filter((a) => !a.hidden).map((a) => [id, a]));
   const kinds = [...new Map(accounts.map(([, a]) => [a.kind.split(':')[0], a])).values()];
   return `<div class="center welcome"><div style="display:flex;flex-direction:column;align-items:center;gap:10px">
       <span class="badges-stack">${kinds.map((a) => badge(a, 40)).join('')}</span><h1>Relevo</h1>
@@ -510,7 +510,7 @@ function renderTranscript() {
   if (!thread) { T.rows.innerHTML = '<div class="center" style="padding:40px"><span class="spinner big"></span></div>'; T.sig.rows = 'loading'; T.cache = new Map(); return; }
   if (!thread.items.length) {
     const project = projectOf(hostId, summaryOf(hostId, threadId)?.projectId);
-    const kinds = [...new Map((snap(hostId)?.accounts ?? []).map((a) => [a.kind.split(':')[0], a])).values()];
+    const kinds = [...new Map((snap(hostId)?.accounts ?? []).filter((a) => !a.hidden).map((a) => [a.kind.split(':')[0], a])).values()];
     const html = `<div class="hero" style="min-height:${T.scroll.clientHeight - 40}px"><span class="badges-stack">${kinds.map((a) => badge(a, 30)).join('')}</span>`
       + `<h1>¿Qué hacemos en ${esc(project?.name ?? 'este proyecto')}?</h1>${project ? `<div class="path">${esc(abbreviate(thread.worktree?.path ?? project.path))}</div>` : ''}`
       + '<div class="hint">Elige suscripción y modelo abajo. Si llegas a un límite, cambia de agente y Relevo le pasa todo el contexto.</div></div>';
@@ -1086,7 +1086,8 @@ function modelMenu(anchor) {
   const items = [];
   const pending = pendingSwitches.get(`${hostId}/${threadId}`);
   const chosen = pending ? { acc: pending.accountId, model: pending.model } : { acc: rt?.selectedAccountId, model: rt?.selectedModel };
-  for (const a of snap(hostId)?.accounts ?? []) {
+  // A hidden subscription only if this thread is on it.
+  for (const a of (snap(hostId)?.accounts ?? []).filter((x) => !x.hidden || x.id === chosen.acc)) {
     const s = a.status;
     const state = s?.noPlan ? ' · plan sin acceso' : s?.exhausted ? ' · agotada' : s?.windows?.length ? ` · ${usageText(a)}` : '';
     items.push({ section: `${a.name} · ${s?.email ?? a.agentName}${state}${s?.loggedIn === false ? ' · sin sesión' : ''}` });
@@ -1125,7 +1126,7 @@ function limitPlanItems(hostId, threadId, rt) {
     { label: `Como en Ajustes (${planSummary(hostId, rt.defaultLimitPlan)})`, checked: !own, action: () => set(null) },
     '-',
     { label: 'Pasar a la suscripción con más cuota', checked: own?.mode === 'mostQuota', action: () => set({ mode: 'mostQuota', targets: [] }) },
-    { label: 'Pasar a…', submenu: (snap(hostId)?.accounts ?? []).flatMap((a) => [{ section: a.name }, ...visibleModels(a).map((m) => ({ label: m.name, checked: single?.accountId === a.id && single?.model === m.id, action: () => set({ mode: 'chain', targets: [{ accountId: a.id, model: m.id }] }) }))]) },
+    { label: 'Pasar a…', submenu: (snap(hostId)?.accounts ?? []).filter((a) => !a.hidden).flatMap((a) => [{ section: a.name }, ...visibleModels(a).map((m) => ({ label: m.name, checked: single?.accountId === a.id && single?.model === m.id, action: () => set({ mode: 'chain', targets: [{ accountId: a.id, model: m.id }] }) }))]) },
     { label: 'Varias, en orden…', checked: own?.mode === 'chain' && own.targets.length > 1, action: () => sheets.openLimitPlanEditor(hostId, threadId) },
     { label: 'Esperar a que se reinicie y seguir', checked: own?.mode === 'wait', action: () => set({ mode: 'wait', targets: [] }) },
     { label: 'Avisarme y decidir yo', checked: own?.mode === 'ask', action: () => set({ mode: 'ask', targets: [] }) },
@@ -1159,7 +1160,7 @@ function modeMenu(anchor) {
 function relayMenu(anchor) {
   const { hostId, threadId } = current();
   const items = [{ section: 'Continuar la última petición con…' }];
-  for (const a of snap(hostId)?.accounts ?? []) {
+  for (const a of (snap(hostId)?.accounts ?? []).filter((x) => !x.hidden)) {
     let label = a.name;
     if (a.status?.windows?.length) label += ` — ${usageText(a)}`;
     if (a.status?.exhausted) label += ' (agotada)';

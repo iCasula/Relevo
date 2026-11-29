@@ -103,7 +103,10 @@ final class ThreadViewModel {
     func loadEarlier() { client.loadEarlier(threadId) }
     var isConnected: Bool { client.isConnected }
 
-    var accounts: [RemoteAccount] { client.snapshot?.accounts ?? [] }
+    /// The ones to choose from: not the hidden ones, unless this thread is on it.
+    var accounts: [RemoteAccount] {
+        (client.snapshot?.accounts ?? []).filter { $0.hidden != true || $0.id == runtime?.selectedAccountId }
+    }
     var selectedAccount: RemoteAccount? { client.account(runtime?.selectedAccountId) }
     var selectedModel: RemoteModel? { selectedAccount?.model(runtime?.selectedModel) }
 

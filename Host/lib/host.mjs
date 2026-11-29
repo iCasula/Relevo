@@ -9,7 +9,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { spawn } from 'node:child_process';
 import { createCompanionServer } from './transport.mjs';
-import { killTree } from './platform.mjs';
+import { killTree, spawnCLI } from './platform.mjs';
 import { ClaudeSession, FakeSession, probe, fakeProbe } from './claude.mjs';
 import { CodexSession, codexProbe } from './codex.mjs';
 import { handoffText, catchUpText, saveTrace } from './handoff.mjs';
@@ -70,7 +70,7 @@ export function modelScore(m, tier) {
   return 60;
 }
 /** What this host does beyond the shared protocol; clients show those controls only when listed. */
-export const HOST_FEATURES = ['askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'subscribeLimit', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
+export const HOST_FEATURES = ['askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
   'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'renewSessions', 'earlySwitch', 'renewPerAgent'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
@@ -555,6 +555,7 @@ export class Host {
       case 'setupSharedMemory': run(() => this.setupSharedMemory(String(a.projectId).toUpperCase())); break;
       case 'updateAccount': run(() => this.updateAccount(String(a.accountId).toUpperCase(), a.account ?? {})); break;
       case 'removeAccount': run(() => this.removeAccount(String(a.accountId).toUpperCase())); break;
+      case 'loginWithKey': run(() => this.loginWithKey(String(a.accountId).toUpperCase(), a.key)); break;
       case 'login': {
         const account = this.accountsById.get(String(a.accountId).toUpperCase());
         if (!account) { fail(new Error('Suscripción desconocida')); break; }
@@ -870,7 +871,7 @@ export class Host {
       const light = /^(qué|que|cómo|como|dónde|donde|por qué|explica|resume|traduce|renombra|corrige (la |el )?(errata|texto|typo)|what|how|where|why|explain|rename|typo)\b/i;
       const level = draft.length > 700 || heavy.test(draft) ? 'heavy' : draft.length < 160 && light.test(draft) ? 'light' : 'normal';
       const used = (a) => this._used(a);
-      const usable = this.accounts.filter((a) => a.status?.loggedIn !== false && !this._exhausted(a) && used(a) < 97);
+      const usable = this.accounts.filter((a) => !a.def?.hidden && a.status?.loggedIn !== false && !this._exhausted(a) && used(a) < 97);
       const current = this._account(t);
       // Stay on the current subscription while it has room (switching costs context); else the one with most quota.
       const target = usable.includes(current) && used(current) < 85 ? current : [...usable].sort((x, y) => used(x) - used(y))[0];
@@ -935,6 +936,7 @@ export class Host {
     return this.state.accountList.map((d) => clean({
       id: d.id, type: d.type, preset: d.preset, name: d.name, baseURL: d.baseURL, main: d.main, fast: d.fast, command: d.command,
       args: d.args, models: d.models?.map((m) => m.id), hasKey: d.type === 'api' ? !!d.apiKey : undefined,
+      hidden: d.hidden || undefined, keyLogin: d.keyLogin || undefined,
     }));
   }
 
@@ -948,6 +950,7 @@ export class Host {
       next.models = ids.length ? ids.map((id) => ({ id, name: id })) : undefined;
     }
     for (const k of ['main', 'fast', 'command']) if (changes[k] !== undefined) next[k] = String(changes[k]).trim() || undefined;
+    if (changes.hidden !== undefined) { if (changes.hidden) next.hidden = true; else delete next.hidden; }
     if (Array.isArray(changes.hiddenModels)) next.hiddenModels = changes.hiddenModels.map(String).filter((id) => id !== 'default');
     if (changes.args !== undefined) next.args = (Array.isArray(changes.args) ? changes.args : String(changes.args).split(' ')).map((x) => String(x).trim()).filter(Boolean);
     return next;
@@ -977,6 +980,42 @@ export class Host {
     this._closeAgentsOf(id); // they started with the old settings
     this._accountsChanged();
     this._refreshAccount(this.accountsById.get(id));
+    return {};
+  }
+
+  /**
+   * A Codex subscription signed in with an OpenAI API key instead of a ChatGPT account (pay per use): `codex
+   * login --with-api-key` in its own folder, the key through stdin. Codex keeps it there; Relevo doesn't.
+   */
+  async loginWithKey(id, key) {
+    const i = this.state.accountList.findIndex((d) => d.id === id);
+    const account = this.accountsById.get(id);
+    if (i < 0 || !account) throw new Error('Suscripción desconocida');
+    if (account.provider !== 'codex') throw new Error('Solo las suscripciones de Codex inician sesión con una API key de OpenAI');
+    const k = String(key ?? '').trim();
+    if (!/^sk-[A-Za-z0-9_-]{20,}$/.test(k)) throw new Error('Eso no parece una API key de OpenAI (empieza por sk-)');
+    if (!account.bin) throw new Error(this._missingCLI(account));
+    fs.mkdirSync(account.home, { recursive: true });
+    await new Promise((resolve, reject) => {
+      let p;
+      try { p = spawnCLI(account.bin, ['login', '--with-api-key'], { cwd: this.config.dataDir, env: account.env, stdio: ['pipe', 'pipe', 'pipe'] }); } catch (e) { reject(e); return; }
+      let out = '';
+      p.stdout.on('data', (d) => { out += d; });
+      p.stderr.on('data', (d) => { out += d; });
+      const timer = setTimeout(() => { try { p.kill(); } catch {} reject(new Error('codex no ha respondido')); }, 30_000);
+      p.on('error', (e) => { clearTimeout(timer); reject(e); });
+      p.on('close', (code) => {
+        clearTimeout(timer);
+        if (code === 0) resolve();
+        else reject(new Error(`codex no ha aceptado la clave: ${out.replaceAll(k, 'sk-…').trim().split('\n').filter(Boolean).at(-1) ?? `código ${code}`}`));
+      });
+      p.stdin.on('error', () => {});
+      p.stdin.end(`${k}\n`);
+    });
+    this.state.accountList[i] = { ...this.state.accountList[i], keyLogin: true };
+    this._closeAgentsOf(id); // they started signed in as before
+    this._accountsChanged();
+    await this._refreshAccount(this.accountsById.get(id));
     return {};
   }
 
@@ -1181,8 +1220,8 @@ export class Host {
   /** The account a new thread starts on: the first signed in with quota left, in the configured order. */
   _defaultAccount() {
     const preferred = this.accountsById.get(this.settings.defaultAccountId);
-    if (preferred && preferred.status?.loggedIn !== false && !this._exhausted(preferred)) return preferred;
-    return this.accounts.find((a) => a.status?.loggedIn !== false && !this._exhausted(a)) ?? this.accounts[0];
+    if (preferred && !preferred.def?.hidden && preferred.status?.loggedIn !== false && !this._exhausted(preferred)) return preferred;
+    return this.accounts.find((a) => !a.def?.hidden && a.status?.loggedIn !== false && !this._exhausted(a)) ?? this.accounts.find((a) => !a.def?.hidden) ?? this.accounts[0];
   }
 
   /**
@@ -1965,7 +2004,7 @@ export class Host {
   /** A subscription and model a thread can move to now (signed in, with quota, under `maxUsed` %). */
   _usableTarget(accountId, model, maxUsed = 100) {
     const a = this.accountsById.get(accountId);
-    if (!a || a.status?.loggedIn === false || this._exhausted(a, model) || this._limitedUntil(a.id, model)) return false;
+    if (!a || a.def?.hidden || a.status?.loggedIn === false || this._exhausted(a, model) || this._limitedUntil(a.id, model)) return false;
     return this._used(a, model) < maxUsed;
   }
 
@@ -2134,7 +2173,7 @@ export class Host {
 
   refreshUsage() {
     this._rescanCLIs();
-    return Promise.all(this.accounts.map((a) => this._refreshAccount(a)));
+    return Promise.all(this.accounts.filter((a) => !a.def?.hidden).map((a) => this._refreshAccount(a)));
   }
 
   /**
@@ -2161,6 +2200,7 @@ export class Host {
   /** When the iPhone connects: accounts signed out (maybe since logged in over ssh) or not probed lately. */
   _refreshStale() {
     for (const a of this.accounts) {
+      if (a.def?.hidden) continue; // hidden: not asked until you show it again
       if (a.status?.loggedIn === false || !a.status?.updatedAt || now() - a.status.updatedAt > STALE_AFTER_S) this._refreshAccount(a);
     }
   }
@@ -2222,6 +2262,7 @@ export class Host {
     const s = a.status;
     return clean({
       id: a.id, kind: a.kind, name: a.name, agentName: a.agentName, symbol: a.symbol, tint: a.tint, usesAPIKey: !!a.usesAPIKey,
+      hidden: a.def?.hidden || undefined,
       status: s ? clean({
         loggedIn: s.loggedIn, plan: s.plan, email: s.email, error: s.error, note: s.note,
         windows: (s.windows ?? []).map(remoteWindow), noPlan: false, exhausted: this._exhausted(a), updatedAt: s.updatedAt,
