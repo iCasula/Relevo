@@ -30,3 +30,23 @@ test('a Codex subscription signs in with an API key through stdin, in its own fo
   await assert.rejects(Host.prototype.loginWithKey.call(h, 'CX', 'hola'), /empieza por sk-/);
   fs.rmSync(dir, { recursive: true, force: true });
 });
+
+test('a subscription changed while it was being checked gets its answer, and is checked again', async () => {
+  const P = Host.prototype;
+  let release;
+  const probes = [];
+  const mk = () => ({ id: 'CX', bin: 'codex', models: [], probe: () => { probes.push(1); return probes.length === 1 ? new Promise((r) => { release = r; }) : Promise.resolve({ loggedIn: true, plan: 'API de OpenAI · pago por uso', windows: [] }); } });
+  const first = mk();
+  const h = { config: {}, accountsById: new Map([['CX', first]]), _saveState() {}, _broadcastSnapshot() {}, _refreshAccount: P._refreshAccount };
+  const running = h._refreshAccount(first);
+  // Its sign-in changes meanwhile: the subscription is rebuilt (as _buildAccounts does) and asked again.
+  const rebuilt = { ...mk(), refreshing: first.refreshing };
+  h.accountsById.set('CX', rebuilt);
+  await h._refreshAccount(rebuilt);
+  release({ loggedIn: false, windows: [] });
+  await running;
+  await new Promise((r) => setTimeout(r, 10));
+  assert.equal(rebuilt.refreshing, false, 'not «comprobando» for good');
+  assert.equal(rebuilt.status.loggedIn, true, 'the second look, after the new sign-in');
+  assert.equal(probes.length, 2);
+});

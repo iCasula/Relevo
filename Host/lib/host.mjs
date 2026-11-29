@@ -921,7 +921,7 @@ export class Host {
       const a = buildAccount(def, ctx);
       if (!a) return null;
       const prev = old.get(def.id);
-      if (prev) { a.status = prev.status; a.refreshing = prev.refreshing; }
+      if (prev) { a.status = prev.status; a.refreshing = prev.refreshing; a.refreshAgain = prev.refreshAgain; }
       const stored = this.state.models[def.id] ?? this.state.models[def.type];
       if (def.type !== 'api' && Array.isArray(stored) && stored.length) a.models = stored;
       return a;
@@ -2211,7 +2211,9 @@ export class Host {
   }
 
   async _refreshAccount(a) {
-    if (a.refreshing) return;
+    a = this.accountsById.get(a.id) ?? a;
+    // One at a time; asked again meanwhile (its settings or sign-in just changed): once more when it ends.
+    if (a.refreshing) { a.refreshAgain = true; return; }
     a.refreshing = true;
     this._broadcastSnapshot();
     let result;
@@ -2221,14 +2223,19 @@ export class Host {
     } catch (e) {
       result = { loggedIn: a.status?.loggedIn ?? null, windows: a.status?.windows ?? [], error: `No he podido consultar la cuenta: ${e.message}` };
     }
-    a.refreshing = false;
-    if (result.models) a.models = result.models;
-    a.status = {
+    // The subscription may have been rebuilt while it was asked (a change to it, a new sign-in): the answer goes
+    // to the one in use now, which otherwise would stay «comprobando» for good.
+    const cur = this.accountsById.get(a.id) ?? a;
+    const again = a.refreshAgain || cur.refreshAgain;
+    for (const x of new Set([a, cur])) { x.refreshing = false; x.refreshAgain = false; }
+    if (result.models) cur.models = result.models;
+    cur.status = {
       loggedIn: result.loggedIn, plan: result.plan, email: result.email, windows: result.windows ?? [],
       error: result.error, note: result.note ?? null, updatedAt: now(),
     };
     this._saveState();
     this._broadcastSnapshot();
+    if (again && this.accountsById.has(cur.id)) return this._refreshAccount(cur);
   }
 
   _housekeeping() {

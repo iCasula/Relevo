@@ -52,7 +52,7 @@ function toDate(v) {
 // Specific phrases only: a bare "401", "quota" or "capacity" anywhere in a long stderr tail (a test log, a
 // file the agent printed) mustn't mark the account signed out or out of quota.
 const AUTH_RE = /not logged in|please run \/login|invalid api key|oauth token has expired|authentication_error|\b401\b[^\n]{0,40}unauthori[sz]ed|token (?:has been )?revoked/i;
-const LIMIT_RE = /usage limit|rate[ _-]limit(?:ed| reached| exceeded|_error)|limit reached|out of extra usage|exceeded your (?:current )?quota|insufficient_quota|quota (?:exceeded|exhausted|reached)|individual quota|hit your [\w -]{0,20}limit|upgrade your subscription to increase your limits|resource[_ ]exhausted|\b429\b[^\n]{0,40}too many requests/i;
+const LIMIT_RE = /usage limit|rate[ _-]limit(?:ed| reached| exceeded|_error)|limit reached|out of extra usage|exceeded your (?:current )?quota|insufficient_quota|credit_balance_exhausted|quota (?:exceeded|exhausted|reached)|individual quota|hit your [\w -]{0,20}limit|upgrade your subscription to increase your limits|resource[_ ]exhausted|\b429\b[^\n]{0,40}too many requests/i;
 
 /** «Resets in 166h28m11s» / «resets in 2d 3h» → epoch seconds, or null. */
 export function resetFromText(message, from = Date.now()) {
