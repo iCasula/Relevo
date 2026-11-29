@@ -1216,6 +1216,7 @@ enum SelfTest {
                 case .image(_, let data, let error): got.append("image(\(data?.count ?? 0) bytes, \(error ?? "-"))")
                 case .created: got.append("created")
                 case .toast(let t): got.append("toast(\(t))")
+                case .reply(_, let ok, _, let error): got.append("reply(\(ok), \(error ?? "-"))")
                 }
             }
             channel.start()

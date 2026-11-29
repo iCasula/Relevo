@@ -15,7 +15,7 @@ struct TranscriptItemView: View {
                 AgentMessageRow(item: item, sender: sender, currentThread: viewModel.threadId,
                                 expanded: viewModel.expanded, toggle: { viewModel.toggle(id: $0) }, roles: viewModel.teamRoles)
             } else {
-                UserBubble(text: item.text, date: item.date)
+                UserBubble(text: item.text, date: item.date, id: item.id, viewModel: viewModel)
             }
         case .assistant:
             if let to = item.to ?? viewModel.reportGuess(item) {
@@ -29,6 +29,8 @@ struct TranscriptItemView: View {
                 if !images.isEmpty {
                     ImageStrip(paths: images, key: item.id, load: { await viewModel.thumbnail($0) }, open: { viewModel.open(path: $0) })
                 }
+                // Every message carries its time (the first of a turn in its header): you can tell an agent that's stuck.
+                if !showsAuthor { MessageTime(date: item.date) }
                 if showTurnUsage, let usage = item.usage { TurnUsageLine(usage: usage) }
             }
             }
@@ -115,6 +117,7 @@ struct ActivityGroupRow: View {
                         .labelStyle(.titleAndIcon)
                         .foregroundStyle(.red)
                 }
+                if let last = group.items.last?.date { MessageTime(date: last) }
                 Image(systemName: "chevron.right")
                     .font(.caption2.weight(.semibold))
                     .rotationEffect(.degrees(isExpanded ? 90 : 0))
@@ -233,18 +236,36 @@ private struct QuestionCard: View {
 private struct UserBubble: View {
     let text: String
     let date: Date
+    let id: String
+    let viewModel: ThreadViewModel
+
+    /// «[Imagen adjunta: <path>]» lines (images attached from the composer) show as the images, not the path.
+    private static let attached = /\[Imagen adjunta: ([^\]\n]+)\]/
 
     var body: some View {
+        let images = text.matches(of: Self.attached).map { String($0.output.1) }
+        let rest = text.replacing(Self.attached, with: "").trimmingCharacters(in: .whitespacesAndNewlines)
         HStack {
             Spacer(minLength: 48)
             VStack(alignment: .trailing, spacing: 3) {
-                Text(text)
-                    .textSelection(.enabled)
-                    .padding(.horizontal, 14)
-                    .padding(.vertical, 10)
-                    .foregroundStyle(.white)
-                    .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
-                Text(date, format: Calendar.current.isDateInToday(date) ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated).hour().minute())
+                if !rest.isEmpty {
+                    Text(rest)
+                        .textSelection(.enabled)
+                        .padding(.horizontal, 14)
+                        .padding(.vertical, 10)
+                        .foregroundStyle(.white)
+                        .background(Color.accentColor.gradient, in: RoundedRectangle(cornerRadius: 20, style: .continuous))
+                }
+                if !images.isEmpty {
+                    ImageStrip(paths: images, key: id, load: { await viewModel.thumbnail($0) }, open: { viewModel.open(path: $0) })
+                }
+                Group {
+                    if viewModel.isSending(id) {
+                        Label("Enviando…", systemImage: "clock")
+                    } else {
+                        Text(date, format: Calendar.current.isDateInToday(date) ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated).hour().minute())
+                    }
+                }
                     .font(.caption2.monospacedDigit())
                     .foregroundStyle(.tertiary)
                     .padding(.trailing, 8)
@@ -266,10 +287,19 @@ private struct AuthorLine: View {
             Text(account?.modelName(model) ?? model ?? "")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            Text(date, format: Calendar.current.isDateInToday(date) ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated).hour().minute())
-                .font(.caption2.monospacedDigit())
-                .foregroundStyle(.tertiary)
+            MessageTime(date: date)
         }
+    }
+}
+
+/// "09:20" today, "25 nov 23:10" before: when a message arrived.
+struct MessageTime: View {
+    let date: Date
+
+    var body: some View {
+        Text(date, format: Calendar.current.isDateInToday(date) ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated).hour().minute())
+            .font(.caption2.monospacedDigit())
+            .foregroundStyle(.tertiary)
     }
 }
 

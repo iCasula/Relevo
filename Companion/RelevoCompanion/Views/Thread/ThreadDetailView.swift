@@ -11,6 +11,8 @@ struct ThreadDetailView: View {
     @State private var jump = 0
     @AppStorage("showTurnUsage") private var showTurnUsage = true
     @State private var showingTeam = false
+    /// The conversation as one selectable text (a selection can't cross SwiftUI's separate blocks).
+    @State private var selecting: NSAttributedString?
     @Environment(AppRouter.self) private var router
 
     init(client: CompanionClient, threadId: UUID) {
@@ -26,6 +28,9 @@ struct ThreadDetailView: View {
                 if let team = viewModel.team {
                     TeamStrip(team: team, currentThread: viewModel.threadId, client: viewModel.client) { showingTeam = true }
                 }
+            }
+            .sheet(isPresented: Binding(get: { selecting != nil }, set: { if !$0 { selecting = nil } })) {
+                if let text = selecting { SelectableTranscriptSheet(text: text) }
             }
             .sheet(isPresented: $showingTeam) {
                 if let id = viewModel.team?.id {
@@ -69,7 +74,12 @@ struct ThreadDetailView: View {
         ScrollView {
             LazyVStack(alignment: .leading, spacing: 14) {
                 ChatTopSpacer()
-                if viewModel.hiddenCount > 0 {
+                if viewModel.canLoadEarlier {
+                    Button("Ver mensajes anteriores (\(viewModel.hiddenCount) más)") { viewModel.loadEarlier() }
+                        .font(.caption)
+                        .buttonStyle(.bordered)
+                        .frame(maxWidth: .infinity)
+                } else if viewModel.hiddenCount > 0 {
                     Text("\(viewModel.hiddenCount) mensajes anteriores están solo en el Mac")
                         .font(.caption)
                         .foregroundStyle(.secondary)
@@ -129,6 +139,15 @@ struct ThreadDetailView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        ToolbarItem(placement: .topBarTrailing) {
+            Button {
+                selecting = viewModel.selectableTranscript
+            } label: {
+                Label("Seleccionar texto", systemImage: "text.cursor")
+            }
+            .disabled(viewModel.items.isEmpty)
+            .accessibilityHint("Abre la conversación como un solo texto para seleccionar varios párrafos o mensajes")
+        }
         ToolbarItem(placement: .topBarTrailing) {
             // Each command the agent runs as its own row, or each run of them folded into one "N acciones" row.
             Button {

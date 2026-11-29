@@ -61,6 +61,8 @@ targets:
         ITSAppUsesNonExemptEncryption: false
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true
+        UIBackgroundModes: [fetch]
+        BGTaskSchedulerPermittedIdentifiers: [app.relevo.companion.check]
         CFBundleURLTypes:
           - CFBundleURLName: app.relevo.companion.pair
             CFBundleURLSchemes: [relevocompanion]

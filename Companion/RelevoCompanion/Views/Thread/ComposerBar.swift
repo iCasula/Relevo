@@ -1,4 +1,5 @@
 import SwiftUI
+import PhotosUI
 import RelevoProtocol
 
 /// One card: the message field and, under it, a row with subscription/model (its quota as a ring around the
@@ -7,9 +8,11 @@ struct ComposerBar: View {
     @Bindable var viewModel: ThreadViewModel
     @FocusState private var focused: Bool
     @State private var confirmStop = false
+    @State private var picked: [PhotosPickerItem] = []
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
+            if !viewModel.attachments.isEmpty { AttachmentStrip(viewModel: viewModel) }
             // A tall field, and its margins focus it too: easy to hit with a thumb.
             TextField(placeholder, text: $viewModel.draft, axis: .vertical)
                 .lineLimit(1...6)
@@ -31,6 +34,7 @@ struct ComposerBar: View {
                 }
                 ModeMenu(viewModel: viewModel, current: viewModel.runtime?.mode ?? .ask)
                     .equatable()
+                if viewModel.canAttach { photoButton }
                 // The free space between the controls also focuses the field.
                 Color.clear
                     .frame(minWidth: 4, maxWidth: .infinity)
@@ -45,6 +49,29 @@ struct ComposerBar: View {
             .padding(.bottom, 4)
         }
         .glassEffect(.regular, in: .rect(cornerRadius: 26))
+    }
+
+    /// Images from Photos, for the agent: each one goes to the host as soon as it's picked.
+    private var photoButton: some View {
+        PhotosPicker(selection: $picked, maxSelectionCount: 6, matching: .images) {
+            Image(systemName: "photo.badge.plus")
+                .font(.system(size: 17))
+                .foregroundStyle(.secondary)
+                .frame(width: 44, height: 44)
+                .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .disabled(!viewModel.isConnected)
+        .accessibilityLabel("Adjuntar imágenes")
+        .onChange(of: picked) { _, items in
+            guard !items.isEmpty else { return }
+            picked = []
+            Task {
+                for item in items {
+                    if let data = try? await item.loadTransferable(type: Data.self) { viewModel.attach(data) }
+                }
+            }
+        }
     }
 
     private var placeholder: String {
@@ -87,6 +114,53 @@ struct ComposerBar: View {
                 .labelStyle(.iconOnly)
                 .buttonStyle(RoundIconButtonStyle(fill: .accentColor))
                 .disabled(!viewModel.canSend)
+        }
+    }
+}
+
+/// The images attached to the next message: a spinner while they upload, × to take one out.
+private struct AttachmentStrip: View {
+    let viewModel: ThreadViewModel
+
+    var body: some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 8) {
+                ForEach(viewModel.attachments) { a in
+                    ZStack(alignment: .topTrailing) {
+                        Group {
+                            if let image = a.thumbnail {
+                                Image(decorative: image, scale: 1).resizable().scaledToFill()
+                            } else {
+                                Color.secondary.opacity(0.15)
+                            }
+                        }
+                        .frame(width: 60, height: 60)
+                        .clipShape(.rect(cornerRadius: 10))
+                        .overlay {
+                            if a.failed {
+                                RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.45))
+                                Image(systemName: "exclamationmark.triangle.fill").foregroundStyle(.yellow)
+                            } else if a.path == nil {
+                                RoundedRectangle(cornerRadius: 10).fill(.black.opacity(0.35))
+                                ProgressView().tint(.white)
+                            }
+                        }
+                        Button("Quitar", systemImage: "xmark.circle.fill") { viewModel.removeAttachment(a.id) }
+                            .labelStyle(.iconOnly)
+                            .font(.system(size: 20))
+                            .symbolRenderingMode(.palette)
+                            .foregroundStyle(.white, .black.opacity(0.6))
+                            .frame(width: 32, height: 32)
+                            .contentShape(.rect)
+                            .offset(x: 10, y: -10)
+                    }
+                    .accessibilityElement(children: .combine)
+                    .accessibilityLabel(a.failed ? "Imagen sin subir" : a.path == nil ? "Subiendo imagen" : "Imagen adjunta")
+                }
+            }
+            .padding(.horizontal, 16)
+            .padding(.top, 14)
+            .padding(.trailing, 8)
         }
     }
 }

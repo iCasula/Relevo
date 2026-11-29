@@ -42,7 +42,7 @@ extension SelfTest {
                 case .created(_, let id): created = id
                 case .activity(let a): activity = a
                 case .toast(let text): print("toast: \(text)")
-                case .image: break
+                case .image, .reply: break
                 }
             } catch {
                 decodeFailures += 1

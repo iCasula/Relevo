@@ -3,6 +3,8 @@ import Observation
 import RelevoProtocol
 import RelevoMarkdown
 import CoreGraphics
+import ImageIO
+import UniformTypeIdentifiers
 
 /// One conversation: its live transcript from the Mac, the composer and every action on it.
 @Observable
@@ -82,11 +84,23 @@ final class ThreadViewModel {
         guard item.text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
         return RemoteSender(name: lead.name, role: .orchestrator, label: "informe", threadId: lead.threadId)
     }
-    var items: [RemoteItem] { thread?.items ?? [] }
+    var items: [RemoteItem] { (thread?.items ?? []) + sending }
+    /// Your messages on their way: shown at once, until the host shows them back.
+    var sending: [RemoteItem] {
+        (client.outgoing[threadId] ?? []).map {
+            RemoteItem(id: Self.sendingPrefix + $0.id.uuidString, kind: .user, text: $0.text, title: nil, output: nil, toolName: nil,
+                       toolState: nil, accountId: nil, model: nil, date: $0.date, options: nil, resolution: nil)
+        }
+    }
+    static let sendingPrefix = "sending:"
+    func isSending(_ id: String) -> Bool { id.hasPrefix(Self.sendingPrefix) }
     var runtime: RemoteRuntime? { thread?.runtime }
     var isLoading: Bool { thread == nil }
     var isRunning: Bool { runtime?.isRunning ?? false }
-    var hiddenCount: Int { max(0, (thread?.totalItems ?? 0) - items.count) }
+    var hiddenCount: Int { max(0, (thread?.totalItems ?? 0) - (thread?.items.count ?? 0)) }
+    /// Earlier messages the host still has (it keeps the newest 1.500) and can send on request.
+    var canLoadEarlier: Bool { client.takesItemLimit && hiddenCount > 0 && (thread?.items.count ?? 0) < 1500 }
+    func loadEarlier() { client.loadEarlier(threadId) }
     var isConnected: Bool { client.isConnected }
 
     var accounts: [RemoteAccount] { client.snapshot?.accounts ?? [] }
@@ -108,7 +122,8 @@ final class ThreadViewModel {
     /// While the agent works, sending queues the message on the Mac for when the turn ends —
     /// only if that Mac version has a queue (older ones would drop the message).
     var canSend: Bool {
-        guard isConnected, !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else { return false }
+        guard isConnected, !uploading else { return false }
+        guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || attachments.contains(where: { $0.path != nil }) else { return false }
         return !isRunning || macSupportsQueue
     }
 
@@ -220,13 +235,64 @@ final class ThreadViewModel {
     private(set) var sentCount = 0
 
     func send() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canSend else { return }
+        let text = outgoingText
+        guard canSend, !text.isEmpty else { return }
         draftTask?.cancel()
         sentCount += 1
-        client.send(.send(threadId: threadId, text: text))
+        client.sendMessage(threadId: threadId, text: text)
         draft = ""
+        attachments = []
         draftTask?.cancel()   // the Mac clears its draft when it sends
+    }
+
+    /// The draft plus a line naming each attached image's path on the host (as on the computer).
+    private var outgoingText: String {
+        let files = attachments.compactMap { $0.path.map { "[Imagen adjunta: \($0)]" } }
+        return ([draft.trimmingCharacters(in: .whitespacesAndNewlines)] + files).filter { !$0.isEmpty }.joined(separator: "\n\n")
+    }
+
+    // MARK: - Attached images
+
+    /// An image from Photos, sent to the host as it's picked; the message names its path there.
+    struct Attachment: Identifiable {
+        let id = UUID()
+        let thumbnail: CGImage?
+        var path: String?
+        var failed = false
+    }
+
+    var attachments: [Attachment] = []
+    var canAttach: Bool { client.acceptsImages }
+    var uploading: Bool { attachments.contains { $0.path == nil && !$0.failed } }
+
+    /// Downscaled to 2048 px and JPEG (a photo's original can be several MB), then uploaded.
+    func attach(_ data: Data) {
+        guard let image = ThumbnailMaker.image(data: data, maxPixel: 2048), let jpeg = Self.jpeg(image) else {
+            client.toast = "No se pudo leer la imagen"
+            return
+        }
+        let entry = Attachment(thumbnail: ThumbnailMaker.image(data: jpeg, maxPixel: 160))
+        attachments.append(entry)
+        let name = "iphone-\(Int(Date().timeIntervalSince1970)).jpg"
+        Task { [weak self, client, threadId] in
+            let result = await client.uploadImage(threadId: threadId, name: name, data: jpeg)
+            guard let self, let i = self.attachments.firstIndex(where: { $0.id == entry.id }) else { return }
+            switch result {
+            case .success(let path): self.attachments[i].path = path
+            case .failure(let error):
+                self.attachments[i].failed = true
+                client.toast = error.message
+            }
+        }
+    }
+
+    func removeAttachment(_ id: UUID) { attachments.removeAll { $0.id == id } }
+
+    private static func jpeg(_ image: CGImage) -> Data? {
+        let out = NSMutableData()
+        guard let dest = CGImageDestinationCreateWithData(out, UTType.jpeg.identifier as CFString, 1, nil) else { return nil }
+        CGImageDestinationAddImage(dest, image, [kCGImageDestinationLossyCompressionQuality: 0.82] as CFDictionary)
+        return CGImageDestinationFinalize(dest) ? out as Data : nil
     }
 
     func stop() { client.send(.stop(threadId: threadId)) }
@@ -236,12 +302,13 @@ final class ThreadViewModel {
 
     /// Interrupts the agent and sends the draft right away (redirecting it), in the same conversation.
     func sendNow() {
-        let text = draft.trimmingCharacters(in: .whitespacesAndNewlines)
-        guard canSend else { return }
+        let text = outgoingText
+        guard canSend, !text.isEmpty else { return }
         draftTask?.cancel()
         sentCount += 1
-        client.send(.sendNow(threadId: threadId, text: text))
+        client.sendMessage(threadId: threadId, text: text, now: true)
         draft = ""
+        attachments = []
         draftTask?.cancel()
     }
     func resumeQueue() { client.send(.resumeQueue(threadId: threadId)) }

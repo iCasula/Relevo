@@ -8,6 +8,25 @@ struct AgentOrder: Hashable {
     let type: String
     let to: String?
     let body: String
+    /// The task, state, parent milestone and milestone it names (tarea="81" estado="descartada" padre="7" hito="15").
+    var tarea: String? = nil
+    var estado: String? = nil
+    var padre: String? = nil
+    var hito: String? = nil
+
+    /// The folded row's title: «Cerrar T81», «Subhito del #7», «Tarea → Ejecutor 1 · #15».
+    var title: String {
+        let task = tarea.map { "T" + $0.replacingOccurrences(of: "^[Tt]", with: "", options: .regularExpression) }
+        switch type {
+        case "cerrar": return (isDrop ? "Descartar" : "Cerrar") + (task.map { " \($0)" } ?? "")
+        case "integrar" where task != nil: return "Integrar \(task!)"
+        case "pausar" where task != nil, "reanudar" where task != nil: return "\(label) \(task!)"
+        case "hito" where padre != nil: return "Subhito del #\(padre!)"
+        default: return label + (to.map { " → \($0)" } ?? "") + (type == "tarea" ? hito.map { " · #\($0)" } ?? "" : "")
+        }
+    }
+
+    private var isDrop: Bool { estado?.lowercased().contains("descart") == true }
 
     var label: String {
         switch type {
@@ -25,6 +44,15 @@ struct AgentOrder: Hashable {
         case "aprobar": "Permitir"
         case "denegar": "Denegar"
         case "consultar": "Consultar al usuario"
+        case "pedir": "Te pide"
+        case "cerrar": "Cerrar"
+        case "registro": "Registro"
+        case "buscar": "Buscar"
+        case "fijar": "Fijar"
+        case "soltar": "Soltar"
+        case "pausar": "Pausar"
+        case "reanudar": "Reanudar"
+        case "auditor": "Al auditor"
         default: type.capitalized
         }
     }
@@ -45,12 +73,24 @@ struct AgentOrder: Hashable {
         case "aprobar": "checkmark.shield"
         case "denegar": "xmark.octagon"
         case "consultar": "hand.raised"
+        case "pedir": "hand.raised.fill"
+        case "cerrar": isDrop ? "xmark.circle" : "checkmark.circle"
+        case "registro": "doc.text"
+        case "buscar": "magnifyingglass"
+        case "fijar": "pin.fill"
+        case "soltar": "pin.slash"
+        case "pausar": "pause.circle"
+        case "reanudar": "play.circle"
+        case "auditor": "eye"
         default: "envelope"
         }
     }
 
+    /// What the orchestrator asks you: always open, in its own colour.
+    var isAsk: Bool { type == "pedir" }
+
     /// Team memory (milestones, decisions…), not a message to anyone.
-    var isMemo: Bool { ["fin", "decision", "decisión", "descartar", "hito", "hecho"].contains(type) }
+    var isMemo: Bool { ["fin", "decision", "decisión", "descartar", "hito", "hecho", "cerrar", "registro", "buscar", "fijar", "soltar", "pausar", "reanudar"].contains(type) }
 
     /// Who gets it: from the team when the name is known, else from the name or the kind.
     func recipient(_ roles: [String: RemoteTeamRole]) -> RemoteTeamRole {
@@ -65,6 +105,7 @@ struct AgentOrder: Hashable {
     func tint(_ roles: [String: RemoteTeamRole]) -> Color {
         if isMemo { return .secondary }
         if type == "urgente" { return .red }
+        if isAsk || type == "auditor" || to?.lowercased().hasPrefix("auditor") == true { return .purple }
         return recipient(roles).color
     }
 
@@ -74,7 +115,7 @@ struct AgentOrder: Hashable {
     }
 
     private static let tag = try! NSRegularExpression(
-        pattern: #"<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar)\b([^>]*?)(?:/>|>([\s\S]*?)</relevo:\1\s*>)"#,
+        pattern: #"<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor)\b([^>]*?)(?:/>|>([\s\S]*?)</relevo:\1\s*>)"#,
         options: [.caseInsensitive])
     private static let fenced = try! NSRegularExpression(pattern: "```[\\s\\S]*?(?:```|$)")
     private static let attr = try! NSRegularExpression(pattern: #"\b(?:para|de)\s*=\s*(?:["“']([^"”']+)["”']|([^\s"”'>/]+))"#, options: [.caseInsensitive])
@@ -102,7 +143,14 @@ struct AgentOrder: Hashable {
                 let r = a.range(at: 1).location != NSNotFound ? a.range(at: 1) : a.range(at: 2)
                 if r.location != NSNotFound { to = (attrs as NSString).substring(with: r).trimmingCharacters(in: .whitespaces) }
             }
-            out.append(.order(AgentOrder(type: type, to: to, body: body.trimmingCharacters(in: .whitespacesAndNewlines))))
+            func named(_ name: String) -> String? {
+                guard let re = try? NSRegularExpression(pattern: "\\b\(name)\\s*=\\s*(?:[\"“']([^\"”']+)[\"”']|([^\\s\"”'>/]+))", options: [.caseInsensitive]),
+                      let a = re.firstMatch(in: attrs, range: NSRange(location: 0, length: (attrs as NSString).length)) else { return nil }
+                let r = a.range(at: 1).location != NSNotFound ? a.range(at: 1) : a.range(at: 2)
+                return r.location == NSNotFound ? nil : (attrs as NSString).substring(with: r).trimmingCharacters(in: .whitespaces)
+            }
+            out.append(.order(AgentOrder(type: type, to: to, body: body.trimmingCharacters(in: .whitespacesAndNewlines),
+                                         tarea: named("tarea"), estado: named("estado"), padre: named("padre"), hito: named("hito"))))
             cursor = m.range.location + m.range.length
         }
         addText(ns.length)
@@ -141,7 +189,7 @@ struct ReplyWithOrders: View {
                         MarkdownText(text: prose)
                     case .order(let order):
                         let id = "\(itemId)#order\(index)"
-                        OrderRow(order: order, tint: order.tint(roles), isExpanded: expanded.contains(id)) { toggle(id) }
+                        OrderRow(order: order, tint: order.tint(roles), isExpanded: order.isAsk || expanded.contains(id)) { toggle(id) }
                     }
                 }
             }
@@ -163,7 +211,7 @@ private struct OrderRow: View {
                 HStack(alignment: .firstTextBaseline, spacing: 7) {
                     Image(systemName: order.symbol)
                         .foregroundStyle(tint)
-                    Text(order.label + (order.to.map { " → \($0)" } ?? ""))
+                    Text(order.title)
                         .fontWeight(order.isMemo ? .medium : .semibold)
                         .foregroundStyle(order.isMemo ? .secondary : .primary)
                         .layoutPriority(1)
@@ -173,7 +221,7 @@ private struct OrderRow: View {
                             .lineLimit(1)
                     }
                     Spacer(minLength: 0)
-                    if !order.body.isEmpty {
+                    if !order.body.isEmpty, !order.isAsk {
                         Image(systemName: "chevron.right")
                             .font(.caption2.weight(.semibold))
                             .foregroundStyle(.tertiary)
@@ -187,7 +235,8 @@ private struct OrderRow: View {
             }
             .buttonStyle(.plain)
             .disabled(order.body.isEmpty)
-            .accessibilityLabel("\(order.label)\(order.to.map { " para \($0)" } ?? "")")
+            .allowsHitTesting(!order.isAsk)
+            .accessibilityLabel(order.title)
             .accessibilityValue(isExpanded ? "Desplegado" : "Plegado")
 
             if isExpanded {

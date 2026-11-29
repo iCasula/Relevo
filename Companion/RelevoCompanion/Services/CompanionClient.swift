@@ -1,3 +1,4 @@
+import BackgroundTasks
 import Foundation
 import Network
 import Observation
@@ -23,6 +24,8 @@ final class CompanionClient {
     private(set) var snapshot: RemoteSnapshot?
     /// Transcripts of the threads opened on this device (the subscribed one is kept live).
     private(set) var threads: [UUID: RemoteThread] = [:]
+    /// Messages you've sent that the host hasn't shown back yet, by thread: on screen at once, as «Enviando…».
+    private(set) var outgoing: [UUID: [Outgoing]] = [:]
     /// What the Live Activity shows, as computed by the Mac.
     private(set) var activityState: RelevoActivityState?
     var toast: String?
@@ -38,11 +41,21 @@ final class CompanionClient {
     @ObservationIgnored private var generation = 0
     @ObservationIgnored private var retryTask: Task<Void, Never>?
     @ObservationIgnored private var subscribed: UUID?
-    /// The host's last snapshot as JSON, which its patches apply to.
-    @ObservationIgnored private var snapshotJSON = SnapshotPatch.Tracker()
+    /// How many items to ask for when opening a thread: few, so it opens fast; more when you ask for them.
+    static let firstItems = 120
+    @ObservationIgnored private var itemLimits: [UUID: Int] = [:]
+    /// Decodes what the host sends off the main thread and hands it over in batches (see MessageInbox).
+    @ObservationIgnored private var inbox: MessageInbox!
+    @ObservationIgnored private var inboxGeneration = 0
     @ObservationIgnored private var pendingCreations: [UUID: CheckedContinuation<UUID?, Never>] = [:]
     @ObservationIgnored private var pendingImages: [UUID: CheckedContinuation<Data?, Never>] = [:]
+    @ObservationIgnored private var pendingUploads: [UUID: CheckedContinuation<Result<String, UploadError>, Never>] = [:]
     @ObservationIgnored private let imageCache = NSCache<NSString, NSData>()
+    /// Connected for a moment without being on screen: right after you leave the app, or when iOS wakes it.
+    @ObservationIgnored private var inBackground = false
+    @ObservationIgnored private var lingerTask: Task<Void, Never>?
+    @ObservationIgnored private var lastSnapshotAt = Date.distantPast
+    static let checkTask = "app.relevo.companion.check"
 
     init() {
         let stored = PairingStore.loadAll()
@@ -52,6 +65,9 @@ final class CompanionClient {
         liveActivities.onRegistration = { [weak self] registration in
             guard let self, self.isConnected else { return }
             self.channel?.send(ClientMessage.registerLiveActivity(registration))
+        }
+        inbox = MessageInbox { [weak self] generation, messages in
+            MainActor.assumeIsolated { self?.receive(messages, generation: generation) }
         }
     }
 
@@ -130,16 +146,66 @@ final class CompanionClient {
 
     // MARK: - Lifecycle
 
-    /// Connected while the app is in the foreground; iOS suspends sockets in the background anyway.
+    /// Connected while the app is in the foreground, and a little after you leave it (what arrives then is
+    /// notified); iOS suspends sockets in the background anyway.
     func setActive(_ active: Bool) {
+        guard active != isActive else { return }
         isActive = active
         if active {
+            lingerTask?.cancel()
+            lingerTask = nil
+            inBackground = false
             liveActivities.appDidEnterForeground()
             connect()
         } else {
             liveActivities.appDidLeaveForeground(pushReady: snapshot?.pushReady == true)
-            disconnect()
+            Self.scheduleCheck()
+            linger()
         }
+    }
+
+    /// Stays connected for the seconds iOS gives an app that leaves the screen.
+    private func linger() {
+        guard channel != nil || !attempts.isEmpty else { disconnect(); return }
+        inBackground = true
+        var task = UIBackgroundTaskIdentifier.invalid
+        let finish = { [weak self] in
+            guard let self, !self.isActive else { return }
+            self.inBackground = false
+            self.disconnect()
+        }
+        task = UIApplication.shared.beginBackgroundTask(withName: "relevo.linger") {
+            finish()
+            UIApplication.shared.endBackgroundTask(task)
+        }
+        lingerTask?.cancel()
+        lingerTask = Task {
+            try? await Task.sleep(for: .seconds(25))
+            if !Task.isCancelled { finish() }
+            UIApplication.shared.endBackgroundTask(task)
+        }
+    }
+
+    /// Asks iOS to wake the app now and then to look for what waits for you (it decides when: from a quarter of
+    /// an hour on, more often the more you use the app; never after you close it from the app switcher).
+    static func scheduleCheck() {
+        let request = BGAppRefreshTaskRequest(identifier: checkTask)
+        request.earliestBeginDate = Date(timeIntervalSinceNow: 15 * 60)
+        try? BGTaskScheduler.shared.submit(request)
+    }
+
+    /// iOS woke the app: connect, read the host's state (notifying what is new) and leave.
+    func backgroundCheck() async {
+        Self.scheduleCheck()
+        guard !isActive, pairing != nil else { return }
+        let start = Date()
+        inBackground = true
+        connect()
+        while Date().timeIntervalSince(start) < 20, lastSnapshotAt < start, !isActive { try? await Task.sleep(for: .milliseconds(300)) }
+        try? await Task.sleep(for: .milliseconds(300))
+        guard !isActive else { return }
+        inBackground = false
+        disconnect()
     }
 
     func reconnect() {
@@ -151,7 +217,7 @@ final class CompanionClient {
     /// Tries every way to reach the Mac at once and keeps the first that answers: Bonjour on the same
     /// network, or one of its addresses through a VPN (WireGuard, Tailscale…), where Bonjour doesn't reach.
     private func connect() {
-        guard isActive, channel == nil, attempts.isEmpty, let pairing else { return }
+        guard isActive || inBackground, channel == nil, attempts.isEmpty, let pairing else { return }
         retryTask?.cancel()
         state = .connecting
         attemptErrors = []
@@ -207,10 +273,11 @@ final class CompanionClient {
             guard let self, let winner, self.channel === winner else { return }
             self.fail("El Mac ha cerrado la conexión")
         }
-        winner.onMessage = { [weak self] data in self?.receive(data) }
-        snapshotJSON.reset()
+        let generation = inbox.reset()
+        inboxGeneration = generation
+        winner.onMessage = { [inbox] data in inbox?.push(data, generation: generation) }
         winner.send(ClientMessage.hello(device: UIDevice.current.name, version: CompanionCoding.version, features: [SnapshotPatch.feature]))
-        if let subscribed { winner.send(ClientMessage.subscribe(threadId: subscribed)) }
+        if let subscribed { winner.send(ClientMessage.subscribe(threadId: subscribed, limit: itemLimit(subscribed))) }
     }
 
     private func drop(_ attempt: MessageChannel, error: NWError?) {
@@ -245,6 +312,8 @@ final class CompanionClient {
         pendingCreations.removeAll()
         for continuation in pendingImages.values { continuation.resume(returning: nil) }
         pendingImages.removeAll()
+        for continuation in pendingUploads.values { continuation.resume(returning: .failure(UploadError("Se ha cortado la conexión"))) }
+        pendingUploads.removeAll()
     }
 
     private func fail(_ reason: String) {
@@ -285,9 +354,12 @@ final class CompanionClient {
 
     // MARK: - Messages
 
-    private func receive(_ data: Data) {
-        guard let data = snapshotJSON.resolve(data) else { return }
-        guard let message = try? CompanionCoding.decode(ServerMessage.self, from: data) else { return }
+    private func receive(_ messages: [ServerMessage], generation: Int) {
+        guard generation == inboxGeneration else { return }   // from a connection already gone
+        for message in messages { receive(message) }
+    }
+
+    private func receive(_ message: ServerMessage) {
         switch message {
         case .welcome:
             state = .connected
@@ -297,10 +369,14 @@ final class CompanionClient {
             learn(addresses: hosts, port: port)
         case .snapshot(let snapshot):
             self.snapshot = snapshot
+            lastSnapshotAt = Date()
+            if let serverId = pairing?.serverId { LocalAlerts.shared.check(snapshot, serverId: serverId, open: isActive ? subscribed : nil) }
         case .thread(let thread):
             threads[thread.id] = thread
+            confirmOutgoing(thread.id)
         case .threadPatch(let patch):
             apply(patch)
+            confirmOutgoing(patch.id)
         case .created(let requestId, let threadId):
             pendingCreations.removeValue(forKey: requestId)?.resume(returning: threadId)
         case .toast(let text):
@@ -308,6 +384,9 @@ final class CompanionClient {
         case .image(let requestId, let data, let error):
             if data == nil, let error { toast = error }
             pendingImages.removeValue(forKey: requestId)?.resume(returning: data)
+        case .reply(let requestId, let ok, let path, let error):
+            let result: Result<String, UploadError> = ok ? path.map { .success($0) } ?? .failure(UploadError("El host no dio la ruta")) : .failure(UploadError(error ?? "No se pudo subir"))
+            pendingUploads.removeValue(forKey: requestId)?.resume(returning: result)
         case .activity(let activity):
             activityState = activity
             liveActivities.apply(activity, macName: snapshot?.macName ?? pairing?.name ?? "Mac")
@@ -315,20 +394,8 @@ final class CompanionClient {
     }
 
     private func apply(_ patch: RemoteThreadPatch) {
-        guard var thread = threads[patch.id] else { return }   // the full transcript always arrives first
-        var index = Dictionary(thread.items.enumerated().map { ($1.id, $0) }, uniquingKeysWith: { $1 })
-        for item in patch.upserts {
-            if let i = index[item.id] {
-                thread.items[i] = item
-            } else {
-                index[item.id] = thread.items.count
-                thread.items.append(item)
-            }
-        }
-        thread.title = patch.title
-        thread.totalItems = patch.totalItems
-        thread.runtime = patch.runtime
-        threads[patch.id] = thread
+        guard let thread = threads[patch.id] else { return }   // the full transcript always arrives first
+        threads[patch.id] = MessageInbox.apply(patch, to: thread)
     }
 
     func send(_ message: ClientMessage) {
@@ -339,10 +406,72 @@ final class CompanionClient {
         channel.send(message)
     }
 
+    // MARK: - Your messages, before the host shows them
+
+    struct Outgoing: Identifiable, Hashable {
+        let id: UUID
+        let text: String
+        let date: Date
+        /// Your messages and the queued ones already in the thread when you sent it: a new one is this one.
+        let known: Set<String>
+    }
+
+    /// Sends a message and shows it straight away; it goes when the host shows it back (in the transcript or
+    /// in the queue), or after a minute if it never does.
+    func sendMessage(threadId: UUID, text: String, now: Bool = false) {
+        guard isConnected else {
+            toast = "Sin conexión con el Mac"
+            return
+        }
+        let mine = Outgoing(id: UUID(), text: text, date: Date(), known: shown(in: threadId))
+        outgoing[threadId, default: []].append(mine)
+        channel?.send(now ? ClientMessage.sendNow(threadId: threadId, text: text) : ClientMessage.send(threadId: threadId, text: text))
+        Task { [weak self] in
+            try? await Task.sleep(for: .seconds(60))
+            self?.outgoing[threadId]?.removeAll { $0.id == mine.id }
+        }
+    }
+
+    /// Ids of your messages in the thread and in its queue.
+    private func shown(in threadId: UUID) -> Set<String> {
+        guard let thread = threads[threadId] else { return [] }
+        let mine = thread.items.filter { $0.kind == .user && $0.from == nil }.map(\.id)
+        let queued = (thread.runtime.queued ?? []).map(\.id.uuidString)
+        return Set(mine + queued)
+    }
+
+    /// Each new message of yours the host shows confirms the oldest one still waiting.
+    private func confirmOutgoing(_ threadId: UUID) {
+        guard let waiting = outgoing[threadId], !waiting.isEmpty else { return }
+        let now = shown(in: threadId)
+        var used = Set<String>()
+        let still = waiting.filter { mine in
+            guard let echo = now.subtracting(mine.known).subtracting(used).first else { return true }
+            used.insert(echo)
+            return false
+        }
+        if still.count != waiting.count { outgoing[threadId] = still }
+    }
+
     /// Streams this thread's transcript while it is on screen.
     func subscribe(_ threadId: UUID?) {
         subscribed = threadId
-        if isConnected { channel?.send(ClientMessage.subscribe(threadId: threadId)) }
+        if isConnected { channel?.send(ClientMessage.subscribe(threadId: threadId, limit: threadId.flatMap(itemLimit))) }
+    }
+
+    /// The host can send fewer items when a thread opens, and more on request.
+    var takesItemLimit: Bool { snapshot?.hostFeatures?.contains("subscribeLimit") == true }
+
+    private func itemLimit(_ threadId: UUID) -> Int? {
+        takesItemLimit ? itemLimits[threadId] ?? Self.firstItems : nil
+    }
+
+    /// The thread on screen with more of its earlier messages (the host sends the transcript again).
+    func loadEarlier(_ threadId: UUID) {
+        guard takesItemLimit, subscribed == threadId else { return }
+        let shown = threads[threadId]?.items.count ?? Self.firstItems
+        itemLimits[threadId] = shown + 300
+        subscribe(threadId)
     }
 
     func unsubscribe(_ threadId: UUID) {
@@ -382,6 +511,28 @@ final class CompanionClient {
         }
         if let data { imageCache.setObject(data as NSData, forKey: key) }
         return data
+    }
+
+    /// The host keeps images for the agent (Relevo hosts; the Mac app doesn't).
+    var acceptsImages: Bool { snapshot?.hostFeatures?.contains("attachments") == true }
+
+    struct UploadError: Error {
+        let message: String
+        init(_ message: String) { self.message = message }
+    }
+
+    /// Sends an image to the host, which keeps it for the agent: its path there, which the message names.
+    func uploadImage(threadId: UUID, name: String, data: Data) async -> Result<String, UploadError> {
+        guard isConnected, let channel else { return .failure(UploadError("Sin conexión con el host")) }
+        let requestId = UUID()
+        return await withCheckedContinuation { continuation in
+            pendingUploads[requestId] = continuation
+            channel.send(ClientMessage.uploadImage(requestId: requestId, threadId: threadId, name: name, data: data))
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(90))
+                self?.pendingUploads.removeValue(forKey: requestId)?.resume(returning: .failure(UploadError("El host no ha respondido")))
+            }
+        }
     }
 
     // MARK: - Lookups

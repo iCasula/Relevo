@@ -312,10 +312,15 @@ public struct RemoteSnapshot: Codable, Hashable, Sendable {
     public var pushReady: Bool?
     /// Teams of agents (Relevo hosts only).
     public var hostTeams: [RemoteTeam]?
+    /// What a Relevo host can do beyond the Mac's protocol ("attachments", …).
+    public var hostFeatures: [String]?
+    /// A Relevo host's own notifications: with an APNs key it sends them itself (then the iPhone doesn't).
+    public var hostPush: RemoteHostPush?
 
     public init(macName: String, accounts: [RemoteAccount], projects: [RemoteProject], threads: [RemoteThreadSummary], autoRelay: Bool,
-                pushReady: Bool?, hostTeams: [RemoteTeam]? = nil) {
+                pushReady: Bool?, hostTeams: [RemoteTeam]? = nil, hostFeatures: [String]? = nil) {
         self.hostTeams = hostTeams
+        self.hostFeatures = hostFeatures
         self.macName = macName
         self.accounts = accounts
         self.projects = projects
@@ -336,7 +341,14 @@ extension RemoteSnapshot {
         autoRelay = try c.decode(Bool.self, forKey: .autoRelay)
         pushReady = try c.decodeIfPresent(Bool.self, forKey: .pushReady)
         hostTeams = try? c.decodeIfPresent([RemoteTeam].self, forKey: .hostTeams)
+        hostFeatures = try? c.decodeIfPresent([String].self, forKey: .hostFeatures)
+        hostPush = try? c.decodeIfPresent(RemoteHostPush.self, forKey: .hostPush)
     }
+}
+
+/// Whether a Relevo host has an APNs key to send notifications with.
+public struct RemoteHostPush: Codable, Hashable, Sendable {
+    public var configured: Bool?
 }
 
 public struct RemoteOption: Codable, Hashable, Identifiable, Sendable {

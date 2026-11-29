@@ -50,6 +50,10 @@ struct RelevoCompanionApp: App {
                 }
                 #endif
         }
+        // iOS wakes the app now and then: it looks for what waits for you and notifies it (no APNs key needed).
+        .backgroundTask(.appRefresh(CompanionClient.checkTask)) { [client] in
+            await client.backgroundCheck()
+        }
     }
 }
 

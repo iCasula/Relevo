@@ -5,7 +5,8 @@ public enum ClientMessage: Codable, Sendable {
     /// `features`: what this client understands beyond version 1 ("snapshotPatch": see `SnapshotPatch`).
     case hello(device: String, version: Int, features: [String]? = nil)
     /// The thread the companion is looking at (nil = none). The Mac then streams its transcript.
-    case subscribe(threadId: UUID?)
+    /// `limit`: how many of its newest items to send at first (Relevo hosts with «subscribeLimit»; others send theirs).
+    case subscribe(threadId: UUID?, limit: Int? = nil)
     /// Sent while the agent works, it is queued on the Mac and goes out when the turn ends.
     case send(threadId: UUID, text: String)
     case dequeue(threadId: UUID, messageId: UUID)
@@ -44,6 +45,8 @@ public enum ClientMessage: Codable, Sendable {
     case teamMemory(teamId: String, kind: String, add: String?, remove: String?, toggle: String?)
     /// A message held while the team was paused: action "send" or "discard" (id "*" for all).
     case teamHeld(teamId: String, id: String, action: String)
+    /// An image for the agent, saved on the host (Relevo hosts that list "attachments"): `reply` gives its path there.
+    case uploadImage(requestId: UUID, threadId: UUID, name: String, data: Data)
 }
 
 public enum LimitAction: String, Codable, Sendable {
@@ -75,6 +78,8 @@ public enum ServerMessage: Codable, Sendable {
     case activity(RelevoActivityState)
     /// Answer to `fetchImage`: JPEG data, or why it isn't available.
     case image(requestId: UUID, data: Data?, error: String?)
+    /// The answer to a request (`uploadImage`): its path on the host, or why it failed.
+    case reply(requestId: UUID, ok: Bool, path: String?, error: String?)
 }
 
 public enum CompanionCoding {

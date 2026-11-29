@@ -132,7 +132,7 @@ struct AgentMessageRow: View {
         let plain = AgentOrder.segments(in: text).map { segment -> String in
             switch segment {
             case .text(let t): t
-            case .order(let o): o.label + (o.to.map { " → \($0)" } ?? "") + ": " + o.body
+            case .order(let o): o.title + ": " + o.body
             }
         }.joined(separator: "\n")
         return plain.split(whereSeparator: \.isNewline)

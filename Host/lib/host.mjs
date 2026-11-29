@@ -70,7 +70,7 @@ export function modelScore(m, tier) {
   return 60;
 }
 /** What this host does beyond the shared protocol; clients show those controls only when listed. */
-export const HOST_FEATURES = ['askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
+export const HOST_FEATURES = ['askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'subscribeLimit', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
   'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'renewSessions', 'earlySwitch', 'renewPerAgent'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
@@ -424,7 +424,7 @@ export class Host {
     switch (name) {
       case 'subscribe':
         peer.subscribed = a.threadId ? String(a.threadId).toUpperCase() : null;
-        if (t) peer.send({ thread: { _0: this._remoteThread(t) } });
+        if (t) peer.send({ thread: { _0: this._remoteThread(t, a.limit) } });
         break;
       case 'send': if (t) this.send(t, a.text); break;
       case 'sendNow': if (t) this.sendNow(t, a.text); break;
@@ -2286,8 +2286,10 @@ export class Host {
     });
   }
 
-  _remoteThread(t) {
-    return clean({ id: t.id, title: t.title, items: t.items.slice(-SENT_ITEMS), totalItems: t.totalItems, runtime: this._runtime(t), worktree: t.worktree ?? null });
+  /** A thread's newest items for a client: `limit` of them (the iPhone opens with fewer and asks for more), or the usual. */
+  _remoteThread(t, limit) {
+    const n = Number(limit) > 0 ? Math.min(Math.round(Number(limit)), MAX_STORED_ITEMS) : SENT_ITEMS;
+    return clean({ id: t.id, title: t.title, items: t.items.slice(-n), totalItems: t.totalItems, runtime: this._runtime(t), worktree: t.worktree ?? null });
   }
 
   /**

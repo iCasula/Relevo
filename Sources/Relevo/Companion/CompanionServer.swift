@@ -201,7 +201,7 @@ final class CompanionPeer {
         switch message {
         case .hello:
             break
-        case .subscribe(let id):
+        case .subscribe(let id, _):
             subscribed = id
             threadGeneration += 1
             sentOrder = []
@@ -310,6 +310,8 @@ final class CompanionPeer {
         case .registerLiveActivity(let registration):
             deviceId = registration.deviceId
             LiveActivityPusher.shared.register(registration)
+        case .uploadImage(let requestId, _, _, _):
+            send(.reply(requestId: requestId, ok: false, path: nil, error: "El Mac no admite imágenes adjuntas desde el iPhone"))
         }
     }
 
