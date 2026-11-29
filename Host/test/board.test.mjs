@@ -530,3 +530,64 @@ test('the auditor runs only when you chose: on demand, every N hours, on a miles
   teams._milestoneReached(team, [{ id: 4, text: 'y' }]);
   assert.equal(started.length, 3, 'on a milestone, now that you ticked it');
 });
+
+test('a task can ask for an effort: capped by you, one its model has, and back to its own when it ends', () => {
+  const { teams, team, delivered, lead, exec } = stand();
+  const E = teams.host.threads.get('E');
+  Object.assign(E, { accountId: 'A', model: 'sol', effort: 'medium' });
+  const set = [];
+  teams.host.accountsById = new Map([['A', { id: 'A', models: [{ id: 'sol', efforts: ['low', 'medium', 'high', 'xhigh'] }] }]]);
+  teams.host.agents = new Map([['E', { setEffort: (e) => set.push(e) }]]);
+  const order = (attrs, body = 'haz x') => teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body, attrs: { para: 'Ejecutor 1', ...attrs } });
+  const warnings = () => delivered.filter((d) => d.to === 'Orquestador').map((d) => d.text);
+
+  // Asked in Spanish: the task runs with it, and the agent heard it before the task.
+  order({ esfuerzo: 'alto' });
+  assert.equal(E.effort, 'high');
+  assert.deepEqual(set, ['high']);
+  assert.deepEqual(exec.taskEffort, { base: 'medium', effort: 'high', taskId: 1, accountId: 'A', model: 'sol' });
+  // Its report of that task: back to its own.
+  teams._restoreEffort(team, exec, 1);
+  assert.equal(E.effort, 'medium');
+  assert.equal(exec.taskEffort, undefined);
+
+  // More than you allow (high unless you chose): capped, and the orchestrator hears it.
+  order({ esfuerzo: 'muy alto' });
+  assert.equal(E.effort, 'high');
+  assert.match(warnings().at(-1), /permite como mucho esfuerzo alto; la tarea va con alto/);
+  // The next task without esfuerzo=: its own again. A report of an older task leaves the current one alone.
+  order({});
+  assert.equal(E.effort, 'medium');
+  order({ esfuerzo: 'bajo' });
+  teams._restoreEffort(team, exec, 3);
+  assert.equal(E.effort, 'low', 'T3 was an earlier task: T4 keeps its effort');
+  // Closed or paused: back to its own.
+  teams.closeTasks(team, [4], 'descartada', 'ya no', 'Orquestador');
+  assert.equal(E.effort, 'medium');
+
+  // A level its model doesn't have: the nearest below.
+  team.taskEffort = 'max';
+  order({ esfuerzo: 'máximo' });
+  assert.equal(E.effort, 'xhigh');
+  assert.match(warnings().at(-1), /su modelo no tiene esfuerzo máximo; la tarea va con muy alto/);
+  teams.pauseTasks(team, [5], 'luego', 'Orquestador');
+  assert.equal(E.effort, 'medium');
+
+  // You changed its effort in the meantime: yours stays.
+  order({ esfuerzo: 'alto' });
+  E.effort = 'low';
+  teams._restoreEffort(team, exec, 6);
+  assert.equal(E.effort, 'low');
+
+  // You don't allow it: its own, and the orchestrator is told.
+  team.taskEffort = 'off';
+  order({ esfuerzo: 'alto' });
+  assert.equal(E.effort, 'low');
+  assert.match(warnings().at(-1), /no deja elegir el esfuerzo/);
+  // A task that didn't go out leaves the effort as it was.
+  team.taskEffort = 'high';
+  teams._deliver = (tm, m, text, from) => { if (m.name !== 'Orquestador') return 'bounced'; delivered.push({ to: m.name, text, from }); return 'sent'; };
+  order({ esfuerzo: 'alto' });
+  assert.equal(E.effort, 'low');
+  assert.equal(exec.taskEffort, undefined);
+});

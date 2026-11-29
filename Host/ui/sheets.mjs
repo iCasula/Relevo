@@ -1051,6 +1051,7 @@ export function openTeamEditor(hostId, teamId) {
     audit: auditState(team),
     adds: [], // { role, accountId, model, notes }
     budget: { usd: team.budget?.usd ?? '', action: team.budget?.action ?? 'pause' },
+    taskEffort: team.taskEffort ?? 'high',
     guard: team.guard !== false,
     leadApproves: team.leadApproves !== false,
     worktrees: true,
@@ -1083,7 +1084,7 @@ export function openTeamEditor(hostId, teamId) {
     const any = visibleModels(a).some((m) => m.daybreak !== false);
     return `<label class="te-check wide${any ? '' : ' off'}"><input type="checkbox" class="check" data-daybreak="${key}"${r.daybreak && any ? ' checked' : ''}${any ? '' : ' disabled'}><span><b>Daybreak</b> · menos rechazos en trabajo de ciberseguridad defensiva. Necesita una cuenta aprobada (Blue o Red) y se aplica desde su próximo turno.${r.daybreak ? ' Solo se listan los modelos que lo admiten con tu acceso.' : ''}${any ? '' : ' Tu acceso no lo admite con ningún modelo de esta cuenta.'}</span></label>`;
   };
-  const summary = (a, r) => [a?.name ?? '?', modelOf(a, r.model)?.name ?? r.model, r.effort ? effortName(r.effort) : null, daybreakOn(a, r) ? 'Daybreak' : null].filter(Boolean).join(' · ');
+  const summary = (a, r) => [a?.name ?? '?', modelOf(a, r.model)?.name ?? r.model, r.effort ? effortName(r.effort) : null, r.taskEffort ? `ahora ${effortName(r.taskEffort).toLowerCase()} por su tarea` : null, daybreakOn(a, r) ? 'Daybreak' : null].filter(Boolean).join(' · ');
   const card = (key, r, { title, role, removable, removeTitle, removed, isNew }) => {
     const [ic, cls, roleName] = ROLE_UI[role] ?? ROLE_UI.executor;
     if (removed) return `<div class="te-card removed"><div class="te-head"><span class="role-chip ${cls}">${icon(ic, { size: 11 })} ${esc(roleName)}</span><b>${esc(title)}</b><span class="te-sum">Sale del equipo: su hilo se conserva como uno normal</span><button class="btn small" data-undo="${key.slice(1)}">Deshacer</button></div></div>`;
@@ -1145,7 +1146,8 @@ export function openTeamEditor(hostId, teamId) {
         <div class="te-row te-all"><span class="grow">Si a un agente se le acaba la cuota <span class="caption">(para todos; cada uno puede tener el suyo)</span></span>${allSelect}</div>
       </section>
       ${has(hostId, 'teamAudit') ? `<section class="te-section"><h3>Auditor</h3>${auditCard()}</section>` : ''}
-      <details class="te-section te-more"${st.more ? ' open' : ''}><summary><h3>Más opciones</h3><span class="caption">Guardarraíl, permisos, carpetas de trabajo y presupuesto</span></summary>
+      <details class="te-section te-more"${st.more ? ' open' : ''}><summary><h3>Más opciones</h3><span class="caption">Esfuerzo de las tareas, guardarraíl, permisos, carpetas de trabajo y presupuesto</span></summary>
+        ${has(hostId, 'taskEffort') ? field('Esfuerzo que el orquestador puede pedir en una tarea <span class="caption">— el ejecutor la hace con ese razonamiento y al terminarla vuelve al suyo; más esfuerzo gasta más cuota</span>', `<select class="field" data-task-effort>${[['off', 'No puede elegirlo (cada uno el suyo)'], ['low', 'Hasta bajo'], ['medium', 'Hasta medio'], ['high', 'Hasta alto'], ['xhigh', 'Hasta muy alto'], ['max', 'Hasta máximo']].map(([v, l]) => `<option value="${v}"${st.taskEffort === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`, true) : ''}
         ${has(hostId, 'guard') ? `<label class="te-check"><input type="checkbox" class="check" data-guard${st.guard ? ' checked' : ''}><span><b>Guardarraíl</b> · Relevo detiene y pregunta antes de borrados recursivos, descartes de git o escrituras fuera de la carpeta del proyecto (recomendado, también con acceso total).</span></label>` : ''}
         ${has(hostId, 'leadApproves') ? `<label class="te-check"><input type="checkbox" class="check" data-lead-approves${st.leadApproves ? ' checked' : ''}><span><b>El orquestador decide los permisos</b> de los demás: permite lo que encaja con su tarea y te pasa lo delicado. Formatear discos, tocar la raíz de un disco o un push forzado te llegan siempre a ti.</span></label>` : ''}
         ${has(hostId, 'teamWorkDirs') ? field('Carpetas de trabajo además del proyecto <span class="caption">— una por línea, p. ej. sus copias en WSL (/home/usuario); nunca la raíz de un disco, /, /home ni /mnt/x</span>', `<textarea class="field te-mono" data-workdirs spellcheck="false" placeholder="/home/usuario">${esc(st.workDirs)}</textarea>`, true) : ''}
@@ -1157,7 +1159,7 @@ export function openTeamEditor(hostId, teamId) {
     const $ = (q) => s.el.querySelector(q);
     const grow = (el) => { el.style.height = 'auto'; el.style.height = `${Math.min(el.scrollHeight + 2, 360)}px`; };
     s.el.querySelectorAll('textarea.te-notes, textarea.te-goal').forEach((el) => { grow(el); el.addEventListener('input', () => grow(el)); });
-    const keep = () => { st.goal = $('[data-goal]').value; const wd = $('[data-workdirs]'); if (wd) st.workDirs = wd.value; const g = $('[data-guard]'); if (g) st.guard = g.checked; const la = $('[data-lead-approves]'); if (la) st.leadApproves = la.checked; const b = $('[data-budget]'); if (b) { st.budget.usd = b.value; st.budget.action = $('[data-budget-action]').value; } st.more = !!$('.te-more')?.open; };
+    const keep = () => { st.goal = $('[data-goal]').value; const te = $('[data-task-effort]'); if (te) st.taskEffort = te.value; const wd = $('[data-workdirs]'); if (wd) st.workDirs = wd.value; const g = $('[data-guard]'); if (g) st.guard = g.checked; const la = $('[data-lead-approves]'); if (la) st.leadApproves = la.checked; const b = $('[data-budget]'); if (b) { st.budget.usd = b.value; st.budget.action = $('[data-budget-action]').value; } st.more = !!$('.te-more')?.open; };
     s.el.querySelectorAll('[data-open]').forEach((b) => { b.onclick = () => { const k = b.dataset.open; if (st.open.has(k)) st.open.delete(k); else st.open.add(k); keep(); draw(); }; });
     // A model the account's catalog offers with Daybreak on (or any model with it off).
     const fitModel = (r) => { const a = accountOf(hostId, r.accountId); const list = models(a, r); if (!list.some((m) => m.id === r.model)) { r.model = list[0]?.id ?? 'default'; r.effort = ''; } };
@@ -1194,12 +1196,13 @@ export function openTeamEditor(hostId, teamId) {
       if (new Set(names).size !== names.length) { toast('Dos agentes no pueden llamarse igual'); return; }
       const changes = {
         goal: st.goal.trim() !== team.goal ? st.goal.trim() : undefined,
-        members: st.members.filter((m, i) => !m.remove && JSON.stringify({ threadId: m.threadId, accountId: m.accountId, model: m.model, effort: m.effort, daybreak: m.daybreak, notes: m.notes, fallback: m.fallback, name: m.name }) !== JSON.stringify(before[i])).map(({ threadId, accountId, model, effort, daybreak, notes, fallback, name }) => ({ threadId, accountId, model, effort: efforts ? effort || null : undefined, daybreak: daybreaks ? !!daybreak && modelOf(accountOf(hostId, accountId), model)?.daybreak !== false : undefined, notes, fallback, name: canRename ? name : undefined })),
+        members: st.members.filter((m, i) => !m.remove && JSON.stringify({ threadId: m.threadId, accountId: m.accountId, model: m.model, effort: m.effort, daybreak: m.daybreak, notes: m.notes, fallback: m.fallback, name: m.name }) !== JSON.stringify(before[i])).map(({ threadId, accountId, model, effort, daybreak, notes, fallback, name }) => ({ threadId, accountId, model, effort: efforts && (!has(hostId, 'taskEffort') || ((b) => !b || effort !== b.effort || model !== b.model || accountId !== b.accountId)(before.find((b) => b.threadId === threadId))) ? effort || null : undefined, daybreak: daybreaks ? !!daybreak && modelOf(accountOf(hostId, accountId), model)?.daybreak !== false : undefined, notes, fallback, name: canRename ? name : undefined })),
         audit: has(hostId, 'teamAudit') && JSON.stringify(st.audit) !== JSON.stringify(auditState(team)) ? (st.audit.accountId ? { ...st.audit, effort: st.audit.effort || null } : null) : undefined,
         workDirs: has(hostId, 'teamWorkDirs') && st.workDirs.trim() !== (team.workDirs ?? []).join('\n') ? st.workDirs.split('\n').map((x) => x.trim()).filter(Boolean) : undefined,
         remove: st.members.filter((m) => m.remove).map((m) => m.threadId),
         add: { executors: st.adds.filter((a) => a.role === 'executor'), researcher: st.adds.find((a) => a.role === 'researcher') ?? null },
         worktrees: st.worktrees,
+        taskEffort: has(hostId, 'taskEffort') && st.taskEffort !== (team.taskEffort ?? 'high') ? st.taskEffort : undefined,
         budget: has(hostId, 'teamBudget') && (String(st.budget.usd ?? '') !== String(team.budget?.usd ?? '') || st.budget.action !== (team.budget?.action ?? 'pause')) ? { usd: Number(st.budget.usd) || 0, action: st.budget.action } : undefined,
       };
       $('[data-go]').disabled = true;

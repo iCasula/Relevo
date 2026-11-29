@@ -128,6 +128,7 @@ export class ClaudeSession extends EventEmitter {
       '--allow-dangerously-skip-permissions'];
     if (this.model && this.model !== 'default') args.push('--model', this.model);
     if (this.effort) args.push('--effort', this.effort);
+    this.launchedEffort = this.effort ?? null;
     if (this.resumeId) args.push('--resume', this.resumeId);
     const proc = spawnCLI(this.bin, args, { cwd: this.cwd, env: this.env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc = proc;
@@ -141,6 +142,8 @@ export class ClaudeSession extends EventEmitter {
   }
 
   send(text) {
+    // An effort changed mid-turn: the process it was launched with goes, and this turn resumes the session with it.
+    if (this.alive && (this.effort ?? null) !== this.launchedEffort) this.close(true);
     if (!this.alive) this.start();
     this.turnActive = true;
     this.pendingLimit = null;

@@ -70,7 +70,7 @@ export function modelScore(m, tier) {
   return 60;
 }
 /** What this host does beyond the shared protocol; clients show those controls only when listed. */
-export const HOST_FEATURES = ['askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'subscribeLimit', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
+export const HOST_FEATURES = ['askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'subscribeLimit', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
   'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'renewSessions', 'earlySwitch', 'renewPerAgent'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
@@ -797,6 +797,22 @@ export class Host {
     return { path: file };
   }
 
+  /**
+   * The project's git state for a handoff, from the last look (taken in the background after each turn, at most
+   * once a minute per folder): reading it right then would stop the host for seconds in a big repository.
+   */
+  _workState(dir, refresh = false) {
+    if (!dir) return null;
+    const c = (this._workStates ??= new Map()).get(dir);
+    if (refresh && !c?.busy && Date.now() - (c?.at ?? 0) > 60_000) {
+      const entry = { ...(c ?? { text: null }), busy: true };
+      this._workStates.set(dir, entry);
+      gitops.workStateAsync(dir).then((text) => this._workStates.set(dir, { text, at: Date.now() }))
+        .catch(() => this._workStates.set(dir, { text: entry.text, at: Date.now() }));
+    }
+    return c?.text ?? null;
+  }
+
   /** The Mac's «Traza»: what another agent would get — the request in progress, the files touched and git. */
   workStateMarkdown(t) {
     const users = t.items.filter((i) => i.kind === 'user');
@@ -1453,7 +1469,7 @@ export class Host {
     const teamPrefix = this.teams.promptPrefix(t, t.handoffPending || t.catchUpFrom != null);
     if (t.handoffPending) {
       const accounts = new Map(this.accounts.map((a) => [a.id, a]));
-      const workState = gitops.workState(t.projectPath);
+      const workState = this._workState(t.projectPath);
       const traceFile = saveTrace({ dir: this._traceDir(t), threadId: t.id, title: t.title, items: t.items, accounts, workState });
       const background = (t.bgLog ?? []).filter((b) => now() - (b.endedAt ?? now()) < 3 * 3600);
       const note = !t.team && t.freshSession ? t.handoffNote : null;
@@ -1466,17 +1482,21 @@ export class Host {
       // Back in its own session: only what happened while it was away.
       const accounts = new Map(this.accounts.map((a) => [a.id, a]));
       const away = t.items.slice(t.catchUpFrom);
-      const workState = gitops.workState(t.projectPath);
+      const workState = this._workState(t.projectPath);
       const traceFile = saveTrace({ dir: this._traceDir(t), threadId: t.id, title: t.title, items: away, accounts, workState });
       prompt = catchUpText({ items: away, accounts, workState, pendingRequest, traceFile }) + prompt;
       t.catchUpFrom = null;
     }
     if (t.restoreNote) { prompt = `${t.restoreNote}\n\n${prompt}`; t.restoreNote = null; }
     prompt = teamPrefix + prompt;
-    // The project as it was before this turn, to show what the turn changed and to go back to it.
-    const turnBefore = gitops.snapshot(t.projectPath);
-    const userItem = this._append(t, { id: uuid(), kind: 'user', text, turnBefore, from: meta.from, started: true });
+    const userItem = this._append(t, { id: uuid(), kind: 'user', text, from: meta.from, started: true });
     r.turnUserItem = userItem.id;
+    // The project as it was before this turn, to show what the turn changed and to go back to it. In the
+    // background: in a big repository it takes seconds, and the host can't stop for them (the agent starts now;
+    // it takes longer than that to change a file).
+    r.turnBefore = gitops.snapshotAsync(t.projectPath)
+      .then((tree) => { if (tree) { userItem.turnBefore = tree; this._touch(t, userItem); } return tree; })
+      .catch(() => null);
     r.sentOrders = new Set();
     r.waitingTimer = false;
     r.stopRequested = false;
@@ -1704,13 +1724,22 @@ export class Host {
       r.finishedAt = Date.now();
       const userItem = r.turnUserItem && this._item(t, r.turnUserItem);
       if (userItem) userItem.done = true;
-      if (userItem?.turnBefore) {
-        userItem.turnAfter = gitops.snapshot(t.projectPath);
-        // «3 ficheros · +40 −12» under the reply: what this turn changed.
-        const files = userItem.turnAfter && userItem.turnAfter !== userItem.turnBefore ? gitops.changesBetween(t.projectPath, userItem.turnBefore, userItem.turnAfter).files : [];
-        userItem.turnChanges = files.length ? { files: files.length, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) } : null;
-        this._touch(t, userItem);
+      if (userItem && r.turnBefore) {
+        // «3 ficheros · +40 −12» under the reply: what this turn changed (in the background, as at its start).
+        const before = r.turnBefore;
+        r.turnBefore = null;
+        before.then(async (tree) => {
+          if (!tree) return;
+          const after = await gitops.snapshotAsync(t.projectPath);
+          if (!after) return;
+          userItem.turnAfter = after;
+          const files = after !== tree ? await gitops.numstatAsync(t.projectPath, tree, after) : [];
+          userItem.turnChanges = files.length ? { files: files.length, added: files.reduce((n, f) => n + f.added, 0), removed: files.reduce((n, f) => n + f.removed, 0) } : null;
+          this._touch(t, userItem);
+          this._changed(t);
+        }).catch(() => {});
       }
+      this._workState(t.projectPath, true);
       for (const [id] of r.approvals) {
         const it = this._item(t, id);
         if (it && !it.resolution) { it.resolution = 'Sin respuesta'; this._touch(t, it); }
@@ -2170,14 +2199,15 @@ export class Host {
       // Never one with something running in the background (closing it would kill its build or emulator).
       if (s.alive && !s.turnActive && !this._rt(t).approvals.size && !this._rt(t).backgroundTasks?.length && Date.now() - s.lastActive > IDLE_CLOSE_MS) s.close(true);
     }
-    // Agents' temporary files live on the data disk; remove what's older than a day.
+    // Agents' temporary files live on the data disk; remove what's older than a day (in the background: a big
+    // build's temporaries take a while to delete).
     const dayAgo = Date.now() - 24 * 3600_000;
-    try {
-      for (const name of fs.readdirSync(this.config.tmpDir)) {
+    (async () => {
+      for (const name of await fs.promises.readdir(this.config.tmpDir)) {
         const p = path.join(this.config.tmpDir, name);
-        if (fs.statSync(p).mtimeMs < dayAgo) fs.rmSync(p, { recursive: true, force: true });
+        try { if ((await fs.promises.stat(p)).mtimeMs < dayAgo) await fs.promises.rm(p, { recursive: true, force: true }); } catch {}
       }
-    } catch {}
+    })().catch(() => {});
     // Codex keeps every session's rollout; old ones only matter for resuming threads untouched for a month.
     if (Date.now() - (this.lastPrune ?? 0) > 6 * 3600_000) {
       this.lastPrune = Date.now();
@@ -2230,10 +2260,11 @@ export class Host {
         audit: x.audit?.accountId ? clean({ accountId: x.audit.accountId, model: x.audit.model, effort: x.audit.effort, every: x.audit.every, onMilestone: x.audit.onMilestone || undefined, orchestratorAsks: x.audit.orchestratorAsks || undefined, lastAt: x.audit.lastAt, threadId: x.audit.threadId, running: (() => { const at = x.audit.threadId && this.threads.get(x.audit.threadId); return at ? this._rt(at).isRunning || undefined : undefined; })() }) : undefined,
         findings: (x.findings ?? []).map((f) => ({ id: f.id, topic: f.topic, summary: f.summary, links: f.links ?? [], by: f.by, at: f.at })),
         budget: x.budget ?? undefined,
+        taskEffort: x.taskEffort ?? undefined,
         guard: x.members.every((m) => { const t = this.threads.get(m.threadId); return !t || this._guarded(t); }),
         leadApproves: x.leadApproves !== false,
         heldList: this.teams.heldList(x), pausedBy: x.pausedBy ?? undefined, workDirs: x.workDirs ?? [],
-        members: x.members.map((m) => { const t = this.threads.get(m.threadId); return clean({ threadId: m.threadId, role: m.role, name: m.name, notes: m.notes, accountId: t?.accountId, model: t?.model ?? 'default', effort: t?.effort ?? undefined, daybreak: t?.daybreak || undefined, task: m.task ?? undefined, stash: m.stash?.length || undefined, fallback: t ? fallbackOf(t.limitPlan) : undefined, home: t?.home && this.accountsById.has(t.home.accountId) ? { accountId: t.home.accountId, model: t.home.model || 'default' } : undefined, today: t ? this._spendToday(t) : undefined }); }) })),
+        members: x.members.map((m) => { const t = this.threads.get(m.threadId); return clean({ threadId: m.threadId, role: m.role, name: m.name, notes: m.notes, accountId: t?.accountId, model: t?.model ?? 'default', effort: (m.taskEffort ? m.taskEffort.base : t?.effort) ?? undefined, taskEffort: m.taskEffort?.effort ?? undefined, daybreak: t?.daybreak || undefined, task: m.task ?? undefined, stash: m.stash?.length || undefined, fallback: t ? fallbackOf(t.limitPlan) : undefined, home: t?.home && this.accountsById.has(t.home.accountId) ? { accountId: t.home.accountId, model: t.home.model || 'default' } : undefined, today: t ? this._spendToday(t) : undefined }); }) })),
       hostSettings: { ...settings, limitPlanSummary: this._planSummary(settings.limitPlan), accounts: this._accountDefs() },
       hostPush: { configured: !!this._apnsConfig(), teamId: this.state.push?.apns?.teamId ?? null, keyId: this.state.push?.apns?.keyId ?? null,
         devices: Object.entries(this.state.push?.devices ?? {}).map(([id, d]) => ({ id, name: d.name, environment: d.environment, at: d.at })) },

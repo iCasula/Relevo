@@ -26,6 +26,120 @@ function gitAsync(cwd, args, timeout = 120_000) {
   });
 }
 
+/**
+ * Like git() but without blocking the host: in a big repository (or one on WSL, seen from Windows) a status
+ * or an `add -A` takes seconds, and while git() waits nothing else moves: no agent's output, no app update.
+ */
+function gitA(cwd, args, { timeout = 60_000, env = null, maxBuffer = 64 << 20 } = {}) {
+  return new Promise((resolve) => {
+    let p;
+    try { p = spawn('git', args, { cwd, windowsHide: true, env: { ...process.env, GIT_TERMINAL_PROMPT: '0', ...(env ?? {}) } }); } catch (e) { resolve({ ok: false, out: '', err: e.message }); return; }
+    const out = [], err = [];
+    let size = 0;
+    p.stdout.on('data', (d) => { size += d.length; if (size <= maxBuffer) out.push(d); });
+    p.stderr.on('data', (d) => { if (err.length < 64) err.push(d); });
+    const timer = setTimeout(() => { try { p.kill(); } catch {} }, timeout);
+    p.on('error', (e) => { clearTimeout(timer); resolve({ ok: false, out: '', err: e.message }); });
+    p.on('close', (code) => { clearTimeout(timer); resolve({ ok: code === 0 && size <= maxBuffer, out: Buffer.concat(out).toString('utf8'), err: Buffer.concat(err).toString('utf8') }); });
+  });
+}
+
+export async function isRepoAsync(cwd) {
+  return !!cwd && (await gitA(cwd, ['rev-parse', '--is-inside-work-tree'], { timeout: 20_000 })).out.trim() === 'true';
+}
+
+/**
+ * One at a time per folder, and one waiting at most: several agents ending turns at once don't pile up `add -A`
+ * runs over the same tree; whoever asks while one waits gets that one (the tree as it is a moment later).
+ */
+const snaps = new Map();
+export function snapshotAsync(cwd) {
+  if (!cwd) return Promise.resolve(null);
+  const key = path.resolve(cwd);
+  const st = snaps.get(key) ?? { running: null, waiting: null };
+  snaps.set(key, st);
+  if (st.waiting) return st.waiting;
+  const before = st.running ? st.running.catch(() => {}) : Promise.resolve();
+  const p = before.then(() => {
+    st.waiting = null;
+    st.running = p;
+    return takeSnapshot(cwd);
+  });
+  p.catch(() => {}).finally(() => { if (st.running === p) st.running = null; if (!st.running && !st.waiting) snaps.delete(key); });
+  st.waiting = p;
+  return p;
+}
+
+async function takeSnapshot(cwd) {
+  if (!(await isRepoAsync(cwd))) return null;
+  const real = path.resolve(cwd, (await gitA(cwd, ['rev-parse', '--git-path', 'index'])).out.trim() || '.git/index');
+  const tmp = path.join(os.tmpdir(), `relevo-index-${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`);
+  try {
+    try { await fs.promises.copyFile(real, tmp); } catch {}
+    const env = { GIT_INDEX_FILE: tmp };
+    if (!(await gitA(cwd, ['add', '-A', '--', '.'], { env, timeout: 180_000 })).ok) return null;
+    const tree = await gitA(cwd, ['write-tree'], { env });
+    return tree.ok ? tree.out.trim() : null;
+  } finally {
+    fs.promises.rm(tmp, { force: true }).catch(() => {});
+  }
+}
+
+/** Files changed between two snapshots, with their +/− (what a turn changed), without blocking the host. */
+export async function numstatAsync(cwd, before, after) {
+  const files = [];
+  for (const line of (await gitA(cwd, ['diff', '--numstat', before, after])).out.split('\n')) {
+    const m = /^(-|\d+)\t(-|\d+)\t(.+)$/.exec(line);
+    if (m) files.push({ path: m[3], added: m[1] === '-' ? 0 : Number(m[1]), removed: m[2] === '-' ? 0 : Number(m[2]), binary: m[1] === '-' });
+  }
+  return files;
+}
+
+/** The paths with changes not committed (new ones included), without blocking the host. */
+export async function dirtyFilesAsync(cwd) {
+  if (!(await isRepoAsync(cwd))) return [];
+  const entries = (await gitA(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all'])).out.split('\0');
+  const files = [];
+  for (let i = 0; i < entries.length; i++) {
+    const e = entries[i];
+    if (e.length < 4) continue;
+    if (e[0] === 'R' || e[0] === 'C') i++;
+    files.push({ path: e.slice(3) });
+  }
+  return files.sort((a, b) => a.path.localeCompare(b.path));
+}
+
+/** workState() without blocking the host (for a handoff, read from the last look: see Host._workState). */
+export async function workStateAsync(cwd) {
+  if (!(await isRepoAsync(cwd))) return null;
+  const [branch, upstream, entries, log] = await Promise.all([
+    gitA(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']),
+    gitA(cwd, ['rev-parse', '--abbrev-ref', '--symbolic-full-name', '@{u}']),
+    gitA(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=all'], { timeout: 180_000 }),
+    gitA(cwd, ['log', '--oneline', '-n', '5']),
+  ]);
+  const ahead = upstream.ok ? Number((await gitA(cwd, ['rev-list', '--count', '@{u}..HEAD'])).out.trim()) || 0 : 0;
+  const files = [];
+  const parts = entries.out.split('\0');
+  for (let i = 0; i < parts.length; i++) {
+    const e = parts[i];
+    if (e.length < 4) continue;
+    const code = e.slice(0, 2);
+    if (code[0] === 'R' || code[0] === 'C') i++;
+    files.push({ path: e.slice(3), kind: code === '??' ? 'new' : code.includes('D') ? 'deleted' : 'modified' });
+  }
+  files.sort((a, b) => a.path.localeCompare(b.path));
+  const lines = [`- Rama: ${branch.out.trim() || '?'}${upstream.ok ? ` (${upstream.out.trim()}${ahead ? `, ${ahead} commits sin subir` : ''})` : ''}`];
+  if (files.length) {
+    lines.push(`- Cambios sin commit (${files.length}):`);
+    for (const f of files.slice(0, 40)) lines.push(`  - ${f.kind === 'new' ? 'nuevo' : f.kind === 'deleted' ? 'borrado' : 'modificado'}: ${f.path}`);
+    if (files.length > 40) lines.push(`  - … y ${files.length - 40} más`);
+  } else lines.push('- Sin cambios sin commit.');
+  const l = log.out.trim();
+  if (l) lines.push(`- Últimos commits:\n${l.split('\n').map((x) => `  - ${x}`).join('\n')}`);
+  return lines.join('\n');
+}
+
 export function isRepo(cwd) {
   return git(cwd, ['rev-parse', '--is-inside-work-tree']).out.trim() === 'true';
 }
@@ -334,9 +448,9 @@ export function worktrees(cwd) {
  * that the base hasn't (`ahead`), its worktree's folder if it has one (`missing` if that folder is gone) and when
  * it last changed. Only reads.
  */
-export function taskRefs(cwd, pick) {
-  if (!cwd || !isRepo(cwd)) return null;
-  const out = git(cwd, ['worktree', 'list', '--porcelain']).out;
+export async function taskRefs(cwd, pick) {
+  if (!cwd || !(await isRepoAsync(cwd))) return null;
+  const out = (await gitA(cwd, ['worktree', 'list', '--porcelain'])).out;
   const wts = [];
   for (const block of out.split(/\n\n+/)) {
     const p = /^worktree (.+)$/m.exec(block)?.[1];
@@ -347,7 +461,7 @@ export function taskRefs(cwd, pick) {
   if (!main) return null;
   const base = main.branch;
   const items = new Map();
-  for (const line of git(cwd, ['for-each-ref', 'refs/heads', '--format=%(refname:short)%09%(committerdate:unix)']).out.split('\n')) {
+  for (const line of (await gitA(cwd, ['for-each-ref', 'refs/heads', '--format=%(refname:short)%09%(committerdate:unix)'])).out.split('\n')) {
     const [branch, when] = line.split('\t');
     if (!branch || branch === base || !pick(branch, null)) continue;
     items.set(branch, { branch, path: null, when: Number(when) || null });
@@ -359,13 +473,13 @@ export function taskRefs(cwd, pick) {
   }
   // Integrated means in the main checkout's branch or in an integration branch (integration/me1): a team that
   // gathers its work there before it reaches main has its task branches integrated all the same.
-  const heads = git(cwd, ['for-each-ref', 'refs/heads', '--format=%(refname:short)']).out.split('\n').filter(Boolean);
+  const heads = (await gitA(cwd, ['for-each-ref', 'refs/heads', '--format=%(refname:short)'])).out.split('\n').filter(Boolean);
   const targets = [...new Set([base, ...heads.filter((b) => /^integra(tion|cion|ción)\//i.test(b))].filter(Boolean))];
   for (const it of items.values()) {
     if (!it.branch || !targets.length) continue;
     let best = null;
     for (const t of targets) {
-      const n = git(cwd, ['rev-list', '--count', `${t}..${it.branch}`]);
+      const n = (await gitA(cwd, ['rev-list', '--count', `${t}..${it.branch}`]));
       if (n.ok && (best === null || Number(n.out.trim()) < best.n)) best = { n: Number(n.out.trim()) || 0, t };
     }
     it.ahead = best ? best.n : null;
@@ -376,11 +490,11 @@ export function taskRefs(cwd, pick) {
   for (const it of items.values()) {
     let made = null;
     if (it.branch) {
-      const r = git(cwd, ['reflog', 'show', '--format=%ct', `refs/heads/${it.branch}`, '--']);
+      const r = (await gitA(cwd, ['reflog', 'show', '--format=%ct', `refs/heads/${it.branch}`, '--']));
       const last = r.ok ? r.out.trim().split('\n').filter(Boolean).at(-1) : null;
       if (last) made = Number(last) || null;
     }
-    if (!made && it.path) { try { const st = fs.statSync(it.path); made = (st.birthtimeMs || st.ctimeMs) / 1000 || null; } catch {} }
+    if (!made && it.path) { try { const st = await fs.promises.stat(it.path); made = (st.birthtimeMs || st.ctimeMs) / 1000 || null; } catch {} }
     it.made = made;
   }
   return { repo: main.path, base, integration: targets.filter((t) => t !== base), items: [...items.values()] };

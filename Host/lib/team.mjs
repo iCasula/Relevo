@@ -171,7 +171,37 @@ function rosterLine(host, team, m) {
   const where = t?.worktree ? ` · en su worktree (rama ${t.worktree.branch}, carpeta ${t.worktree.path})` : '';
   const what = m.role === 'researcher' ? ' · investiga (internet, documentación, código); no modifica ficheros'
     : m.role === 'orchestrator' ? ' · coordina' : '';
-  return `- ${m.name} (${a ? `${a.name} · ${host._modelName(a, t.model)}` : 'agente'})${what}${where}`;
+  const base = m.taskEffort ? m.taskEffort.base : t?.effort;
+  return `- ${m.name} (${a ? `${a.name} · ${host._modelName(a, t.model)}${base ? ` · esfuerzo ${EFFORT_ES[base] ?? base}` : ''}` : 'agente'})${what}${where}`;
+}
+
+/** Effort levels, low to high, and how the orchestrator may say them (esfuerzo="alto"). */
+const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+const EFFORT_ES = { minimal: 'mínimo', low: 'bajo', medium: 'medio', high: 'alto', xhigh: 'muy alto', max: 'máximo' };
+export function effortWord(word) {
+  const w = norm(String(word ?? '')).replace(/[\s_-]+/g, '');
+  if (!w) return null;
+  if (/^(minim[oa]?|minimal)$/.test(w)) return 'minimal';
+  if (/^(baj[oa]|low)$/.test(w)) return 'low';
+  if (/^(medi[oa]|medium|normal)$/.test(w)) return 'medium';
+  if (/^(alt[oa]|high)$/.test(w)) return 'high';
+  if (/^(muyalt[oa]|xhigh|extraalt[oa]|extrahigh)$/.test(w)) return 'xhigh';
+  if (/^(maxim[oa]|max)$/.test(w)) return 'max';
+  return null;
+}
+/** The most the orchestrator may ask for a task: 'off' (it can't), else a level; 'high' unless you chose. */
+export const taskEffortCap = (team) => team.taskEffort ?? 'high';
+/**
+ * The effort a task runs with: what was asked, no higher than your cap, and one the agent's model has (the
+ * nearest below, or its lowest). The model's levels unknown: what was asked, capped.
+ */
+export function taskEffortFor(asked, cap, levels) {
+  let i = Math.min(EFFORT_ORDER.indexOf(asked), EFFORT_ORDER.indexOf(cap));
+  if (i < 0) return null;
+  const known = (levels ?? []).filter((e) => EFFORT_ORDER.includes(e));
+  if (!known.length) return EFFORT_ORDER[i];
+  for (; i >= 0; i--) if (known.includes(EFFORT_ORDER[i])) return EFFORT_ORDER[i];
+  return known.sort((a, b) => EFFORT_ORDER.indexOf(a) - EFFORT_ORDER.indexOf(b))[0];
 }
 
 /**
@@ -308,7 +338,7 @@ ${roster}
 Para dar órdenes, escríbelas tal cual en tu respuesta (fuera de bloques de código); Relevo las entrega:
 <relevo:tarea para="${executors[0]?.name ?? 'Ejecutor 1'}" hito="N">qué hacer, criterio de terminado, ficheros o pistas</relevo:tarea>
   Añade sesion="nueva" cuando la tarea no necesita lo que ese ejecutor tiene en la cabeza (otro tema, o lo anterior ya cerrado y registrado): escribe su nota de traspaso y empieza la tarea en limpio. Cada comando de un agente vuelve a leer toda su sesión, así que una sesión de 300 k gasta mucha más cuota que una nueva; el estado del equipo te dice el tamaño de la de cada uno. Sin sesion="nueva" sigue en la misma, para continuar lo que tenía a medias.
-${researcher ? `<relevo:investigar para="${executors[0]?.name ?? 'Ejecutor 1'}">qué averiguar y para qué</relevo:investigar>  (para= es opcional: a quién más le llega el informe)\n` : ''}<relevo:respuesta para="${executors[0]?.name ?? 'Ejecutor 1'}">respuesta a su duda o cómo desbloquearse</relevo:respuesta>
+${taskEffortCap(team) !== 'off' ? `  Añade esfuerzo="bajo|medio|alto${EFFORT_ORDER.indexOf(taskEffortCap(team)) >= EFFORT_ORDER.indexOf('xhigh') ? '|muy alto' : ''}${taskEffortCap(team) === 'max' ? '|máximo' : ''}" para que el ejecutor haga esa tarea con ese razonamiento (el usuario permite hasta ${EFFORT_ES[taskEffortCap(team)]}); al terminarla vuelve al suyo (el de la lista del equipo). Más esfuerzo gasta bastante más cuota: bajo para lo mecánico (compilar, mover, renombrar, aplicar un cambio ya decidido), alto solo para diagnósticos o diseños difíciles. Sin esfuerzo=, usa el suyo.\n` : ''}${researcher ? `<relevo:investigar para="${executors[0]?.name ?? 'Ejecutor 1'}">qué averiguar y para qué</relevo:investigar>  (para= es opcional: a quién más le llega el informe)\n` : ''}<relevo:respuesta para="${executors[0]?.name ?? 'Ejecutor 1'}">respuesta a su duda o cómo desbloquearse</relevo:respuesta>
 <relevo:integrar tarea="12"/>  fusiona en la rama principal la rama de la tarea T12 y retira su rama y su worktree (lo hace Relevo, sin que tú toques git). Antes comprueba que el trabajo está bien.
 ${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:fin>resumen para el usuario</relevo:fin>  cuando el objetivo esté cumplido y revisado.
 <relevo:pedir>qué necesitas que haga el usuario y por qué, en una o dos frases</relevo:pedir>  la única forma de que al usuario le llegue un aviso: úsala solo cuando necesites que haga algo (decidir entre opciones, probar en la consola, darte un acceso o un archivo, desbloquear lo que el equipo no puede). No la uses para informar ni para resúmenes: lo que escribas sin ella lo lee cuando entre, sin aviso.
@@ -732,6 +762,13 @@ export class Teams {
       const said = this.setAudit(team, changes.audit);
       if (said) news.push(said.replace('te enviará', 'te enviará a ti (orquestador)'));
     }
+    if (changes.taskEffort !== undefined) {
+      const cap = changes.taskEffort === 'off' ? 'off' : EFFORT_ORDER.includes(changes.taskEffort) ? changes.taskEffort : null;
+      if (cap && cap !== taskEffortCap(team)) {
+        team.taskEffort = cap;
+        news.push(cap === 'off' ? 'El usuario ya no deja elegir el esfuerzo de las tareas: cada ejecutor trabaja con el suyo (no uses esfuerzo=).' : `Puedes dar cada tarea con un esfuerzo: <relevo:tarea para="…" esfuerzo="bajo|medio|alto">; el usuario permite hasta ${EFFORT_ES[cap]}. Bajo para lo mecánico, alto solo para lo difícil; al terminarla, el ejecutor vuelve al suyo.`);
+      }
+    }
     if (changes.budget !== undefined) {
       const usd = Number(changes.budget?.usd);
       team.budget = usd > 0 ? { usd: Math.round(usd * 100) / 100, action: changes.budget.action === 'light' ? 'light' : 'pause' } : null;
@@ -755,6 +792,8 @@ export class Teams {
       const account = c.accountId && h.accountsById.get(String(c.accountId).toUpperCase());
       const model = c.model || 'default';
       const effort = c.effort === undefined ? undefined : (c.effort || null);
+      // What you choose is its own effort from now on: no task's effort to go back from.
+      if (effort !== undefined && m.taskEffort) delete m.taskEffort;
       const moved = account && (account.id !== t.accountId || model !== (t.model || 'default'));
       if (account && (moved || (effort !== undefined && effort !== (t.effort ?? null)))) {
         h.select(t, account.id, model, false, false, effort);
@@ -1109,6 +1148,7 @@ export class Teams {
     // The board: its task is done (for you to check), blocked, or still going; a research report closes its own.
     const taskState = member.role === 'researcher' ? 'verificada' : state === 'hecho' ? 'hecha' : state === 'bloqueado' ? 'bloqueada' : null;
     const tid = this._taskReport(team, member, body, taskState);
+    if (tid && (state === 'hecho' || state === 'bloqueado')) this._restoreEffort(team, member, tid);
     if (tid && taskState === 'hecha') report.push(`(Tarea T${tid}: hecha, a la espera de que la compruebes y la cierres con <relevo:cerrar tarea="${tid}">.)`);
     if (member.role === 'researcher' && body.trim()) {
       const found = this.addFinding(team, { topic: member.inquiry || clip(body.split('\n').find((l) => l.trim()) ?? '', 200), body, by: member.name });
@@ -1119,7 +1159,10 @@ export class Teams {
     // Said once each time it changes (not with every report): the files, so whoever made them can be found.
     if (member.role === 'executor' && !thread.worktree) {
       const others = team.members.filter((m) => m !== member && m.role === 'executor' && !h.threads.get(m.threadId)?.worktree);
-      const list = others.length && gitops.isRepo(thread.projectPath) ? gitops.status(thread.projectPath).files : [];
+      // From the last look (git status in a big repository takes seconds: it runs in the background, and what it
+      // finds goes with the next report).
+      const list = others.length ? (team.dirtySeen ?? []) : [];
+      if (others.length) this._dirtySoon(team, thread.projectPath);
       const sig = list.map((f) => f.path).sort().join('|');
       if (!list.length) team.dirtySig = '';
       else if (sig !== team.dirtySig) {
@@ -1824,6 +1867,53 @@ export class Teams {
 
   // MARK: - The board and the log
 
+  /**
+   * The effort a task asks for (esfuerzo="alto"), on its agent's thread before the task reaches it; a task
+   * without one runs with the agent's own. Returns what the orchestrator should hear (asked for more than
+   * allowed, or a level the model doesn't have), or null.
+   */
+  _taskEffort(team, member, asked, taskId = null) {
+    const h = this.host;
+    const t = h.threads.get(member.threadId);
+    if (!t || member.role === 'orchestrator') return null;
+    if (asked === undefined || asked === null || asked === true || !String(asked).trim()) { this._restoreEffort(team, member); return null; }
+    const cap = taskEffortCap(team);
+    if (cap === 'off') { this._restoreEffort(team, member); return 'El usuario no deja elegir el esfuerzo de las tareas: va con el suyo.'; }
+    const want = effortWord(asked);
+    if (!want) { this._restoreEffort(team, member); return `No conozco el esfuerzo «${asked}»: usa bajo, medio o alto. Va con el suyo.`; }
+    const a = h.accountsById.get(t.accountId);
+    const levels = a?.models?.find((x) => x.id === (t.model || 'default'))?.efforts ?? null;
+    const effort = taskEffortFor(want, cap, levels);
+    const base = member.taskEffort ? member.taskEffort.base : (t.effort ?? null);
+    if (effort === base) delete member.taskEffort;
+    else member.taskEffort = { base, effort, taskId, accountId: t.accountId, model: t.model || 'default' };
+    this._setEffort(t, effort);
+    if (effort === want) return null;
+    return EFFORT_ORDER.indexOf(want) > EFFORT_ORDER.indexOf(cap) && EFFORT_ORDER.indexOf(effort) <= EFFORT_ORDER.indexOf(cap)
+      ? `${member.name}: el usuario permite como mucho esfuerzo ${EFFORT_ES[cap]}; la tarea va con ${EFFORT_ES[effort] ?? effort}.`
+      : `${member.name}: su modelo no tiene esfuerzo ${EFFORT_ES[want]}; la tarea va con ${EFFORT_ES[effort] ?? effort}.`;
+  }
+
+  /**
+   * Back to its own effort after a task that asked for another (unless you, or a relay, changed it since).
+   * With `taskId`, only when the effort was for that task (a report of an earlier one leaves the next alone).
+   */
+  _restoreEffort(team, member, taskId) {
+    const te = member.taskEffort;
+    if (!te || (taskId !== undefined && te.taskId !== taskId)) return;
+    delete member.taskEffort;
+    const t = this.host.threads.get(member.threadId);
+    if (!t || (t.effort ?? null) !== te.effort || t.accountId !== te.accountId || (t.model || 'default') !== te.model) return;
+    this._setEffort(t, te.base);
+  }
+
+  _setEffort(t, effort) {
+    if ((t.effort ?? null) === (effort ?? null)) return;
+    t.effort = effort ?? null;
+    this.host.agents.get(t.id)?.setEffort(t.effort);
+    this.host._changed(t);
+  }
+
   /** A task on the board for an order (its number goes with the message). Pending until it's delivered. */
   _newTask(team, lead, to, o, kind = 'tarea') {
     const ms = this._milestoneFor(team, o.attrs?.hito);
@@ -1885,7 +1975,7 @@ export class Teams {
       const t = this.ledger.task(team.id, id);
       if (!t || ['verificada', 'descartada'].includes(t.state)) continue;
       closed.push(this.ledger.updateTask(team.id, id, { state, result: why || t.result }));
-      for (const m of team.members) if (m.taskId === id) m.taskId = null;
+      for (const m of team.members) { if (m.taskId === id) m.taskId = null; this._restoreEffort(team, m, id); }
     }
     if (closed.length) {
       this.addLog(team, 'tarea', closed.map((t) => `T${t.id} ${state} por ${by}: ${clip(t.text, 200)}${why ? ` — ${why}` : ''}`).join('\n'), by);
@@ -1908,6 +1998,7 @@ export class Teams {
       const m = team.members.find((x) => x.taskId === id);
       if (!m) continue;
       m.taskId = null;
+      this._restoreEffort(team, m, id);
       if (by !== m.name) this._deliver(team, m, `${by === 'usuario' ? 'El usuario' : by} ha pausado T${id}${why ? `: ${why}` : ''}. Déjala donde esté sin perder nada (commitea o guarda tus cambios en su rama) y no sigas con ella hasta que te la vuelvan a dar.`, { name: 'Relevo', role: 'relevo', label: 'tarea pausada' });
     }
     if (done.length) {
@@ -2149,15 +2240,15 @@ export class Teams {
     return { roots: [project?.path, ...(team.workDirs ?? [])].filter(Boolean), own };
   }
 
-  /** Reads the team's task branches and worktrees from git; returns { repos: [{repo, base}], items }. */
-  gitScan(team) {
+  /** Reads the team's task branches and worktrees from git (without blocking the host); returns { repos: [{repo, base}], items }. */
+  async gitScan(team) {
     const { roots, own } = this._gitRepos(team);
     const repos = [], items = [], seen = new Set();
     for (const root of roots) {
       let r = null;
       // Every other worktree (an agent's, whatever its name), but only the branches named after a task: the
       // rest of the repository's branches are not the team's to tidy.
-      try { r = gitops.taskRefs(root, (branch, dir) => !own.has(branch) && (dir ? !own.has(path.resolve(dir)) : !!taskOfRef(branch))); } catch {}
+      try { r = await gitops.taskRefs(root, (branch, dir) => !own.has(branch) && (dir ? !own.has(path.resolve(dir)) : !!taskOfRef(branch))); } catch {}
       if (!r || seen.has(r.repo)) continue;
       seen.add(r.repo);
       repos.push({ repo: r.repo, base: r.base });
@@ -2186,6 +2277,14 @@ export class Teams {
   }
 
   /** Soon after a turn or a task closing: once at a time per team, and not more than every 20 s. */
+  /** The shared folder's uncommitted files, looked at in the background (see the report's notice). */
+  _dirtySoon(team, dir) {
+    (this._dirtyBusy ??= new Set());
+    if (this._dirtyBusy.has(team.id)) return;
+    this._dirtyBusy.add(team.id);
+    gitops.dirtyFilesAsync(dir).then((files) => { team.dirtySeen = files.slice(0, 50); }).catch(() => {}).finally(() => this._dirtyBusy.delete(team.id));
+  }
+
   _gitSoon(team, delay = 2000) {
     (this._gitTimers ??= new Map());
     if (this._gitTimers.has(team.id)) return;
@@ -2211,7 +2310,7 @@ export class Teams {
     if (this._gitBusy?.has(team.id)) return;
     (this._gitBusy ??= new Set()).add(team.id);
     try {
-      const { items } = this.gitScan(team);
+      const { items } = await this.gitScan(team);
       const warned = new Set(team.gitWarned ?? []);
       const warn = [];
       const removed = [];
@@ -2253,7 +2352,7 @@ export class Teams {
       const limit = Math.max(2, team.members.filter((m) => m.role === 'executor').length);
       if (wts > limit) once(`muchos|${wts}`, `hay ${wts} worktrees de tareas abiertas para ${limit === 2 ? 'un equipo de este tamaño' : `${limit} ejecutores`} (máximo ${limit}): que se integren o cierren antes de abrir otros`);
       team.gitWarned = [...warned].slice(-200);
-      this.gitScan(team);
+      await this.gitScan(team);
       if (removed.length) {
         this.addLog(team, 'tarea', `Retirado al cerrarse la tarea, con todo integrado: ${removed.join('; ')}`, 'Relevo');
         const lt = this._lead(team);
@@ -2274,7 +2373,7 @@ export class Teams {
   async integrateTask(team, taskId) {
     const task = this.ledger.task(team.id, taskId);
     if (!task) throw new Error(`T${taskId} no está en el tablero`);
-    const list = this.gitScan(team).items.filter((it) => it.task === task.id && it.branch);
+    const list = (await this.gitScan(team)).items.filter((it) => it.task === task.id && it.branch);
     if (!list.length) throw new Error(`T${task.id} no tiene ninguna rama (una rama de tarea lleva su número: t${task.id}-…)`);
     if (list.length > 1) throw new Error(`T${task.id} tiene ${list.length} ramas (${list.map((x) => x.branch).join(', ')}): pide a ${task.owner} que se quede con una`);
     const it = list[0];
@@ -2292,13 +2391,13 @@ export class Teams {
     if (lo.ignored.length) {
       (this._gitReady ??= new Map()).set(`${it.repo}|${it.branch}`, lo.ignored.length);
       this.addLog(team, 'registro', `T${task.id}: rama ${it.branch} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}) integrada en ${it.base}`, 'Relevo', `T${task.id}`);
-      this.gitScan(team);
+      await this.gitScan(team);
       this._memoryChanged();
       return `Integrado: la rama ${it.branch} de T${task.id} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}) está fusionada en ${it.base}. Su worktree queda hasta que el usuario lo retire desde el tablero, porque tiene ficheros que git ignora (${lo.ignored.slice(0, 3).join(', ')}${lo.ignored.length > 3 ? '…' : ''}).`;
     }
     const r = await gitops.removeTaskRef(it.repo, { path: it.path, branch: it.branch, into: it.into });
     this.addLog(team, 'registro', `T${task.id}: rama ${it.branch} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}) integrada en ${it.base}${r.ok ? '; rama y worktree retirados' : ''}`, 'Relevo', `T${task.id}`);
-    this.gitScan(team);
+    await this.gitScan(team);
     this._memoryChanged();
     return `Integrado: la rama ${it.branch} de T${task.id} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}) está fusionada en ${it.base}${r.ok ? `, y he retirado ${r.done.join(' y ')}` : `; no he podido retirarla: ${clip(r.out, 200)}`}.`;
   }
@@ -2311,7 +2410,7 @@ export class Teams {
   async gitRemove(teamId, { repo, branch, path: dir, force = false } = {}) {
     const team = this.byId(teamId);
     if (!team) throw new Error('Equipo desconocido');
-    const it = this.gitScan(team).items.find((x) => x.repo === repo && (x.branch ?? null) === (branch ?? null) && (x.path ?? null) === (dir ?? null));
+    const it = (await this.gitScan(team)).items.find((x) => x.repo === repo && (x.branch ?? null) === (branch ?? null) && (x.path ?? null) === (dir ?? null));
     if (!it) throw new Error('Esa rama o worktree ya no está (o no es del equipo)');
     const lo = it.path && !it.missing ? await gitops.leftovers(it.path) : { dirty: 0, ignored: [] };
     const dirty = lo.dirty;
@@ -2324,7 +2423,7 @@ export class Teams {
     const what = r.done.join(' y ');
     this.addLog(team, 'tarea', `El usuario ha retirado ${what}${force && (dirty || it.ahead) ? ` (perdiendo ${[it.ahead ? `${it.ahead} commits sin integrar` : '', dirty ? `${dirty} cambios sin commit` : ''].filter(Boolean).join(' y ')})` : ''}`, 'usuario', it.task ? `T${it.task}` : null);
     team.notes = [...(team.notes ?? []), `El usuario ha retirado ${what}${it.task ? ` (T${it.task})` : ''}.`].slice(-6);
-    this.gitScan(team);
+    await this.gitScan(team);
     this._memoryChanged();
     return { removed: r.done };
   }
@@ -2444,7 +2543,7 @@ export class Teams {
     const previous = this.ledger.recent(team.id, { kinds: ['auditoria'], limit: 1 })[0];
     let git = '';
     try { git = project?.path ? gitops.workState(project.path) ?? '' : ''; } catch {}
-    try { this.gitScan(team); } catch {}
+    this.gitScan(team).catch(() => {}); // the board's branches, for its next look
     try { const wts = project?.path ? gitops.worktrees?.(project.path) : null; if (wts?.length) git += `\n- Worktrees (${wts.length}): ${wts.slice(0, 20).map((w) => `${w.branch ?? '?'} → ${w.path}`).join(' · ')}`; } catch {}
     return `<relevo_auditoria>
 Eres el AUDITOR de un equipo de agentes de IA (un orquestador que reparte el trabajo, ejecutores y quizá un investigador) que trabaja en ${project?.path ?? 'el proyecto'}, coordinado desde Relevo. No formas parte del equipo ni das órdenes: revisas con ojos frescos si el trabajo avanza hacia el objetivo y propones cómo reconducirlo. Solo lees: no modifiques ficheros, no hagas commits ni ejecutes nada que cambie el estado.
@@ -2615,7 +2714,15 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         const notes = to.stash?.length ? `(Notas anteriores del ${lead.name}: ${to.stash.join(' · ')})\n\n` : '';
         const task = this._newTask(team, lead, to, o);
         const renew = /^(nueva|limpia|new|fresca)$/i.test(String(o.attrs?.sesion ?? o.attrs?.['sesión'] ?? '').trim()) && to.role !== 'orchestrator';
+        // Its effort goes on before the task does (a task that starts now starts with it).
+        const before = to.taskEffort ? { ...to.taskEffort } : null;
+        const effortNote = this._taskEffort(team, to, o.attrs?.esfuerzo ?? o.attrs?.effort, task.id);
         const res = this._deliver(team, to, `${notes}${o.body}`, { ...from, label: o.type === 'urgente' ? 'urgente' : 'tarea', taskId: task.id, lead: this._taskHead(team, task), ...(renew ? { renew: true } : {}) }, false, o.type === 'urgente');
+        if (!['sent', 'queued', 'parked'].includes(res)) {
+          // It didn't go: the agent keeps the effort it had.
+          this._restoreEffort(team, to);
+          if (before) { to.taskEffort = before; const tt = h.threads.get(to.threadId); if (tt) this._setEffort(tt, before.effort); }
+        } else if (effortNote) complain(effortNote);
         // On the board only what really went out (not what bounced off someone busy or is held in a pause).
         if (res === 'sent' || res === 'queued') { to.stash = []; this._setTask(to, 'en curso', clip(o.body.replace(/\s+/g, ' '), 140)); }
         this._taskDelivered(team, to, task, res);

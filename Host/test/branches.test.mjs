@@ -70,7 +70,7 @@ test('a closed task with everything integrated loses its branch and worktree; wi
   const wt1 = taskWorktree(dir, 't1-gc', 2);
   const wt2 = taskWorktree(dir, 't2-prueba', 0);
   git(dir, 'branch', 'feature-del-usuario'); // not the team's: never listed nor touched
-  const scan = teams.gitScan(team);
+  const scan = await teams.gitScan(team);
   assert.deepEqual(scan.items.map((x) => [x.branch, x.task, x.ahead]).sort(), [['t1-gc', 1, 2], ['t2-prueba', 2, 0]]);
   assert.match(teams.boardText(team), /T1 Ejecutor 1 · en curso: implementa el GC \[rama t1-gc, 2 commits sin integrar, con worktree\]/);
   // Both close: T2 had nothing of its own and goes; T1 has two commits not in main and stays.
@@ -138,13 +138,13 @@ test('out of hand: one without a task, two for one task, more worktrees than exe
   assert.equal(fs.existsSync(clean), true);
 });
 
-test("a worktree Relevo made for a thread is not the team's to tidy", () => {
+test("a worktree Relevo made for a thread is not the team's to tidy", async () => {
   const dir = repo();
   const { teams, team } = stand(dir);
   const wt = path.join(dir, '..', `${path.basename(dir)}-hilo`);
   git(dir, 'worktree', 'add', '-q', wt, '-b', 'relevo/abc123');
   teams.host.threads.get('E').worktree = { path: wt, branch: 'relevo/abc123', base: 'main', repo: dir };
-  assert.deepEqual(teams.gitScan(team).items, []);
+  assert.deepEqual((await teams.gitScan(team)).items, []);
 });
 
 test('build outputs (what git ignores) are never deleted on their own: the worktree waits for you, who see its files and size', async () => {
@@ -180,7 +180,7 @@ test('a task branch merged into an integration branch (integration/me1) counts a
   const wt = taskWorktree(dir, 'e1/t1-gc', 1);
   git(dir, 'worktree', 'add', '-q', path.join(dir, '.relevo', 'int'), 'integration/me1');
   git(path.join(dir, '.relevo', 'int'), 'merge', '-q', '--no-ff', '-m', 'integra T1', 'e1/t1-gc');
-  const it = teams.gitScan(team).items.find((x) => x.branch === 'e1/t1-gc');
+  const it = (await teams.gitScan(team)).items.find((x) => x.branch === 'e1/t1-gc');
   assert.deepEqual([it.task, it.ahead, it.into], [1, 0, 'integration/me1']);
   assert.match(teams.boardText(team), /rama e1\/t1-gc, integrada en integration\/me1/);
   teams.closeTasks(team, [t1.id], 'verificada', 'ok', 'Orquestador');
@@ -199,7 +199,7 @@ test("an older branch that happens to carry a task's number (t8-… from before 
   // The task is newer than the branch: pretend it was created an hour after.
   const real = teams.ledger.task.bind(teams.ledger);
   teams.ledger.task = (tm, id) => { const x = real(tm, id); return x ? { ...x, created: x.created + 3600 } : x; };
-  const it = teams.gitScan(team).items.find((x) => x.branch === 'e2/t1-vieja');
+  const it = (await teams.gitScan(team)).items.find((x) => x.branch === 'e2/t1-vieja');
   assert.equal(it.task, null);
   teams.closeTasks(team, [t1.id], 'verificada', 'ok', 'Orquestador');
   await teams.gitTidy(team);
