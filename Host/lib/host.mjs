@@ -1512,7 +1512,9 @@ export class Host {
       const traceFile = saveTrace({ dir: this._traceDir(t), threadId: t.id, title: t.title, items: t.items, accounts, workState });
       const background = (t.bgLog ?? []).filter((b) => now() - (b.endedAt ?? now()) < 3 * 3600);
       const note = !t.team && t.freshSession ? t.handoffNote : null;
-      prompt = handoffText({ items: t.items, accounts, projectPath: t.projectPath, target: account, pendingRequest, workState, traceFile, fresh: !!t.freshSession, background, note }) + text;
+      // The message as it was written for this agent (a team's task goes with its header, its task number and
+      // the team's status), not only its bare text.
+      prompt = handoffText({ items: t.items, accounts, projectPath: t.projectPath, target: account, pendingRequest, workState, traceFile, fresh: !!t.freshSession, background, note, fromTeam: !!meta.from }) + prompt;
       t.freshSession = false;
       t.handoffNote = null;
       t.handoffPending = false;
@@ -1523,7 +1525,7 @@ export class Host {
       const away = t.items.slice(t.catchUpFrom);
       const workState = this._workState(t.projectPath);
       const traceFile = saveTrace({ dir: this._traceDir(t), threadId: t.id, title: t.title, items: away, accounts, workState });
-      prompt = catchUpText({ items: away, accounts, workState, pendingRequest, traceFile }) + prompt;
+      prompt = catchUpText({ items: away, accounts, workState, pendingRequest, traceFile, fromTeam: !!meta.from }) + prompt;
       t.catchUpFrom = null;
     }
     if (t.restoreNote) { prompt = `${t.restoreNote}\n\n${prompt}`; t.restoreNote = null; }

@@ -652,3 +652,27 @@ test('a permission the guard holds goes to the orchestrator, which allows, denie
   assert.match(fs.readFileSync(path.join(project, '.relevo', 'borrados-pendientes.md'), 'utf8'), /^# Borrados pendientes/);
   await bossIdle();
 });
+
+test('a task that reaches an agent together with a handoff keeps its header and its task number', async () => {
+  const claude = snapshot.accounts.find((a) => a.kind === 'claude'), codex = snapshot.accounts.find((a) => a.kind === 'codex');
+  const r = await request('createTeam', { team: { projectId: demo(), goal: 'Cabecera', orchestrator: { accountId: claude.id }, executors: [{ accountId: claude.id }], researcher: null } });
+  assert.ok(r.ok, r.error);
+  const boss = r.threadId;
+  peer.send(Client.subscribe(boss));
+  await next(firstDone(boss));
+  const ex = lastSnapshot.hostTeams.find((x) => x.goal === 'Cabecera').members.find((m) => m.role === 'executor').threadId;
+  const reportIn = (m) => m.threadPatch?._0.id === boss && m.threadPatch._0.upserts.some((i) => i.kind === 'user' && (i.from?.name === 'Ejecutor' || i.text?.includes('[Ejecutor ·')));
+  peer.send(Client.send(boss, '<relevo:tarea para="Ejecutor">haz A</relevo:tarea>'));
+  await next(reportIn, 25_000);
+  // Another model takes the executor's thread: its next message goes with the handoff of what it did.
+  peer.send(Client.subscribe(ex));
+  peer.send(Client.select(ex, codex.id, 'default'));
+  await next((m) => m.threadPatch?._0.id === ex && m.threadPatch._0.upserts.some((i) => i.kind === 'notice' && /→ Codex/.test(i.text)));
+  peer.send(Client.send(boss, '<relevo:tarea para="Ejecutor">haz B</relevo:tarea>'));
+  // The echo agent repeats its prompt: the handoff, then the task as the orchestrator's, with its number.
+  const reply = (await next((m) => m.threadPatch?._0.id === ex && m.threadPatch._0.upserts.some((i) => i.kind === 'assistant' && i.usage && /haz B/.test(i.text)), 25_000))
+    .threadPatch._0.upserts.find((i) => i.kind === 'assistant' && /haz B/.test(i.text));
+  assert.match(reply.text, /<relevo_handoff>[\s\S]*Nuevo mensaje del equipo:\s*\[Orquestador · tarea T\d+\]\s*haz B/);
+  assert.match(reply.text, /\(Tarea T\d+[^)]*empieza tu informe con «ESTADO: hecho \(T\d+\)»/);
+  assert.doesNotMatch(reply.text, /Nuevo mensaje del usuario/);
+});

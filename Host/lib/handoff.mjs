@@ -171,6 +171,14 @@ function backgroundBlock(background) {
 }
 
 /**
+ * The line before the message that follows the brief. One from the team (the orchestrator's task, a report)
+ * brings its own header, so it isn't announced as yours.
+ */
+const closing = (pendingRequest, fromTeam) => (pendingRequest
+  ? (fromTeam ? 'Lo último que te pidieron quedó sin terminar. Continúa con ello desde donde se quedó:' : 'La última petición del usuario quedó sin terminar. Continúa con ella desde donde se quedó:')
+  : (fromTeam ? 'Nuevo mensaje del equipo:' : 'Nuevo mensaje del usuario:'));
+
+/**
  * Back in its own earlier session (it kept everything it knew): only what other agents did in this thread
  * while it was away, and the git state now.
  */
@@ -178,7 +186,7 @@ function backgroundBlock(background) {
  * Back in its own session after another model carried the thread: what happened meanwhile, newest turns
  * first while they fit, and the whole stretch in a file for what doesn't.
  */
-export function catchUpText({ items, accounts, workState = null, pendingRequest = false, traceFile = null, budget = BRIEF_BUDGET }) {
+export function catchUpText({ items, accounts, workState = null, pendingRequest = false, traceFile = null, budget = BRIEF_BUDGET, fromTeam = false }) {
   const turns = turnsOf(items);
   const lines = [];
   let room = budget;
@@ -195,12 +203,12 @@ ${lines.join('\n') || '- Nada que contar.'}
 ${workState ? `\nEstado de git ahora:\n${clip(workState, STATE_MAX)}\n` : ''}${traceFile ? `\nLo que pasó mientras no estabas, entero, está en ${traceFile}: si el resumen no basta (te falta por qué se decidió algo, qué se descartó o en qué punto está una investigación), léelo antes de responder.\n` : ''}Comprueba en disco lo que haya cambiado antes de seguir.
 </relevo_mientras_tanto>
 
-${pendingRequest ? 'La última petición del usuario quedó sin terminar. Continúa con ella desde donde se quedó:' : 'Nuevo mensaje del usuario:'}
+${closing(pendingRequest, fromTeam)}
 
 `;
 }
 
-export function handoffText({ items, accounts, projectPath, target, pendingRequest, workState = null, traceFile = null, budget = BRIEF_BUDGET, fresh = false, background = [], note = null }) {
+export function handoffText({ items, accounts, projectPath, target, pendingRequest, workState = null, traceFile = null, budget = BRIEF_BUDGET, fresh = false, background = [], note = null, fromTeam = false }) {
   const agents = [...new Set(items.filter((i) => i.kind === 'assistant').map((i) => accounts.get(i.accountId)?.agentName).filter(Boolean))].join(', ');
   const intro = fresh
     ? 'Sigues con tu propio trabajo en una sesión nueva: Relevo la ha renovado porque la anterior se había hecho muy larga. Esto es un resumen de lo que llevabas, no la conversación entera.'
@@ -216,7 +224,7 @@ ${intro}
 ${body}
 </relevo_handoff>
 
-${pendingRequest ? 'La última petición del usuario quedó sin terminar. Continúa con ella desde donde se quedó:' : 'Nuevo mensaje del usuario:'}
+${closing(pendingRequest, fromTeam)}
 
 `;
 }
