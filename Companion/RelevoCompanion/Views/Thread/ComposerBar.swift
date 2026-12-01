@@ -98,7 +98,7 @@ struct ComposerBar: View {
         if viewModel.isRunning {
             // Tap: queue it. Hold: send it now, interrupting the agent to redirect it.
             Menu {
-                Button("Enviar ya (interrumpe al agente)", systemImage: "bolt.fill", action: viewModel.sendNow)
+                Button("Enviar ya (sin esperar a que termine)", systemImage: "bolt.fill", action: viewModel.sendNow)
                 Button("Añadir a la cola", systemImage: "text.append", action: viewModel.send)
             } label: {
                 Label("Añadir a la cola", systemImage: "text.append").labelStyle(.iconOnly)

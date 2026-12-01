@@ -236,6 +236,22 @@ export class CodexSession extends EventEmitter {
   interrupt() {
     if (this.threadId && this.turnId) this.rpc?.request('turn/interrupt', { threadId: this.threadId, turnId: this.turnId });
   }
+
+  /**
+   * A message for the turn that is running, without cutting it (app-server `turn/steer`): the agent reads it at
+   * its next step and keeps what it was doing. False when there is no turn to steer or this Codex refuses (an
+   * older one doesn't know the request): the caller then cuts the turn, as before.
+   */
+  async steer(text) {
+    if (!this.rpc || !this.threadId || !this.turnId || !this.turnActive) return false;
+    try {
+      const r = await this.rpc.request('turn/steer', { threadId: this.threadId, expectedTurnId: this.turnId, input: [{ type: 'text', text, text_elements: [] }] });
+      if (r?.error) return false;
+      if (r?.result?.turnId) this.turnId = r.result.turnId;
+      this.lastActive = Date.now();
+      return true;
+    } catch { return false; }
+  }
   setMode(mode) { this.mode = mode; }
   _policy() { return this.mode === 'full' && this.guarded ? 'guarded' : this.mode; }
   setModel(model) { this.model = model === 'default' ? '' : model; }

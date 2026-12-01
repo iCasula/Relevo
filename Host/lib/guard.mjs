@@ -63,6 +63,19 @@ const HERE_STRING = /@'[ \t]*\r?\n([\s\S]*?)\r?\n'@([^\n]*)/g;
 const TEXT_SINK = /^[ \t]*\|[ \t]*(?:(?:wsl(?:\.exe)?[ \t]+(?:(?:-d|--distribution|-u|--user|--cd)[ \t]+\S+[ \t]+)*(?:--|-e|--exec)[ \t]+)?(?:python[\d.]*|py)(?:\.exe)?(?:[ \t]+-[\w.]*)*|(?:Set-Content|Out-File|Add-Content)\b(?![^|;&\n]*\.(?:ps1|psm1|bat|cmd|sh|bash|py)\b)[^|;&\n]*)[ \t]*$/i;
 const STARTS_PROCESS = /\b(?:subprocess|Popen|pexpect|pty|ctypes|runpy|importlib|multiprocessing|__import__|win32\w*|wmi)\b|\bos\s*\.\s*(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|startfile)\b|\bfrom\s+os\s+import\b|\b(?:exec|eval|compile|getattr)\s*\(|create_subprocess/;
 const DISK_WORD = /\b(?=format(?:\.com)?\s+[a-zA-Z]:|mkfs|diskpart\b|Format-Volume\b|Clear-Disk\b|Initialize-Disk\b)/gi;
+// Code run by an interpreter (a heredoc or a here-string fed to it, or «python -c …») is judged as code: it names
+// its tools inside quotes and lists (subprocess.run(['mkfs.ext4', dev])), where the word-by-word rules don't look.
+// A disk tool named in code that can start a process waits for you; code that can't start one only mentions it.
+const DISK_ANY = /(?:^|[^\w-])(?:mkfs[\w.]*|diskpart(?:\.exe)?|Format-Volume|Clear-Disk|Initialize-Disk)(?![\w-])|(?:^|[^\w-])format(?:\.com)?\s+[a-zA-Z]:/i;
+const CODE_LAUNCH = new RegExp(`${STARTS_PROCESS.source}|child_process|\\bspawn(?:Sync)?\\s*\\(|\\bexecSync\\b|\\bsystem\\s*\\(|\\bpopen\\b|shell_exec|proc_open|passthru|Process\\.Start|Start-Process|%x[\\[({]|\\bDeno\\.(?:run|Command)|\\bBun\\.spawn`, 'i');
+const CODE_DELETE = /shutil\.rmtree|\brimraf\b|fs\.rm(?:Sync)?\([^)]*recursive|Directory\.Delete\([^)]*true/;
+const INTERPRETER = String.raw`(?:python[\d.]*|py|node|deno|bun|perl|ruby|php)(?:\.exe)?`;
+const FEEDS_CODE = new RegExp(String.raw`(?:^|[\s;&|(])${INTERPRETER}(?:[ \t]+-[\w.-]*)*[ \t]*$`, 'i');
+const FEEDS_SHELL = /(?:^|[\s;&|(])(?:bash|sh|zsh|dash|ksh)(?:[ \t]+-[\w-]+)*[ \t]*$/;
+const ONE_LINER = new RegExp(String.raw`(?:^|[\s;&|(])${INTERPRETER}\b[^\n]*?[ \t]-(?:c|e|r)[ \t]+([^\n]+)`, 'gi');
+const HEREDOC = /<<-?[ \t]*(["']?)([A-Za-z_]\w*)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\n|$)/g;
+const codeFormats = (code) => CODE_LAUNCH.test(code) && DISK_ANY.test(code);
+
 /** The command with the disk tools named in such a text marked as mentions («_mkfs»), so the disk rule reads past them. */
 function quietDiskMentions(cmd) {
   return cmd.replace(HERE_STRING, (all, body, tail) => (TEXT_SINK.test(tail) && !STARTS_PROCESS.test(body) ? all.replace(body, () => body.replace(DISK_WORD, '_')) : all));
@@ -183,8 +196,21 @@ export function guardRoots({ projectPath, worktreePath, extra = [] }) {
 
 /** Why a shell command must wait for you, or null. `critical`: it can't be undone (only you decide those). */
 export function checkCommand(command, { roots = [], cwd = null, platform = process.platform } = {}) {
+  const whole = String(command ?? '');
+  let formats = false, deletes = false;
   // A heredoc's lines are text going into a file, not commands: «cat >> notes.md <<'EOF'» is judged, its body isn't.
-  const cmd = quietDiskMentions(String(command ?? '').replace(/<<-?[ \t]*(["']?)([A-Za-z_]\w*)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, '<<$1$2$1$3')).trim();
+  // Fed to a shell they are commands, judged line by line; fed to an interpreter they are code, judged as code.
+  const flat = whole.replace(HEREDOC, (all, q, tag, tail, body, at) => {
+    const head = whole.slice(whole.lastIndexOf('\n', at) + 1, at);
+    if (FEEDS_SHELL.test(head)) return `<<${q}${tag}${q}${tail}\n${body}`;
+    if (FEEDS_CODE.test(head)) { formats ||= codeFormats(body); deletes ||= CODE_DELETE.test(body); }
+    return `<<${q}${tag}${q}${tail}`;
+  });
+  for (const m of whole.matchAll(/@(['"])[ \t]*\r?\n([\s\S]*?)\r?\n\1@/g)) formats ||= codeFormats(m[2]);
+  for (const m of whole.matchAll(ONE_LINER)) formats ||= codeFormats(m[1]);
+  if (formats) return { reason: 'formateo de disco', critical: true, userOnly: true };
+  if (deletes) return { reason: 'borrado recursivo desde código', critical: true };
+  const cmd = quietDiskMentions(flat).trim();
   if (!cmd) return null;
   // A wrapper's inner command counts too: bash -lc '…', powershell -Command "…", wsl -- …, cmd /c …
   // Each part is judged from the folder the command's own «cd» left it in (a wrapper's «cd» stays inside it).

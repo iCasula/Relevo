@@ -620,3 +620,129 @@ test('a model with its effort built in runs the task with its own, and the orche
   assert.equal(toExec(), 2);
 });
 
+
+test('periodic chores: the orchestrator has no clock, Relevo hands it each one when it is due', async () => {
+  const { chorePeriod, choreEvery, CHORES_MAX } = await import('../lib/team.mjs');
+  assert.deepEqual(['4h', '30m', '90 min', '2 d', '1,5h', '6', '1m', '30d'].map(chorePeriod), [14400, 1800, 5400, 172800, 5400, 21600, 600, 604800]);
+  assert.deepEqual(['', 'pronto', '-2h', '0h'].map(chorePeriod), [null, null, null, null]);
+  assert.deepEqual([14400, 1800, 86400, 172800].map(choreEvery), ['cada 4 h', 'cada 30 min', 'cada día', 'cada 2 días']);
+
+  const { teams, team, delivered, lead } = stand();
+  teams.host._saveState ??= () => {};
+  teams.host._broadcastSnapshot ??= () => {};
+  const notices = [];
+  const leadThread = teams.host.threads.get(lead.threadId);
+  const append = teams.host._append;
+  teams.host._append = (t, it) => { notices.push(it.text); return append?.(t, it); };
+  const say = (text) => teams._dispatch(team, lead, leadThread, parseOrders(text), null);
+  const toLead = () => delivered.filter((d) => d.to === 'Orquestador').map((d) => d.text);
+
+  // The orchestrator sets one, in Spanish and with the accent or without.
+  say('<relevo:periódica cada="4h">Comprueba el espacio libre de C: y V:; con menos de 40 GB, avisa al usuario con la lista de retirada.</relevo:periódica>');
+  assert.equal(team.chores.length, 1);
+  assert.deepEqual([team.chores[0].id, team.chores[0].every], [1, 14400]);
+  assert.match(notices.at(-1), /Tarea periódica #1 \(cada 4 h\): Comprueba el espacio libre/);
+  // Without a period it is told how.
+  say('<relevo:periodica>Algo sin periodo</relevo:periodica>');
+  assert.equal(team.chores.length, 1);
+  assert.match(toLead().at(-1), /Dime cada cuánto.*<relevo:periodica cada="4h">/s);
+
+  // Not before its time; then once, and not again until the next period.
+  const t0 = team.chores[0].lastAt;
+  const before = toLead().length;
+  teams.watchChores(t0 + 14399);
+  assert.equal(toLead().length, before);
+  teams.watchChores(t0 + 14400);
+  assert.equal(toLead().length, before + 1);
+  assert.match(toLead().at(-1), /#1 \(cada 4 h\): Comprueba el espacio libre.*tú decides qué hacer.*<relevo:periodica quitar="1"\/>/s);
+  assert.equal(delivered.at(-1).from.label, 'tarea periódica');
+  teams.watchChores(t0 + 14400 + 60);
+  assert.equal(toLead().length, before + 1);
+
+  // A paused team isn't woken; the chore comes when it resumes.
+  team.status = 'paused';
+  teams.watchChores(t0 + 3 * 14400);
+  assert.equal(toLead().length, before + 1);
+  team.status = 'active';
+  teams.watchChores(t0 + 3 * 14400);
+  assert.equal(toLead().length, before + 2);
+
+  // You add and remove them too; several due at once go as one message.
+  assert.match(teams.editChores(team, { add: 'Anota el tamaño del VHDX', every: '1d' }), /Tarea periódica #2 \(cada día\)/);
+  teams.watchChores(t0 + 20 * 86400);
+  assert.match(toLead().at(-1), /#1 \(cada 4 h\).*\n#2 \(cada día\)/s);
+  assert.equal(delivered.at(-1).from.label, 'tareas periódicas');
+  say('<relevo:periodica quitar="1"/>');
+  assert.deepEqual(team.chores.map((c) => c.id), [2]);
+  assert.throws(() => teams.editChores(team, { remove: 9 }), /No hay ninguna tarea periódica #9/);
+  for (let i = 0; i < CHORES_MAX - 1; i++) teams.editChores(team, { add: `x${i}`, every: 3600 });
+  assert.throws(() => teams.editChores(team, { add: 'una más', every: 3600 }), /Ya hay 8 tareas periódicas/);
+});
+
+test('a task effort on a model that carries its level in the name runs on the sibling with that level, and goes back', () => {
+  const { teams, team, delivered, lead, exec } = stand();
+  const E = teams.host.threads.get('E');
+  Object.assign(E, { accountId: 'G', model: 'gemini-4-neon-high', effort: null });
+  const fixed = (id, level) => ({ id, name: id, efforts: null, defaultEffort: level });
+  teams.host.accountsById = new Map([['G', { id: 'G', models: [fixed('gemini-4-neon-high', 'high'), fixed('gemini-4-neon-xhigh', 'xhigh'), fixed('gemini-4-neon-medium', 'medium'), fixed('gemini-4-neon-low', 'low'), fixed('gemini-4-carbon-low', 'low'), fixed('claude-opus-5-5-medium', 'medium')] }]]);
+  teams.host._modelName ??= (a, id) => id;
+  const selects = [];
+  teams.host.select = (t, accountId, model, carryOn, auto) => { selects.push({ model, auto }); t.model = model; };
+  teams.host.agents = new Map([['E', { setEffort() { throw new Error('no --effort for these models'); } }]]);
+  const order = (attrs) => teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'haz x', attrs: { para: 'Ejecutor 1', ...attrs } });
+  const warnings = () => delivered.filter((d) => d.to === 'Orquestador').map((d) => d.text);
+
+  // esfuerzo="medio" on Neon High: the task runs on Neon Medium, switched by Relevo (not by you: its home stays).
+  order({ esfuerzo: 'medio' });
+  assert.equal(E.model, 'gemini-4-neon-medium');
+  assert.deepEqual(selects.at(-1), { model: 'gemini-4-neon-medium', auto: true });
+  assert.deepEqual(exec.taskEffort, { base: null, effort: 'medium', taskId: 1, accountId: 'G', model: 'gemini-4-neon-medium', baseModel: 'gemini-4-neon-high' });
+  assert.equal(E.effort, null);
+  // Its report of that task: back to its own model.
+  teams._restoreEffort(team, exec, 1);
+  assert.equal(E.model, 'gemini-4-neon-high');
+  assert.equal(exec.taskEffort, undefined);
+
+  // Another effort while still on a sibling: counted from its own model, never from the sibling.
+  order({ esfuerzo: 'bajo' });
+  order({ esfuerzo: 'medio' });
+  assert.equal(E.model, 'gemini-4-neon-medium');
+  assert.equal(exec.taskEffort.baseModel, 'gemini-4-neon-high');
+  // The next task without esfuerzo=, or with its own level: its own model again.
+  order({});
+  assert.equal(E.model, 'gemini-4-neon-high');
+  order({ esfuerzo: 'bajo' });
+  order({ esfuerzo: 'alto' });
+  assert.equal(E.model, 'gemini-4-neon-high');
+  assert.equal(exec.taskEffort, undefined);
+  // More than you allow: the highest sibling under your cap, and the orchestrator hears which.
+  order({ esfuerzo: 'muy alto' });
+  assert.equal(E.model, 'gemini-4-neon-high');
+  assert.match(warnings().at(-1), /permite como mucho esfuerzo alto; la tarea va con gemini-4-neon-high/);
+  // You changed its model meanwhile: yours stays when the task ends.
+  order({ esfuerzo: 'bajo' });
+  E.model = 'claude-opus-5-5-medium';
+  teams._restoreEffort(team, exec);
+  assert.equal(E.model, 'claude-opus-5-5-medium');
+  // A family without siblings keeps its only level, as before.
+  order({ esfuerzo: 'bajo' });
+  assert.equal(E.model, 'claude-opus-5-5-medium');
+  assert.match(warnings().at(-1), /lleva el esfuerzo fijo, medio; la tarea va con ese/);
+});
+
+
+test('commands that reached the shell empty are counted, so nobody blames the machine', async () => {
+  const { blankCommands } = await import('../lib/team.mjs');
+  // As an executor's turn left them: two real commands and two that ran as «powershell -Command ''».
+  const items = [
+    { kind: 'assistant', text: 'Reviso el cliente FTP.' },
+    { kind: 'tool', toolName: 'Shell', text: 'python tools/sw2_ftp --help', output: 'usage: sw2_ftp …' },
+    { kind: 'tool', toolName: 'Shell', text: '', title: '', output: '$ "C:\\\\WINDOWS\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" -Command \'\'' },
+    { kind: 'tool', toolName: 'Shell', text: '   ', output: '' },
+    { kind: 'tool', toolName: 'Editar', text: '' },
+    { kind: 'tool', toolName: 'Shell', text: 'git status --short' },
+  ];
+  assert.equal(blankCommands(items), 2);
+  assert.equal(blankCommands(items.slice(0, 2)), 0);
+  assert.equal(blankCommands(null), 0);
+});

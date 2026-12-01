@@ -19,7 +19,7 @@ import { usageReport } from './usage.mjs';
 import { LoginSession } from './login.mjs';
 import { quickCompletion, cleanTitle } from './quick.mjs';
 import { buildAccount, API_PRESETS, ACP_PRESETS, TYPES } from './accounts.mjs';
-import { Teams, fallbackOf, REFRESH, orderFlood } from './team.mjs';
+import { Teams, fallbackOf, REFRESH, orderFlood, taskEffortFor, blankCommands } from './team.mjs';
 import { checkRequest, guardRoots } from './guard.mjs';
 import { APNs, validKey } from './apns.mjs';
 import { diffSnapshot } from '../ui/state.mjs';
@@ -74,7 +74,13 @@ export function modelScore(m, tier) {
   return 60;
 }
 /** What this host does beyond the shared protocol; clients show those controls only when listed. */
-export const HOST_FEATURES = ['askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
+/**
+ * Idle renewal: seconds an agent must have been idle, the end of the window in which its context is still in the
+ * provider's prompt cache (five minutes at the shortest), and how big the context must be to be worth it (this
+ * share of the size at which it would be renewed anyway, never under `minContext` tokens).
+ */
+export const IDLE_RENEW = { after: 210, until: 290, share: 0.5, minContext: 60_000 };
+export const HOST_FEATURES = ['hostUpdate', 'teamChores', 'steer', 'renewIdle', 'askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
   'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
@@ -341,6 +347,7 @@ export class Host {
     this.probeTimer = setTimeout(probe, (this.settings.probeMinutes || 10) * 60_000);
     this.probeTimer.unref?.();
     setInterval(() => this._housekeeping(), 60_000).unref();
+    setInterval(() => { try { this.watchIdleRenew(); } catch (e) { this.log(`idle renewal: ${e.message}`); } }, 30_000).unref();
     // After a restart: the turns it cut carry on where they were, and messages waiting in a queue go out (those
     // held back by an update included). Agents beyond the limit wait their turn as usual.
     setTimeout(() => this._resumeAfterRestart(), 3000).unref();
@@ -377,6 +384,37 @@ export class Host {
    * an answer (turns end on their own; between turns nothing is lost, each agent resumes its session), and
    * meanwhile new turns wait in their thread's queue so that moment comes. Then `onIdle` restarts.
    */
+  /**
+   * Where this host's program stands (installed, newest published, installing, waiting to restart), for every
+   * paired device: the service sets it, and a device can ask for a check or for the update (see hostUpdate).
+   */
+  setUpdate(update) {
+    this.update = { current: this.config.version ?? 'dev', ...(this.update ?? {}), ...update };
+    this._broadcastSnapshot?.();
+  }
+
+  /**
+   * A paired device looks for a new version or installs it, as the host's own window does: only signed
+   * releases, and the restart waits until no agent is working. `apply` answers at once; the snapshot tells the rest.
+   */
+  hostUpdate(action) {
+    const u = this.updater;
+    if (!u) throw new Error('Este host no se puede actualizar desde aquí: no corre como servicio');
+    if (action === 'check') return Promise.resolve(u.check()).then(() => ({ update: this.update ?? null }));
+    if (action === 'apply') {
+      if (this.update?.applying) throw new Error('Ya se está instalando');
+      if (!this.update?.latest || !this.update.available) throw new Error('No hay una versión nueva que instalar: busca actualizaciones primero');
+      Promise.resolve(u.apply()).catch((e) => this.log(`update: ${e?.message ?? e}`));
+      return { started: true, version: this.update.latest };
+    }
+    if (action === 'restartNow') {
+      if (!this.pendingRestart) throw new Error('No hay ninguna actualización esperando un reinicio');
+      u.restartNow();
+      return {};
+    }
+    throw new Error(`Acción desconocida: ${action}`);
+  }
+
   restartWhenIdle(version, onIdle) {
     if (this.pendingRestart) { this.pendingRestart.version = version; return; }
     this.pendingRestart = { version, onIdle, fired: false };
@@ -498,6 +536,7 @@ export class Host {
       case 'createProject': run(() => ({ projectId: this.createProject(a.name, a.git !== false, a.location) })); break;
       case 'removeProject': run(() => this.removeProject(String(a.projectId).toUpperCase(), !!a.deleteThreads)); break;
       case 'setSettings': run(() => this.setSettings(a.settings ?? {})); break;
+      case 'hostUpdate': run(() => this.hostUpdate(String(a.action ?? ''))); break;
       case 'renameThread': if (t) run(() => { t.title = String(a.title ?? '').trim().slice(0, 120) || t.title; t.aiTitled = true; this._changed(t); }); break;
       case 'deleteThread': if (t) run(() => this.deleteThread(t)); break;
       case 'regenerateTitle': if (t) run(() => this._aiTitle(t, true)); break;
@@ -536,6 +575,7 @@ export class Host {
       case 'createTeam': run(() => this.teams.create(a.team ?? {})); break;
       case 'teamAction': run(() => this.teams.action(a.teamId, a.action)); break;
       case 'updateTeam': run(() => this.teams.update(String(a.teamId).toUpperCase(), a.changes ?? {})); break;
+      case 'teamChores': run(() => ({ said: this.teams.editChores(String(a.teamId).toUpperCase(), { add: a.add, every: a.every, remove: a.remove }) })); break;
       case 'teamDecisions': run(() => this.teams.editDecisions(String(a.teamId).toUpperCase(), { add: a.add, remove: a.remove })); break;
       case 'setRenewAt': if (t) run(() => {
         const at = a.at == null ? null : Number(a.at);
@@ -647,6 +687,7 @@ export class Host {
     if ('suggestMode' in changes && ['off', 'suggest', 'auto'].includes(changes.suggestMode)) { next.suggestMode = changes.suggestMode; next.suggest = changes.suggestMode !== 'off'; }
     if ('probeMinutes' in changes && [5, 10, 15, 30, 60].includes(Number(changes.probeMinutes))) next.probeMinutes = Number(changes.probeMinutes);
     if ('renewAt' in changes && RENEW_CHOICES.includes(Number(changes.renewAt))) next.renewAt = Number(changes.renewAt);
+    if ('renewIdle' in changes) next.renewIdle = !!changes.renewIdle;
     if (changes.cliPaths && typeof changes.cliPaths === 'object') {
       const paths = { ...(next.cliPaths ?? {}) };
       for (const [k, v] of Object.entries(changes.cliPaths)) {
@@ -1320,11 +1361,27 @@ export class Host {
     if (!text?.trim()) return;
     const r = this._rt(t);
     if (!r.isRunning) { this._startTurn(t, text, false, meta ?? {}); return; }
-    r.sendNow = text;
-    r.sendNowMeta = meta;
-    r.statusLine = meta?.from ? `Interrumpido por ${meta.from.name}…` : 'Interrumpiendo para enviar tu mensaje…';
-    this.agents.get(t.id)?.interrupt();
-    this._changed(t);
+    const agent = this.agents.get(t.id);
+    const cut = () => {
+      r.sendNow = text;
+      r.sendNowMeta = meta;
+      r.statusLine = meta?.from ? `Interrumpido por ${meta.from.name}…` : 'Interrumpiendo para enviar tu mensaje…';
+      this.agents.get(t.id)?.interrupt();
+      this._changed(t);
+    };
+    // Where the agent can take a message mid-turn (Codex's turn/steer) it reads it at its next step and loses
+    // nothing of what it was doing. Elsewhere, or if it refuses, the turn is cut and starts again with the message.
+    if (typeof agent?.steer !== 'function' || r.steering || r.sendNow) { cut(); return; }
+    r.steering = true;
+    const settle = (ok) => {
+      r.steering = false;
+      if (!r.isRunning) { this._startTurn(t, text, false, meta ?? {}); return; }
+      if (!ok) { cut(); return; }
+      this._append(t, { id: uuid(), kind: 'user', text, from: meta?.from, started: true, steered: true });
+      r.statusLine = meta?.from ? `${meta.from.name} le ha redirigido sin cortar el turno` : 'Mensaje entregado sin cortar el turno';
+      this._changed(t);
+    };
+    Promise.resolve().then(() => agent.steer(meta?.prompt ?? text)).then((ok) => settle(!!ok), () => settle(false));
   }
 
   stop(t) {
@@ -1385,7 +1442,22 @@ export class Host {
    * Model or subscription for the thread. Another provider means a new agent that gets the thread's context
    * with the next message (`relay` sends that message right away, to carry on with the task).
    */
-  /** `effort`: the reasoning effort with the new model (undefined: keeps it on the same provider, its default on another). */
+  /**
+   * The reasoning level a thread goes to another provider with when nobody says one: the one it was working at,
+   * if you chose it or its model carries it in the name (Gemini 4 Neon (Medium)), on the nearest level the new
+   * model has. An agent at its provider's default goes to the new one's default. Without this, an executor on
+   * Neon Medium that ran out of quota landed on GPT-6.1-Sol at low, that model's default.
+   */
+  _carriedEffort(t, target, model) {
+    const own = this._account(t)?.models?.find((x) => x.id === (t.model || 'default'));
+    const level = t.effort ?? (!own?.efforts?.length ? own?.defaultEffort : null) ?? null;
+    if (!level) return null;
+    const to = target?.models?.find((x) => x.id === (model || 'default'));
+    if (!to?.efforts?.length) return to?.defaultEffort ? null : level;
+    return taskEffortFor(level, 'max', to.efforts);
+  }
+
+  /** `effort`: the reasoning effort with the new model (undefined: keeps it on the same provider; on another, see _carriedEffort). */
   select(t, accountId, model, carryOn, auto = false, effort = undefined) {
     const target = this.accountsById.get(accountId) ?? this._account(t);
     const r = this._rt(t);
@@ -1422,6 +1494,7 @@ export class Host {
     this.agents.delete(t.id);
     const from = this._account(t);
     const fromModel = t.model;
+    if (effort === undefined) effort = this._carriedEffort(t, target, model);
     // Its session stays available: coming back to this provider resumes it instead of a full handoff.
     t.sessions ??= {};
     if (t.sessionId && RESUMABLE(from)) t.sessions[from.id] = { sessionId: t.sessionId, model: fromModel, at: now(), upTo: t.items.length };
@@ -1829,6 +1902,7 @@ export class Host {
             text: turn.filter((i) => i.kind === 'assistant' && i.text).map((i) => i.text).join('\n\n'),
             messages: turn.filter((i) => i.kind === 'assistant' && i.text).map((i) => i.text),
             changes: userItem?.turnChanges ?? null,
+            blank: blankCommands(turn),
             errors: turn.filter((i) => i.kind === 'error').map((i) => i.text),
             // Only what this turn left running means «it's waiting»: a job from before (maybe the very one whose end
             // woke it up, still listed for a moment) doesn't hold back what it says now.
@@ -1953,15 +2027,46 @@ export class Host {
     if (r.isRunning || r.approvals.size || r.backgroundTasks?.length || r.pendingSwitch || r.limit || r.resumeAt) return false;
     const used = r.context?.used ?? 0;
     const asked = !!t.renewWanted; // you asked for it (renewNow): whatever its size
-    if (!asked && used <= this._renewLimit(r, t)) return false;
+    const idle = !asked && !!t.renewIdle; // sitting idle with a big context (watchIdleRenew)
+    t.renewIdle = false;
+    if (!asked && !idle && used <= this._renewLimit(r, t)) return false;
     t.renewWanted = false;
     t.noteRequested = true;
-    this._append(t, { id: uuid(), kind: 'notice', text: asked ? `Has pedido renovar la sesión${used ? ` (va por ${Math.round(used / 1000)} k tokens de contexto)` : ''}: antes, el agente escribe su nota de traspaso` : `La sesión va por ${Math.round(used / 1000)} k tokens de contexto: antes de renovarla, el agente escribe su nota de traspaso` });
+    this._append(t, { id: uuid(), kind: 'notice', text: idle ? `Lleva unos minutos en reposo con ${Math.round(used / 1000)} k tokens de contexto: se renueva ahora, mientras releerlo aún es barato; antes, el agente escribe su nota de traspaso` : asked ? `Has pedido renovar la sesión${used ? ` (va por ${Math.round(used / 1000)} k tokens de contexto)` : ''}: antes, el agente escribe su nota de traspaso` : `La sesión va por ${Math.round(used / 1000)} k tokens de contexto: antes de renovarla, el agente escribe su nota de traspaso` });
     this._startTurn(t, 'Relevo va a renovar tu sesión: escribe tu nota de traspaso.', false, {
       from: { name: 'Relevo', role: 'relevo', label: 'traspaso' },
-      prompt: `(Relevo va a renovar tu sesión ${asked ? 'porque el usuario lo ha pedido' : 'porque se ha hecho muy larga y cada turno relee todo el contexto'}. Tu siguiente sesión NO recordará esta conversación: recibirá un resumen, la traza entera en un fichero, los últimos mensajes del usuario y ESTA nota.)\nEscribe ahora tu nota de traspaso: solo texto, sin usar herramientas, en menos de 40 líneas:\n1) Qué está ya comprobado y no hay que repetir (con fecha, commit o fichero).\n2) Qué estás esperando y de quién.\n3) Qué tienes a medias y cuál es tu siguiente paso.\n4) Avisos: trampas, rutas, comandos o acuerdos con el usuario que no se vean en el código.`,
+      prompt: `(Relevo va a renovar tu sesión ${asked ? 'porque el usuario lo ha pedido' : idle ? 'porque llevas unos minutos sin trabajar y tu contexto es grande: hacerlo ahora cuesta poco y tu próximo turno empezará ligero' : 'porque se ha hecho muy larga y cada turno relee todo el contexto'}. Tu siguiente sesión NO recordará esta conversación: recibirá un resumen, la traza entera en un fichero, los últimos mensajes del usuario y ESTA nota.)\nEscribe ahora tu nota de traspaso: solo texto, sin usar herramientas, en menos de 40 líneas:\n1) Qué está ya comprobado y no hay que repetir (con fecha, commit o fichero).\n2) Qué estás esperando y de quién.\n3) Qué tienes a medias y cuál es tu siguiente paso.\n4) Avisos: trampas, rutas, comandos o acuerdos con el usuario que no se vean en el código.`,
     });
     return true;
+  }
+
+  /**
+   * Renewing while idle («renewIdle» in the settings, off unless you turn it on). An agent that stops with a big
+   * context will reread all of it on its next turn, and after a few minutes the provider's prompt cache is cold:
+   * that reread is paid in full. Asked for its handoff note while the cache is still warm (a cheap turn), it
+   * starts its next turn in a small session instead. Only in that window: later, the note itself would be the
+   * expensive reread. Never while it works, waits for you, for an answer or for something in the background.
+   */
+  _idleRenewDue(t, at = now()) {
+    if (!this.settings.renewIdle || !t.sessionId || t.noteRequested) return false;
+    const r = this._rt(t);
+    if (r.isRunning || r.approvals?.size || r.backgroundTasks?.length || r.pendingSwitch || r.pendingRelay || r.limit || r.resumeAt || r.waitingTimer || t.queued?.length) return false;
+    const used = r.context?.used ?? 0;
+    if (used < Math.max(IDLE_RENEW.minContext, this._renewLimit(r, t) * IDLE_RENEW.share)) return false;
+    const idle = at - (t.items?.at(-1)?.date ?? 0);
+    return idle >= IDLE_RENEW.after && idle < IDLE_RENEW.until;
+  }
+
+  watchIdleRenew(at = now()) {
+    if (!this.settings.renewIdle) return 0;
+    let started = 0;
+    for (const t of this.threads.values()) {
+      if (!this._idleRenewDue(t, at)) continue;
+      t.renewIdle = true;
+      const ok = t.team ? this.teams.renewIdle(t) : this._maybeRenewSolo(t);
+      if (ok) started++; else t.renewIdle = false;
+    }
+    return started;
   }
 
   /**
@@ -2333,7 +2438,7 @@ export class Host {
       macName: this.config.name, accounts: this.accounts.map((a) => this._remoteAccount(a)), projects, threads,
       autoRelay: settings.limitPlan.mode !== 'ask', pushReady: false,
       // Beyond the shared protocol (the Mac and the iPhone ignore unknown fields).
-      hostFeatures: HOST_FEATURES, hostVersion: this.config.version ?? 'dev', hostPlatform: process.platform, hostCLIs: this.config.bins ?? {},
+      hostFeatures: HOST_FEATURES, hostVersion: this.config.version ?? 'dev', hostUpdate: this.update ?? undefined, hostPlatform: process.platform, hostCLIs: this.config.bins ?? {},
       hostTeams: this.teams.list.map((x) => ({ id: x.id, projectId: x.projectId, goal: x.goal, status: x.status, auto: x.auto, held: x.held.length, decisions: (x.decisions ?? []).map((d) => clean({ id: d.id, text: d.text, by: d.by, at: d.at, pinned: d.pinned || undefined })),
         milestones: (x.milestones ?? []).map((m) => clean({ id: m.id, text: m.text, done: m.done, at: m.at, doneAt: m.doneAt, parent: m.parent })),
         board: this.teams.boardFor(x),
@@ -2341,6 +2446,7 @@ export class Host {
         findings: (x.findings ?? []).map((f) => ({ id: f.id, topic: f.topic, summary: f.summary, links: f.links ?? [], by: f.by, at: f.at })),
         budget: x.budget ?? undefined,
         taskEffort: x.taskEffort ?? undefined,
+        chores: x.chores?.length ? x.chores.map((c) => ({ id: c.id, text: c.text, every: c.every, lastAt: c.lastAt })) : undefined,
         guard: x.members.every((m) => { const t = this.threads.get(m.threadId); return !t || this._guarded(t); }),
         leadApproves: x.leadApproves !== false,
         heldList: this.teams.heldList(x), pausedBy: x.pausedBy ?? undefined, workDirs: x.workDirs ?? [],

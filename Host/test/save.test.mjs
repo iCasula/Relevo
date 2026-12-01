@@ -58,3 +58,56 @@ test('a deleted thread is not written back', () => {
     assert.equal(saved(), null);
   } finally { mock.timers.reset(); }
 });
+
+// MARK: - Renewing while idle
+
+test('idle renewal: only when you turn it on, with a big context, and inside the window where the cache is warm', async () => {
+  const { Host, IDLE_RENEW } = await import('../lib/host.mjs');
+  const at = 1_800_000_000;
+  const mk = (over = {}, rt = {}) => {
+    const t = { id: 'T', sessionId: 's1', queued: [], items: [{ kind: 'assistant', date: at - 240 }], ...over };
+    const r = { isRunning: false, approvals: new Map(), backgroundTasks: [], context: { used: 250_000, window: 1_000_000 }, ...rt };
+    const renewed = [];
+    const h = { settings: { renewIdle: true, renewAt: 400_000 }, threads: new Map([['T', t]]), _rt: () => r,
+      _maybeRenewSolo(x) { renewed.push(['solo', x.renewIdle]); return true; }, teams: { renewIdle(x) { renewed.push(['team', x.renewIdle]); return true; } } };
+    for (const k of ['_idleRenewDue', 'watchIdleRenew', '_renewLimit', '_renewAt']) h[k] = Host.prototype[k];
+    return { h, t, r, renewed };
+  };
+  // Four minutes idle with 250 k of context (the limit is 400 k): renewed, once per pass.
+  let s = mk();
+  assert.equal(s.h.watchIdleRenew(at), 1);
+  assert.deepEqual(s.renewed, [['solo', true]]);
+  // A team member goes through its team (which knows whether it waits for an answer).
+  s = mk({ team: 'X' });
+  s.h.watchIdleRenew(at);
+  assert.deepEqual(s.renewed, [['team', true]]);
+  // Off unless you turn it on.
+  s = mk(); s.h.settings.renewIdle = false;
+  assert.equal(s.h.watchIdleRenew(at), 0);
+  // Too soon (it may be about to go on) and too late (the note itself would be the expensive reread).
+  for (const idle of [30, IDLE_RENEW.after - 1, IDLE_RENEW.until, 3600]) {
+    s = mk({ items: [{ kind: 'assistant', date: at - idle }] });
+    assert.equal(s.h.watchIdleRenew(at), 0, `idle ${idle} s`);
+  }
+  for (const idle of [IDLE_RENEW.after, IDLE_RENEW.until - 1]) {
+    s = mk({ items: [{ kind: 'assistant', date: at - idle }] });
+    assert.equal(s.h.watchIdleRenew(at), 1, `idle ${idle} s`);
+  }
+  // A small context isn't worth a renewal: under half the limit, or under 60 k whatever the limit.
+  s = mk({}, { context: { used: 190_000, window: 1_000_000 } });
+  assert.equal(s.h.watchIdleRenew(at), 0);
+  s = mk({ renewAt: 100_000 }, { context: { used: 55_000, window: 1_000_000 } });
+  assert.equal(s.h.watchIdleRenew(at), 0);
+  s = mk({ renewAt: 100_000 }, { context: { used: 61_000, window: 1_000_000 } });
+  assert.equal(s.h.watchIdleRenew(at), 1);
+  // Never while it works, waits for you, for the background, for quota, has messages queued, or has no session yet.
+  for (const [over, rt] of [[{}, { isRunning: true }], [{}, { approvals: new Map([['a', {}]]) }], [{}, { backgroundTasks: [{ id: 'b' }] }], [{}, { limit: {} }], [{}, { resumeAt: at + 60 }],
+    [{}, { pendingSwitch: {} }], [{}, { waitingTimer: true }], [{ queued: [{ id: 'q' }] }, {}], [{ sessionId: null }, {}], [{ noteRequested: true }, {}]]) {
+    s = mk(over, rt);
+    assert.equal(s.h.watchIdleRenew(at), 0, JSON.stringify([over, Object.keys(rt)]));
+  }
+  // The team says no (it waits for an answer): the mark doesn't stay for later.
+  s = mk({ team: 'X' }); s.h.teams.renewIdle = () => false;
+  assert.equal(s.h.watchIdleRenew(at), 0);
+  assert.equal(s.t.renewIdle, false);
+});

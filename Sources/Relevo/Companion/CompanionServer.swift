@@ -314,6 +314,8 @@ final class CompanionPeer {
             send(.reply(requestId: requestId, ok: false, path: nil, error: "El Mac no admite imágenes adjuntas desde el iPhone"))
         case .renewNow:
             break   // Relevo hosts only: the Mac app doesn't list "renewNow"
+        case .hostUpdate:
+            break   // Relevo hosts only: the Mac app updates itself
         }
     }
 

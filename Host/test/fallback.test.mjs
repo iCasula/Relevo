@@ -21,7 +21,7 @@ function stand(accounts, extra = {}) {
     select(t, accountId, model, carryOn, auto) { selects.push({ accountId, model, auto }); t.accountId = accountId; t.model = model; },
     _clearLimitTimers() {}, ...extra,
   };
-  for (const k of ['_outOfQuota', '_account', '_exhausted', '_used', '_usableTarget', '_limitedUntil', '_noteLimit', '_smartTarget', '_planTarget', '_onLimit', '_preTurnSwitch', '_relayNow', '_waitForQuota', '_checkQuotaBack', '_limitAction']) h[k] = P[k];
+  for (const k of ['_carriedEffort', '_outOfQuota', '_account', '_exhausted', '_used', '_usableTarget', '_limitedUntil', '_noteLimit', '_smartTarget', '_planTarget', '_onLimit', '_preTurnSwitch', '_relayNow', '_waitForQuota', '_checkQuotaBack', '_limitAction']) h[k] = P[k];
   return { h, notices, selects };
 }
 const acct = (id, kind, models, percent = 10) => ({ id, kind, name: id, models: models.map((m) => ({ id: m, name: m })), defaultModel: models[0], status: { loggedIn: true, windows: [{ percent }] } });
@@ -255,7 +255,11 @@ test('every agent sees where the others stand: working, background, free, waitin
   const seen = teams._status(team, team.members[2]);
   assert.match(seen, /Orquestador \(orquestador\) trabajando desde las 10:00: Leyendo informes/);
   assert.match(seen, /Ejecutor 1 esperando un trabajo en segundo plano desde las 10:01 \(QEMU 900 s\); en un modelo de reserva hasta que vuelva la cuota de Claude · tarea «Shaders»/);
-  assert.match(seen, /Ejecutor 3 BLOQUEADO esperando al usuario/);
+  assert.match(seen, /Ejecutor 3 BLOQUEADO esperando al usuario: le ha hecho una pregunta o le pide un permiso\. Ya lo tiene en pantalla; no es para ti ni se ha perdido ningún mensaje suyo/);
+  // A command Relevo stopped that only the user decides: said with its reason, so nobody waits for a message.
+  threads.get('E3').items.push({ id: 'a', kind: 'approval', guard: 'opera sobre la raíz de un disco (/)' });
+  assert.match(teams._status(team, team.members[2]), /Ejecutor 3 BLOQUEADO esperando al usuario: Relevo le ha detenido un comando \(opera sobre la raíz de un disco \(\/\)\) que solo él puede permitir/);
+  threads.get('E3').items.pop();
   assert.match(seen, /Investigador libre desde las 10:02; cambiará a Codex al quedar libre/);
   assert.doesNotMatch(seen, /Ejecutor 2 /, 'not itself');
   // The orchestrator sees who is out of quota and until when.
@@ -808,3 +812,49 @@ test('you ask for a fresh session now: at once if the agent is idle, when its tu
   assert.match(member.handoffNote.text, /el 131 enlaza/);
   assert.equal(m.freshSession, true);
 });
+
+test('a relay to another provider keeps the level the agent worked at, not the new model\'s default', () => {
+  const gemini = { id: 'AG', kind: 'gemini', name: 'Gemini', models: [
+    { id: 'gemini-4-neon-medium', name: 'Gemini 4 Neon (Medium)', efforts: null, defaultEffort: 'medium' },
+    { id: 'gemini-4-neon-xhigh', name: 'Gemini 4 Neon (XHigh)', efforts: null, defaultEffort: 'xhigh' },
+    { id: 'gemini-pro-orchestrator', name: 'Orchestrator', efforts: ['low', 'medium', 'high'] }] };
+  const codex = { id: 'CX', kind: 'codex', name: 'Codex', models: [
+    { id: 'gpt-6.1-sol', name: 'GPT-6.1-Sol', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'], defaultEffort: 'low' },
+    { id: 'gpt-6-mini', name: 'Mini', efforts: ['low', 'medium'], defaultEffort: 'low' }] };
+  const { h, notices } = stand([gemini, codex]);
+  h.agents = new Map();
+  h._startTurn = () => {};
+  h.select = P.select;
+  const thread = (over) => ({ id: 'T', accountId: 'AG', model: 'gemini-4-neon-medium', effort: null, items: [{ kind: 'user', text: 'hola' }], ...over });
+
+  // What happened to two executors: out of Gemini quota on Neon Medium, relayed by a plan that names no effort.
+  let t = thread();
+  h.select(t, 'CX', 'gpt-6.1-sol', false, true, undefined);
+  assert.deepEqual([t.accountId, t.model, t.effort], ['CX', 'gpt-6.1-sol', 'medium']);
+  assert.match(notices.at(-1), /GPT-6.1-Sol|gpt-6.1-sol/);
+  assert.match(notices.at(-1), /esfuerzo medium/);
+  // A level the new model doesn't have: the nearest below.
+  t = thread({ model: 'gemini-4-neon-xhigh' });
+  h.select(t, 'CX', 'gpt-6-mini', false, true, undefined);
+  assert.equal(t.effort, 'medium');
+  // One you chose goes along too.
+  t = thread({ model: 'gemini-pro-orchestrator', effort: 'high' });
+  h.select(t, 'CX', 'gpt-6.1-sol', false, true, undefined);
+  assert.equal(t.effort, 'high');
+  // At its provider's default, it takes the new model's default.
+  t = thread({ model: 'gemini-pro-orchestrator' });
+  h.select(t, 'CX', 'gpt-6.1-sol', false, true, undefined);
+  assert.equal(t.effort, null);
+  // To a model that carries its own level, nothing is asked of it.
+  t = thread({ accountId: 'CX', model: 'gpt-6.1-sol', effort: 'high' });
+  h.select(t, 'AG', 'gemini-4-neon-medium', false, true, undefined);
+  assert.equal(t.effort, null);
+  // What the plan says wins, and «none» (going back home) stays none.
+  t = thread();
+  h.select(t, 'CX', 'gpt-6.1-sol', false, true, 'xhigh');
+  assert.equal(t.effort, 'xhigh');
+  t = thread();
+  h.select(t, 'CX', 'gpt-6.1-sol', false, true, null);
+  assert.equal(t.effort, null);
+});
+

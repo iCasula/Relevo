@@ -48,6 +48,9 @@ public enum ClientMessage: Codable, Sendable {
     /// A fresh session for this agent now, whatever the size of its context (Relevo hosts that list "renewNow"):
     /// it writes its handoff note first; mid-turn, when the turn ends. `on: false` takes back one still waiting.
     case renewNow(threadId: UUID, on: Bool)
+    /// The host's own program (Relevo hosts that list "hostUpdate"): action "check" looks for a new version,
+    /// "apply" installs it (the host restarts when its agents are idle), "restartNow" doesn't wait for them.
+    case hostUpdate(action: String)
     /// An image for the agent, saved on the host (Relevo hosts that list "attachments"): `reply` gives its path there.
     case uploadImage(requestId: UUID, threadId: UUID, name: String, data: Data)
 }

@@ -4,6 +4,7 @@ struct SettingsView: View {
     @State private var viewModel: SettingsViewModel
     @AppStorage("showTurnUsage") private var showTurnUsage = true
     @State private var confirmUnpair = false
+    @State private var confirmHostUpdate = false
     @State private var addingHost = false
 
     init(client: CompanionClient) {
@@ -90,6 +91,28 @@ struct SettingsView: View {
                     }
                 }
 
+                if viewModel.canUpdateHost {
+                    Section {
+                        LabeledContent("Versión de \(viewModel.macName)", value: viewModel.hostVersion ?? "–")
+                        Text(viewModel.hostUpdate?.summary ?? "Sin comprobar todavía")
+                            .font(.footnote)
+                            .foregroundStyle(.secondary)
+                        if let error = viewModel.hostUpdate?.error {
+                            Text(error).font(.footnote).foregroundStyle(.orange)
+                        }
+                        Button("Buscar actualizaciones", action: viewModel.checkHostUpdate)
+                            .disabled(viewModel.hostUpdate?.applying == true)
+                        if viewModel.hostUpdate?.available == true, viewModel.hostUpdate?.pendingRestart == nil, let latest = viewModel.hostUpdate?.latest {
+                            Button("Actualizar a \(latest)") { confirmHostUpdate = true }
+                                .disabled(viewModel.hostUpdate?.applying == true)
+                        }
+                    } header: {
+                        Text("Actualizaciones del host")
+                    } footer: {
+                        Text("El host instala su versión firmada y se reinicia cuando ninguno de sus agentes está trabajando: no se corta ningún turno.")
+                    }
+                }
+
                 Section {
                     Button("Desvincular \(viewModel.macName)", role: .destructive) { confirmUnpair = true }
                 } footer: {
@@ -103,6 +126,11 @@ struct SettingsView: View {
                 }
             }
             .navigationTitle("Ajustes")
+            .confirmationDialog("¿Actualizar \(viewModel.macName) a \(viewModel.hostUpdate?.latest ?? "la última versión")?", isPresented: $confirmHostUpdate, titleVisibility: .visible) {
+                Button("Actualizar", action: viewModel.applyHostUpdate)
+            } message: {
+                Text("Se instala ahora y el host se reinicia en cuanto ningún agente esté trabajando. Durante el reinicio lo verás desconectado unos segundos.")
+            }
             .confirmationDialog("¿Desvincular \(viewModel.macName)?", isPresented: $confirmUnpair, titleVisibility: .visible) {
                 Button("Desvincular", role: .destructive, action: viewModel.unpair)
             } message: {

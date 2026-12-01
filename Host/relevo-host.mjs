@@ -143,39 +143,44 @@ switch (command) {
       restart: () => restartForUpdate(installedVersion(APP_DIR)),
       restartNow: () => { host.log('restarting now, as asked'); stop(RESTART_EXIT_CODE); },
     });
-    if (gateway) {
-      // The desktop app looks for new release tags (at start and every 6 h) and installs one on request;
-      // the supervisor or systemd then starts the new version.
-      const repo = process.env.RELEVO_REPO ?? DEFAULT_REPO;
-      const check = async () => {
-        try { gateway.setUpdate(await checkForUpdate({ appDir: APP_DIR, repo })); } catch (e) {
-          gateway.setUpdate({ ...gateway.update, checkedAt: Date.now() / 1000, error: `No he podido buscar actualizaciones: ${e.message}` });
-        }
-      };
-      gateway.onCheckUpdate = check;
-      gateway.onRestartNow = () => { host.log('restarting now, as asked'); stop(RESTART_EXIT_CODE); };
-      // The page shows how many agents the restart is waiting for.
-      setInterval(() => {
-        const p = host.pendingRestart;
-        if (!p) return;
-        const busy = host.busyAgents();
-        if (gateway.update.pendingRestart?.busy !== busy || gateway.update.pendingRestart?.version !== p.version) {
-          gateway.setUpdate({ ...gateway.update, applying: false, available: false, pendingRestart: { version: p.version, busy } });
-        }
-      }, 1500).unref();
-      gateway.onApplyUpdate = async () => {
-        const target = gateway.update.latest;
-        if (!target || gateway.update.applying) return;
-        gateway.setUpdate({ ...gateway.update, applying: true, error: null });
-        try {
-          const r = await installVersion({ appDir: APP_DIR, ref: target, repo });
-          host.log(`updated to ${r.version}`);
-          gateway.setUpdate({ ...gateway.update, applying: false, available: false, pendingRestart: { version: r.version, busy: host.busyAgents() } });
-          restartForUpdate(r.version);
-        } catch (e) {
-          gateway.setUpdate({ ...gateway.update, applying: false, error: `La actualización ha fallado: ${e.message}` });
-        }
-      };
+    // New release tags are looked for at start and every 6 h, and one is installed on request: from this
+    // machine's window or from any paired device (the Mac's window, the iPhone). The supervisor or systemd then
+    // starts the new version.
+    const repo = process.env.RELEVO_REPO ?? DEFAULT_REPO;
+    const setUpdate = (u) => { host.setUpdate(u); gateway?.setUpdate(host.update); };
+    const check = async () => {
+      try { setUpdate({ ...(await checkForUpdate({ appDir: APP_DIR, repo })), error: null }); } catch (e) {
+        setUpdate({ checkedAt: Date.now() / 1000, error: `No he podido buscar actualizaciones: ${e.message}` });
+      }
+    };
+    const restartNow = () => { host.log('restarting now, as asked'); stop(RESTART_EXIT_CODE); };
+    const apply = async () => {
+      const target = host.update?.latest;
+      if (!target || host.update?.applying) return;
+      setUpdate({ applying: true, error: null });
+      try {
+        const r = await installVersion({ appDir: APP_DIR, ref: target, repo });
+        host.log(`updated to ${r.version}`);
+        setUpdate({ applying: false, available: false, pendingRestart: { version: r.version, busy: host.busyAgents() } });
+        restartForUpdate(r.version);
+      } catch (e) {
+        setUpdate({ applying: false, error: `La actualización ha fallado: ${e.message}` });
+      }
+    };
+    host.updater = { check, apply, restartNow };
+    host.setUpdate({ current: installedVersion(APP_DIR) });
+    if (gateway) { gateway.onCheckUpdate = check; gateway.onApplyUpdate = apply; gateway.onRestartNow = restartNow; }
+    // Everyone sees how many agents the restart is waiting for.
+    setInterval(() => {
+      const p = host.pendingRestart;
+      if (!p) return;
+      const busy = host.busyAgents();
+      if (host.update?.pendingRestart?.busy !== busy || host.update?.pendingRestart?.version !== p.version) {
+        setUpdate({ applying: false, available: false, pendingRestart: { version: p.version, busy } });
+      }
+    }, 1500).unref();
+    // Not with the stand-in agent (tests): those never reach for the network on their own.
+    if (gateway || !cfg.fakeAgent) {
       setTimeout(check, 5000).unref();
       setInterval(check, 6 * 3600_000).unref();
     }

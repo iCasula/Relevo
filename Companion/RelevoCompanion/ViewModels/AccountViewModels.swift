@@ -44,6 +44,13 @@ final class SettingsViewModel {
 
     var macName: String { client.snapshot?.macName ?? client.pairing?.name ?? "Mac" }
 
+    /// The host's own program: its version, and its updates when it can install them on request.
+    var hostVersion: String? { client.snapshot?.hostVersion }
+    var hostUpdate: RemoteHostUpdate? { client.snapshot?.hostUpdate }
+    var canUpdateHost: Bool { client.state == .connected && client.snapshot?.hostFeatures?.contains("hostUpdate") == true }
+    func checkHostUpdate() { client.send(.hostUpdate(action: "check")) }
+    func applyHostUpdate() { client.send(.hostUpdate(action: "apply")) }
+
     var liveActivitiesEnabled: Bool {
         get { client.liveActivities.isEnabled }
         set { client.liveActivities.isEnabled = newValue }

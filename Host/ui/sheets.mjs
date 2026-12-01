@@ -348,6 +348,7 @@ function drawGeneral(body, state, redraw) {
       <div class="form-row"><div class="l">Permisos por defecto</div><select class="field" data-set="defaultMode">${MODES.map(([id, label]) => opt(id, label, st.defaultMode)).join('')}</select></div>
       <div class="form-row"><div class="l">Actualizar límites cada</div><select class="field" data-set="probeMinutes">${[5, 10, 15, 30, 60].map((m) => opt(m, `${m} min`, st.probeMinutes ?? 10)).join('')}</select></div>
       ${has(state.hostId, 'renewSessions') ? `<div class="form-row"><div class="l">Renovar la sesión al llegar a<span class="cap">Cada turno relee todo el contexto de la sesión, y eso es casi todo lo que gasta una suscripción. Al pasar de aquí, el agente escribe una nota de traspaso y sigue en una sesión nueva con la nota, un resumen y la traza entera en un fichero. Nunca a mitad de un turno ni con algo en segundo plano.</span></div><select class="field" data-set="renewAt">${[[0, 'Solo cuando esté casi llena'], [100000, '100 k tokens'], [150000, '150 k tokens'], [250000, '250 k tokens'], [400000, '400 k tokens']].map(([v, l]) => opt(v, l, st.renewAt ?? 400000)).join('')}</select></div>` : ''}
+      ${has(state.hostId, 'renewIdle') ? `<div class="form-row"><div class="l">Renovar también en reposo<span class="cap">Si un agente lleva unos minutos parado con mucho contexto (la mitad del límite de arriba), escribe su nota de traspaso mientras releerlo aún es barato y empieza su siguiente turno en una sesión pequeña. Ahorra cuota en equipos con esperas largas; a cambio, el agente pierde antes el detalle de la conversación.</span></div><input type="checkbox" class="check" data-set="renewIdle"${st.renewIdle ? ' checked' : ''}></div>` : ''}
       <div class="form-row"><div class="l">Agentes trabajando a la vez</div><input type="number" class="field-input" style="width:70px" min="1" max="8" data-set="maxAgents" value="${st.maxAgents ?? 2}"></div>
     </div>
     <div class="form-section">Proyectos</div>
@@ -361,7 +362,7 @@ function drawGeneral(body, state, redraw) {
       if (k === 'limitPlan') {
         if (el.value === 'chain') { openLimitPlanEditor(hostId, null); return; }
         save({ limitPlan: { mode: el.value, targets: [] } });
-      } else if (k === 'aiTitles') save({ aiTitles: el.checked });
+      } else if (k === 'aiTitles' || k === 'renewIdle') save({ [k]: el.checked });
       else if (k === 'defaultAccountId') save({ defaultAccountId: el.value || null });
       else save({ [k]: el.type === 'number' || k === 'probeMinutes' || k === 'renewAt' ? Number(el.value) : el.value });
     };
@@ -456,6 +457,46 @@ export async function confirmUpdate() {
   if (ok) post({ type: 'applyUpdate' });
 }
 
+/** What a host says about its own program, in one line. */
+export function hostUpdateLine(u) {
+  if (!u) return 'Sin comprobar todavía';
+  if (u.pendingRestart) return `${u.pendingRestart.version} instalada: se reinicia cuando ${u.pendingRestart.busy ? `terminen ${u.pendingRestart.busy === 1 ? 'el agente' : `los ${u.pendingRestart.busy} agentes`} que están trabajando` : 'pueda'}`;
+  if (u.applying) return 'Instalando…';
+  if (u.available && u.latest) return `Hay una versión nueva: ${u.latest}`;
+  if (u.latest) return `Al día (última publicada: ${u.latest})`;
+  return 'Sin comprobar todavía';
+}
+
+// The other machines' hosts update from here too: each one installs its own signed release and restarts when
+// its agents are idle, exactly as from its own window.
+const remoteUpdatable = () => [...app.hosts.entries()].filter(([id, h]) => !h.info.local && has(id, 'hostUpdate'));
+function remoteUpdatesHTML() {
+  const hosts = remoteUpdatable();
+  if (!hosts.length) return '';
+  return `<div class="form-section">Hosts en otras máquinas</div>
+    <div class="form-group">${hosts.map(([id, h]) => {
+      const u = snap(id)?.hostUpdate;
+      return `<div class="form-row"><div class="l">${esc(nameOf(h))} · <b>${esc(snap(id)?.hostVersion ?? '—')}</b><span class="cap">${esc(hostUpdateLine(u))}${u?.checkedAt ? ` · comprobado ${esc(relative(u.checkedAt))}` : ''}</span>${u?.error ? `<span class="cap orange">${esc(u.error)}</span>` : ''}</div>
+        <button class="btn" data-host-check="${esc(id)}"${u?.applying ? ' disabled' : ''}>Buscar</button>${u?.available && u.latest && !u.pendingRestart ? `<button class="btn primary" data-host-apply="${esc(id)}"${u.applying ? ' disabled' : ''}>Actualizar a ${esc(u.latest)}</button>` : ''}</div>`;
+    }).join('')}
+      <div class="form-row"><div class="caption">Cada host instala su versión firmada y se reinicia cuando ninguno de sus agentes está trabajando.</div></div></div>`;
+}
+function bindRemoteUpdates(body) {
+  const later = () => setTimeout(() => settingsOpen?.redraw(), 1200);
+  body.querySelectorAll('[data-host-check]').forEach((b) => { b.onclick = () => {
+    toast('Buscando actualizaciones…');
+    request(b.dataset.hostCheck, { hostUpdate: { action: 'check' } }).then((r) => { if (!r.ok) toast(r.error); settingsOpen?.redraw(); });
+  }; });
+  body.querySelectorAll('[data-host-apply]').forEach((b) => { b.onclick = async () => {
+    const id = b.dataset.hostApply, h = app.hosts.get(id), u = snap(id)?.hostUpdate;
+    const ok = await alertSheet({ title: `¿Actualizar ${nameOf(h)} a ${u?.latest ?? 'la última versión'}?`, message: 'Se instala ahora en ese equipo, y su servicio se reinicia en cuanto ningún agente esté trabajando, así que no se corta ningún turno. Durante el reinicio verás el host desconectado unos segundos.', buttons: [{ label: 'Actualizar', role: 'default' }, { label: 'Cancelar', role: 'cancel' }] });
+    if (!ok) return;
+    const r = await request(id, { hostUpdate: { action: 'apply' } });
+    toast(r.ok ? `Instalando ${r.version ?? ''} en ${nameOf(h)}…` : r.error);
+    later();
+  }; });
+}
+
 function drawIntegrations(body) {
   const u = app.update;
   const notif = 'Notification' in window ? Notification.permission : 'denied';
@@ -463,11 +504,12 @@ function drawIntegrations(body) {
     <div class="form-group"><div class="form-row"><div class="l">Versión instalada: <b>${esc(u?.current ?? '—')}</b><span class="cap">${u?.pendingRestart ? `${esc(u.pendingRestart.version)} instalada: se reinicia cuando ${u.pendingRestart.busy ? `terminen ${u.pendingRestart.busy === 1 ? 'el agente' : `los ${u.pendingRestart.busy} agentes`} que están trabajando` : 'pueda'}` : u?.applying ? 'Instalando…' : u?.available ? `Hay una versión nueva: ${esc(u.latest)}` : u?.latest ? `Al día (última publicada: ${esc(u.latest)})` : 'Sin comprobar todavía'}${u?.checkedAt ? ` · comprobado ${esc(relative(u.checkedAt))}` : ''}</span>${u?.error ? `<span class="cap orange">${esc(u.error)}</span>` : ''}</div>
       <button class="btn" data-check-update${u?.applying ? ' disabled' : ''}>Buscar actualizaciones</button>${u?.available ? `<button class="btn primary" data-apply-update${u.applying ? ' disabled' : ''}>Actualizar a ${esc(u.latest)}</button>` : ''}</div>
       <div class="form-row"><div class="caption">Solo se instalan versiones firmadas. La versión nueva se instala enseguida, pero el servicio no se reinicia hasta que ningún agente esté trabajando: no se corta ningún turno. Mientras tanto, los mensajes nuevos esperan en cola y salen solos tras el reinicio.</div></div></div>
-    <div class="form-section">Avisos</div>
+    ${remoteUpdatesHTML()}<div class="form-section">Avisos</div>
     <div class="form-group"><div class="form-row"><div class="l">Avisos del sistema<span class="cap">Cuando un hilo termina o pide permiso y la ventana no está delante.</span></div>
       <button class="btn" data-notif${notif === 'default' ? '' : ' disabled'}>${notif === 'granted' ? 'Activados' : notif === 'denied' ? 'Bloqueados en el navegador' : 'Activar avisos'}</button></div></div>`;
   body.querySelector('[data-check-update]').onclick = () => { post({ type: 'checkUpdate' }); toast('Buscando actualizaciones…'); setTimeout(() => settingsOpen?.redraw(), 2500); };
   body.querySelector('[data-apply-update]')?.addEventListener('click', () => confirmUpdate());
+  bindRemoteUpdates(body);
   body.querySelector('[data-notif]').onclick = async () => { await Notification.requestPermission(); settingsOpen?.redraw(); };
 }
 
@@ -1183,6 +1225,9 @@ export function openTeamEditor(hostId, teamId) {
       </div>` : ''}
     </div>`;
   };
+  // Chores are saved as you add or remove them (not with the rest of the sheet): read from the live snapshot.
+  const chores = () => snap(hostId)?.hostTeams?.find((x) => x.id === teamId)?.chores;
+  const everyLabel = (sec) => (sec % 86400 === 0 ? `cada ${sec / 86400 === 1 ? 'día' : `${sec / 86400} días`}` : sec % 3600 === 0 ? `cada ${sec / 3600} h` : `cada ${Math.round(sec / 60)} min`);
   const draw = () => {
     const scroll = s.el.scrollTop;
     const live = st.members.filter((m) => !m.remove);
@@ -1199,6 +1244,10 @@ export function openTeamEditor(hostId, teamId) {
         <div class="te-row te-all"><span class="grow">Si a un agente se le acaba la cuota <span class="caption">(para todos; cada uno puede tener el suyo)</span></span>${allSelect}</div>
       </section>
       ${has(hostId, 'teamAudit') ? `<section class="te-section"><h3>Auditor</h3>${auditCard()}</section>` : ''}
+      ${has(hostId, 'teamChores') ? `<section class="te-section"><h3>Tareas periódicas <span class="caption">Relevo se las recuerda al orquestador a su hora: él no tiene reloj</span></h3>
+        ${(chores() ?? []).map((c) => `<div class="te-row"><span class="grow">${esc(c.text)} <span class="caption">· ${esc(everyLabel(c.every))}</span></span><button class="btn small" data-chore-rm="${esc(String(c.id))}">Quitar</button></div>`).join('')}
+        <div class="te-row"><input class="field grow" data-chore-text placeholder="Qué revisar y qué hacer si se cumple" value="${esc(st.choreText ?? '')}"><select class="field" data-chore-every>${[['30m', 'cada 30 min'], ['1h', 'cada hora'], ['4h', 'cada 4 h'], ['12h', 'cada 12 h'], ['1d', 'cada día']].map(([v, l]) => `<option value="${v}"${(st.choreEvery ?? '4h') === v ? ' selected' : ''}>${l}</option>`).join('')}</select><button class="btn small" data-chore-add>Añadir</button></div>
+      </section>` : ''}
       <details class="te-section te-more"${st.more ? ' open' : ''}><summary><h3>Más opciones</h3><span class="caption">Esfuerzo de las tareas, guardarraíl, permisos, carpetas de trabajo y presupuesto</span></summary>
         ${has(hostId, 'taskEffort') ? field('Esfuerzo que el orquestador puede pedir en una tarea <span class="caption">— el ejecutor la hace con ese razonamiento y al terminarla vuelve al suyo; más esfuerzo gasta más cuota</span>', `<select class="field" data-task-effort>${[['off', 'No puede elegirlo (cada uno el suyo)'], ['low', 'Hasta bajo'], ['medium', 'Hasta medio'], ['high', 'Hasta alto'], ['xhigh', 'Hasta muy alto'], ['max', 'Hasta máximo']].map(([v, l]) => `<option value="${v}"${st.taskEffort === v ? ' selected' : ''}>${l}</option>`).join('')}</select>`, true) : ''}
         ${has(hostId, 'guard') ? `<label class="te-check"><input type="checkbox" class="check" data-guard${st.guard ? ' checked' : ''}><span><b>Guardarraíl</b> · Relevo detiene y pregunta antes de borrados recursivos, descartes de git o escrituras fuera de la carpeta del proyecto (recomendado, también con acceso total).</span></label>` : ''}
@@ -1231,6 +1280,11 @@ export function openTeamEditor(hostId, teamId) {
     s.el.querySelectorAll('[data-fb]').forEach((el) => { el.onchange = () => { target(el.dataset.fb).fallback = el.value; keep(); draw(); }; });
     $('[data-fb-all]').onchange = (e) => { if (e.target.value === '*') return; for (const m of everyone()) m.fallback = e.target.value; keep(); draw(); };
     s.el.querySelectorAll('[data-name]').forEach((el) => { el.oninput = () => { target(el.dataset.name).name = el.value; }; });
+    const choreSaved = async (message) => { keep(); const r = await request(hostId, { teamChores: { teamId, ...message } }); if (!r.ok) toast(r.error); setTimeout(draw, 250); return r.ok; };
+    $('[data-chore-text]')?.addEventListener('input', (e) => { st.choreText = e.target.value; });
+    $('[data-chore-every]')?.addEventListener('change', (e) => { st.choreEvery = e.target.value; });
+    $('[data-chore-add]')?.addEventListener('click', async () => { const text = ($('[data-chore-text]').value ?? '').trim(); if (!text) { toast('Escribe qué hay que revisar'); return; } if (await choreSaved({ add: text, every: $('[data-chore-every]').value })) st.choreText = ''; });
+    s.el.querySelectorAll('[data-chore-rm]').forEach((b) => { b.onclick = () => choreSaved({ remove: b.dataset.choreRm }); });
     s.el.querySelectorAll('[data-rm]').forEach((b) => { b.onclick = () => { st.members[Number(b.dataset.rm)].remove = true; keep(); draw(); }; });
     s.el.querySelectorAll('[data-undo]').forEach((b) => { b.onclick = () => { st.members[Number(b.dataset.undo)].remove = false; keep(); draw(); }; });
     s.el.querySelectorAll('[data-rm-add]').forEach((b) => { b.onclick = () => { st.adds.splice(Number(b.dataset.rmAdd), 1); keep(); draw(); }; });

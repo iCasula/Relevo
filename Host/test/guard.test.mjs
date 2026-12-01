@@ -218,3 +218,26 @@ test('a report that only names disk tools goes on; anything that could run them 
     'cmd /c format D: /q', 'Get-Disk 1 | Clear-Disk -RemoveData', 'Format-Volume -DriveLetter D', 'Start-Process diskpart -Verb RunAs',
   ]) assert.equal(disk(cmd), 'you', cmd);
 });
+
+test('code run by an interpreter is judged as code: quoted tool names, heredocs fed to a shell or to Python', () => {
+  const why = (cmd, ctx = U) => { const v = checkCommand(cmd, ctx); return v ? `${v.reason}${v.userOnly ? ' [you]' : ''}` : null; };
+  // The gap: the tool inside quotes, where the word-by-word rule doesn't look.
+  assert.equal(why(`python3 -c "import subprocess; subprocess.run(['mkfs.ext4','/dev/sdb'])"`), 'formateo de disco [you]');
+  assert.equal(why(`node -e "require('child_process').execSync('diskpart /s x.txt')"`, W), 'formateo de disco [you]');
+  assert.equal(why("python3 - <<'EOF'\nimport subprocess\nsubprocess.run(['mkfs.ext4', '-L', 'x', dev])\nEOF"), 'formateo de disco [you]');
+  assert.equal(why(`@'\nimport os\nos.system("diskpart /s make.txt")\n'@ | python -`, W), 'formateo de disco [you]');
+  assert.equal(why(`@"\nimport subprocess\nsubprocess.run(['Format-Volume'])\n"@ | python -`, W), 'formateo de disco [you]');
+  // Code that can't start a process only mentions it.
+  assert.equal(why(`python3 -c "print('mkfs.ext4 /dev/sdb')"`), null);
+  assert.equal(why("python3 - <<'EOF'\nprint('formatear con mkfs.ext4 y diskpart')\nEOF"), null);
+  // A heredoc into a file is still text, whatever it says.
+  assert.equal(why("cat >> notes.md <<'EOF'\nUsa subprocess y mkfs.ext4 con cuidado; rm -rf nunca\nEOF"), null);
+  // Fed to a shell, its lines are commands.
+  assert.equal(why("bash -s <<'EOF'\nmkfs.ext4 /dev/sdb\nEOF"), 'formateo de disco [you]');
+  assert.match(why("wsl -d Ubuntu -- bash <<'EOF'\ncd /tmp\nrm -rf build\nEOF", W), /recursivo/);
+  assert.equal(why("bash <<'EOF'\necho hola\nmake -C runtime all\nEOF"), null);
+  // Fed to Python, a recursive deletion is seen too (the orchestrator decides it, like any other).
+  assert.equal(why("python3 - <<'EOF'\nimport shutil\nshutil.rmtree('out/old')\nEOF"), 'borrado recursivo desde código');
+  assert.equal(why("python3 - <<'EOF'\nfrom pathlib import Path\nPath('out/x.txt').write_text('hola')\nEOF"), null);
+});
+

@@ -1018,7 +1018,7 @@ function renderControls() {
   const hint = windows.length ? `<span class="usage-hint" title="${esc(windows.map((w) => `${w.label}: ${Math.round(w.percent)}%${w.resetsAt ? ` · se reinicia ${reset(w.resetsAt)}` : ''}`).join('\n'))}">${windows.map((w) => `<span><i style="background:${usageColor(w.percent)}"></i>${esc(w.label)} ${Math.round(w.percent)}%</span>`).join('')}</span>` : '';
   let buttons;
   if (runningNow && draft) {
-    buttons = `<button class="circle-btn orange" data-cmd="sendNow" title="Enviar ya: interrumpe al agente y le manda esto ahora, sin perder el contexto (Ctrl+Intro)">${icon('bolt.fill', { size: 12 })}</button>`
+    buttons = `<button class="circle-btn orange" data-cmd="sendNow" title="Enviar ya: se lo entrega ahora. Con Codex lo lee en su siguiente paso sin cortar el turno; con los demás, interrumpe al agente y le manda esto, sin perder el contexto (Ctrl+Intro)">${icon('bolt.fill', { size: 12 })}</button>`
       + `<button class="circle-btn" data-cmd="send" title="Añadir a la cola: se enviará al terminar el turno (Intro)">${icon('text.append', { size: 12 })}</button>`
       + `<button class="circle-btn" data-cmd="stop" title="Detener (Ctrl+.)">${icon('stop.fill', { size: 11 })}</button>`;
   } else if (runningNow) {

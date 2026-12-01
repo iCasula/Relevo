@@ -319,6 +319,9 @@ public struct RemoteSnapshot: Codable, Hashable, Sendable {
     public var hostFeatures: [String]?
     /// A Relevo host's own notifications: with an APNs key it sends them itself (then the iPhone doesn't).
     public var hostPush: RemoteHostPush?
+    /// The host's program version, and where its updates stand (Relevo hosts that list "hostUpdate").
+    public var hostVersion: String?
+    public var hostUpdate: RemoteHostUpdate?
 
     public init(macName: String, accounts: [RemoteAccount], projects: [RemoteProject], threads: [RemoteThreadSummary], autoRelay: Bool,
                 pushReady: Bool?, hostTeams: [RemoteTeam]? = nil, hostFeatures: [String]? = nil) {
@@ -346,6 +349,36 @@ extension RemoteSnapshot {
         hostTeams = try? c.decodeIfPresent([RemoteTeam].self, forKey: .hostTeams)
         hostFeatures = try? c.decodeIfPresent([String].self, forKey: .hostFeatures)
         hostPush = try? c.decodeIfPresent(RemoteHostPush.self, forKey: .hostPush)
+        hostVersion = try? c.decodeIfPresent(String.self, forKey: .hostVersion)
+        hostUpdate = try? c.decodeIfPresent(RemoteHostUpdate.self, forKey: .hostUpdate)
+    }
+}
+
+/// Where a Relevo host's own program stands: installed, newest published, installing, waiting to restart.
+public struct RemoteHostUpdate: Codable, Hashable, Sendable {
+    public struct PendingRestart: Codable, Hashable, Sendable {
+        public var version: String?
+        /// Agents still working: the restart waits for them.
+        public var busy: Int?
+    }
+    public var current: String?
+    public var latest: String?
+    public var available: Bool?
+    public var applying: Bool?
+    public var checkedAt: Double?
+    public var error: String?
+    public var pendingRestart: PendingRestart?
+
+    /// One line for the settings screen.
+    public var summary: String {
+        if let p = pendingRestart {
+            let busy = p.busy ?? 0
+            return "\(p.version ?? "La nueva versión") instalada: se reinicia cuando \(busy == 0 ? "pueda" : busy == 1 ? "termine el agente que trabaja" : "terminen los \(busy) agentes que trabajan")"
+        }
+        if applying == true { return "Instalando…" }
+        if available == true, let latest { return "Hay una versión nueva: \(latest)" }
+        if let latest { return "Al día (última publicada: \(latest))" }
+        return "Sin comprobar todavía"
     }
 }
 
