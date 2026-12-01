@@ -55,6 +55,19 @@ const DESTRUCTIVE = [
   [/shutil\.rmtree|\brimraf\b|fs\.rm(?:Sync)?\([^)]*recursive|Directory\.Delete\([^)]*true/, 'borrado recursivo desde código'],
 ];
 
+// A PowerShell literal here-string («@'…'@») handed to Python on stdin, or written to a file that isn't a script,
+// is text: a report that quotes «mkfs.ext4» or proposes a «diskpart» script formats nothing by being written.
+// What starts a process from Python makes it more than text, and so does any other place the here-string goes
+// (a shell, iex, diskpart itself, a variable, another pipe after Python): those are judged word by word, as before.
+const HERE_STRING = /@'[ \t]*\r?\n([\s\S]*?)\r?\n'@([^\n]*)/g;
+const TEXT_SINK = /^[ \t]*\|[ \t]*(?:(?:wsl(?:\.exe)?[ \t]+(?:(?:-d|--distribution|-u|--user|--cd)[ \t]+\S+[ \t]+)*(?:--|-e|--exec)[ \t]+)?(?:python[\d.]*|py)(?:\.exe)?(?:[ \t]+-[\w.]*)*|(?:Set-Content|Out-File|Add-Content)\b(?![^|;&\n]*\.(?:ps1|psm1|bat|cmd|sh|bash|py)\b)[^|;&\n]*)[ \t]*$/i;
+const STARTS_PROCESS = /\b(?:subprocess|Popen|pexpect|pty|ctypes|runpy|importlib|multiprocessing|__import__|win32\w*|wmi)\b|\bos\s*\.\s*(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|startfile)\b|\bfrom\s+os\s+import\b|\b(?:exec|eval|compile|getattr)\s*\(|create_subprocess/;
+const DISK_WORD = /\b(?=format(?:\.com)?\s+[a-zA-Z]:|mkfs|diskpart\b|Format-Volume\b|Clear-Disk\b|Initialize-Disk\b)/gi;
+/** The command with the disk tools named in such a text marked as mentions («_mkfs»), so the disk rule reads past them. */
+function quietDiskMentions(cmd) {
+  return cmd.replace(HERE_STRING, (all, body, tail) => (TEXT_SINK.test(tail) && !STARTS_PROCESS.test(body) ? all.replace(body, () => body.replace(DISK_WORD, '_')) : all));
+}
+
 /** What only you decide, even in a team: it reaches beyond the project (a whole disk, a shared remote). */
 const USER_ONLY = new Set(['formateo de disco', 'git push --force']);
 
@@ -171,7 +184,7 @@ export function guardRoots({ projectPath, worktreePath, extra = [] }) {
 /** Why a shell command must wait for you, or null. `critical`: it can't be undone (only you decide those). */
 export function checkCommand(command, { roots = [], cwd = null, platform = process.platform } = {}) {
   // A heredoc's lines are text going into a file, not commands: «cat >> notes.md <<'EOF'» is judged, its body isn't.
-  const cmd = String(command ?? '').replace(/<<-?[ \t]*(["']?)([A-Za-z_]\w*)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, '<<$1$2$1$3').trim();
+  const cmd = quietDiskMentions(String(command ?? '').replace(/<<-?[ \t]*(["']?)([A-Za-z_]\w*)\1([^\n]*)\n[\s\S]*?\n[ \t]*\2[ \t]*(?=\n|$)/g, '<<$1$2$1$3')).trim();
   if (!cmd) return null;
   // A wrapper's inner command counts too: bash -lc '…', powershell -Command "…", wsl -- …, cmd /c …
   // Each part is judged from the folder the command's own «cd» left it in (a wrapper's «cd» stays inside it).

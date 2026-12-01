@@ -178,3 +178,43 @@ test("a WSL distro's files seen from Windows count as its Linux paths (a team's 
   assert.match(req('Read', '\\\\wsl.localhost\\Ubuntu\\etc\\hosts').reason, /^lee fuera/);
   assert.notEqual(normalize('\\\\wsl.localhost\\Ubuntu', 'win32'), '');
 });
+
+test('a report that only names disk tools goes on; anything that could run them still waits for you', () => {
+  const disk = (cmd, ctx = W) => { const v = checkCommand(cmd, ctx); return v?.reason.startsWith('formateo de disco') ? (v.userOnly ? 'you' : 'lead') : v ? `other: ${v.reason}` : null; };
+  const report = [
+    'from pathlib import Path',
+    "L=['Propuesta, sin ejecutar: PowerShell elevado; diskpart.exe con create vdisk file=\"V:\\\\wsl-build\\\\me1-build.vhdx\"',",
+    " 'Primera vez exclusivamente: wsl -d Ubuntu -u root -- mkfs.ext4 -L me1-build $buildDevice; nunca repetir mkfs',",
+    " 'No usar Format-Volume ni Clear-Disk; format D: queda fuera']",
+    "Path('out/disk-policy/inventory.txt').write_text('\\n'.join(L), encoding='utf-8')",
+  ].join('\n');
+  // What stopped a researcher three times in ten minutes: writing the inventory it was asked for.
+  assert.equal(disk(`@'\n${report}\n'@ | python -`), null);
+  assert.equal(disk(`@'\n${report}\n'@ | python3 -`), null);
+  assert.equal(disk(`@'\n${report}\n'@ | py -3 -`), null);
+  assert.equal(disk(`@'\n${report}\n'@ | wsl -d Ubuntu -- python3 -`), null);
+  assert.equal(disk(`@'\nwsl -d Ubuntu -u root -- mkfs.ext4 -L me1-build $dev\n'@ | Set-Content out\\disk-policy\\commands.txt`), null);
+  // …and what comes after it on the line is still judged.
+  assert.equal(disk(`@'\n${report}\n'@ | python -\ndiskpart /s out\\t973\\compact.diskpart.txt`), 'you');
+
+  // A script that can start a process is more than text.
+  for (const launcher of ['import subprocess', 'import os; os.system("x")', 'from os import system', 'import ctypes', "exec(open('x').read())", "getattr(os, 'sys' + 'tem')('x')"]) {
+    assert.equal(disk(`@'\n${launcher}\n${report}\n'@ | python -`), 'you', launcher);
+  }
+  // Anywhere else the text goes, it is judged word by word, as before.
+  assert.equal(disk(`@'\n${report}\n'@ | powershell -Command -`), 'you');
+  assert.equal(disk(`@'\n${report}\n'@ | python - | Invoke-Expression`), 'you');
+  assert.equal(disk(`@'\n${report}\n'@ | python tools\\run.py`), 'you');
+  assert.equal(disk(`@'\n${report}\n'@ | wsl -d Ubuntu -- bash`), 'you');
+  assert.equal(disk(`$s = @'\n${report}\n'@`), 'you');
+  assert.equal(disk(`@"\n${report}\n"@ | python -`), 'you', 'an expandable here-string runs its $( )');
+  assert.equal(disk(`@'\nselect disk 1\nclean\n'@ | diskpart`), 'you');
+  assert.equal(disk(`@'\nmkfs.ext4 /dev/sdc\n'@ | Set-Content out\\make-disk.sh`), 'you', 'a script file is not a report');
+
+  // The tools themselves, however they are reached.
+  for (const cmd of [
+    'mkfs.ext4 /dev/sdb', 'sudo mkfs.ext4 -L x /dev/sdc', 'wsl -d Ubuntu -u root -- mkfs.ext4 -L me1-build /dev/sdc',
+    "wsl.exe -d Ubuntu -- bash -lc 'mkfs.ext4 /dev/sdc'", 'diskpart /s out\\t973\\compact.diskpart.txt', 'format D: /q',
+    'cmd /c format D: /q', 'Get-Disk 1 | Clear-Disk -RemoveData', 'Format-Volume -DriveLetter D', 'Start-Process diskpart -Verb RunAs',
+  ]) assert.equal(disk(cmd), 'you', cmd);
+});
