@@ -9,7 +9,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { execFileSync } from 'node:child_process';
-import { Teams, taskOfRef } from '../lib/team.mjs';
+import { Teams, taskOfRef, keptRef } from '../lib/team.mjs';
 
 Object.assign(process.env, { GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 't@example.invalid' });
 
@@ -205,3 +205,37 @@ test("an older branch that happens to carry a task's number (t8-… from before 
   await teams.gitTidy(team);
   assert.equal(branches(dir).includes('e2/t1-vieja'), true, 'never taken away as T1');
 });
+
+test('deliveries and backups are kept: not tidied, not taken away, and nobody hears about them', async () => {
+  for (const b of ['entrega/133-savedata-names', 'entrega/t1620-save-telemetry', 'respaldo/20261201/master-wip', 'Entregas/9', 'release/1.2', 'backup/x']) assert.equal(keptRef(b), true, b);
+  for (const b of ['t12-entrega', 'e1/t1627-delta134', 'integration/me1', 'entrega', 'mi-entrega/t3', null]) assert.equal(keptRef(b), false, String(b));
+
+  const dir = repo();
+  const { teams, team, task } = stand(dir);
+  const t1 = task('contrato de nombres');
+  // As a team told «one branch per delivery» leaves them: with the task's number or without, with a worktree or
+  // without, some with commits main doesn't have.
+  const delivery = taskWorktree(dir, 'entrega/t1-normas', 1);
+  fs.mkdirSync(path.join(delivery, 'build'));
+  git(dir, 'branch', 'entrega/133-savedata-names');
+  git(dir, 'branch', 'respaldo/20261201/master-wip');
+  taskWorktree(dir, 'respaldo/20261201/e4-buffer', 1);
+  // A task branch next to them is still the team's.
+  taskWorktree(dir, 't1-trabajo', 0);
+
+  assert.deepEqual((await teams.gitScan(team)).items.map((x) => x.branch), ['t1-trabajo']);
+  await teams.gitTidy(team);
+  assert.doesNotMatch((team.notes ?? []).join('\n'), /entrega|respaldo/);
+
+  // The task closes: its own branch goes (nothing to integrate), the delivery and the backups stay, folders too.
+  teams.closeTasks(team, [t1.id], 'verificada', 'ok', 'Orquestador');
+  await teams.gitTidy(team);
+  const left = branches(dir);
+  assert.deepEqual(left, ['entrega/133-savedata-names', 'entrega/t1-normas', 'main', 'respaldo/20261201/e4-buffer', 'respaldo/20261201/master-wip']);
+  assert.equal(fs.existsSync(delivery), true);
+  assert.doesNotMatch((team.notes ?? []).join('\n'), /entrega|respaldo/);
+  // Asked to integrate that task, Relevo doesn't reach for the delivery either.
+  await assert.rejects(teams.integrateTask(team, t1.id));
+  assert.equal(git(dir, 'rev-list', '--count', 'main..entrega/t1-normas'), '1');
+});
+

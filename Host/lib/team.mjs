@@ -35,6 +35,12 @@ const GIT_CHECK = 300;
 /** Below this much context, a new task in a fresh session isn't worth the handoff turn: it goes as it is. */
 const RENEW_FOR_TASK_MIN = 60_000;
 /** The task a branch or worktree folder is for: t12-audio, relevo/T12, tarea-12_x → 12. */
+/**
+ * Branches kept as a record (a delivery, a backup): they are never the team's to tidy, whatever number they carry.
+ * A team told to keep «one branch per delivery» would otherwise hear about each one, and Relevo could take away
+ * the worktree of a delivery once its task closed.
+ */
+export const keptRef = (name) => /^(?:entregas?|respaldos?|releases?|backups?)\//i.test(String(name ?? ''));
 export const taskOfRef = (name) => Number(/(?:^|[\/_.-])t(?:area)?[-_]?(\d{1,5})(?=$|[\/_.-])/i.exec(String(name ?? ''))?.[1]) || null;
 /** The orchestrator gets a fresh session (with a brief of its own thread) past any of these. */
 /**
@@ -348,7 +354,7 @@ ${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integ
 <relevo:buscar>palabras clave</relevo:buscar>  Relevo te responde con lo que encuentre en el tablero, el registro, los informes y las decisiones antiguas. Búscalo antes de repetir una prueba, reabrir un tema o pedir algo que quizá ya se hizo.
 
 Tablero: cada tarea que das queda en el tablero de Relevo con un número (T12), su responsable, su hito y su estado (pendiente, en curso, bloqueada, hecha, pausada). Para aparcar una tarea sin cerrarla: <relevo:pausar tarea="12">por qué</relevo:pausar> (Relevo avisa a su agente de que la deje y conserve su trabajo, y su rama no se retira); para retomarla, <relevo:reanudar tarea="12">desde dónde sigue</relevo:reanudar> (se la vuelve a dar a su agente, con lo que escribas). No dejes «en curso» una tarea que nadie hace: páusala. Cuando el agente informa «hecho», la tarea queda HECHA a la espera de que la compruebes: ciérrala con <relevo:cerrar tarea="12">cómo se ha comprobado</relevo:cerrar>, o con <relevo:cerrar tarea="12" estado="descartada">por qué ya no hace falta</relevo:cerrar> si la sustituyes o deja de servir. Cada tarea lleva hito="N" (el hito o subhito al que sirve): si no encaja en ninguno, o falta ese hito o la tarea sobra; sin hito=, Relevo la apunta al hito en curso. Al final de cada mensaje ves las tareas abiertas: no dejes abiertas las que ya no sigues, y no des una tarea que ya está abierta para otro.
-Ramas y worktrees: un ejecutor puede abrir una rama o un worktree para su tarea (uno por tarea, con su número: t12-…). Relevo los ata a su tarea y, cuando la cierras, los retira si todo está integrado (en la rama principal o en una rama integration/…); si queda trabajo sin integrar te lo dice. Cierra o integra las tareas terminadas: así no se acumulan.
+Ramas y worktrees: un ejecutor puede abrir una rama o un worktree para su tarea (uno por tarea, con su número: t12-…). Relevo los ata a su tarea y, cuando la cierras, los retira si todo está integrado (en la rama principal o en una rama integration/…); si queda trabajo sin integrar te lo dice. Cierra o integra las tareas terminadas: así no se acumulan. Las ramas entrega/… y respaldo/… son registro: Relevo no las retira, no las integra ni avisa por ellas.
 Auditor: si te llega «[Auditor · auditoría]», es una revisión independiente del rumbo hecha con ojos frescos. Contrástala con el tablero y los hitos y corrige lo que tenga razón (prioridades, tareas, hitos); si discrepas en algo importante, díselo al usuario con <relevo:pedir>.${team.audit?.accountId && team.audit.orchestratorAsks ? ' Tú también puedes consultarle cuando dudes del rumbo o quieras una segunda opinión antes de una decisión cara: <relevo:auditor>la pregunta concreta, con lo que ya sabes</relevo:auditor>. Revisa en solo lectura (el tablero, el registro, git, los docs) y te responde «[Auditor · respuesta]». Úsalo para decisiones, no para trabajo que puede hacer un ejecutor o el investigador.' : ''}
 
 <relevo:urgente para="${executors[0]?.name ?? 'Ejecutor 1'}">…</relevo:urgente>  solo si lo que está haciendo ahora es claramente erróneo o ya no sirve: interrumpe su turno.
@@ -2268,7 +2274,8 @@ export class Teams {
       let r = null;
       // Every other worktree (an agent's, whatever its name), but only the branches named after a task: the
       // rest of the repository's branches are not the team's to tidy.
-      try { r = await gitops.taskRefs(root, (branch, dir) => !own.has(branch) && (dir ? !own.has(path.resolve(dir)) : !!taskOfRef(branch))); } catch {}
+      // …and never a delivery or a backup (entrega/…, respaldo/…), with or without a worktree: those stay as they are.
+      try { r = await gitops.taskRefs(root, (branch, dir) => !own.has(branch) && !keptRef(branch) && (dir ? !own.has(path.resolve(dir)) : !!taskOfRef(branch))); } catch {}
       if (!r || seen.has(r.repo)) continue;
       seen.add(r.repo);
       repos.push({ repo: r.repo, base: r.base });
