@@ -1662,13 +1662,16 @@ export class Teams {
     const h = this.host;
     const r = h._rt(t);
     if (r.isRunning || r.approvals.size || r.backgroundTasks?.length || member.noteRequested) return false;
-    if (!forTask && (r.context?.used ?? 0) <= h._renewLimit(r, t)) return false;
+    const asked = !forTask && !!t.renewWanted; // you asked for it (renewNow): whatever its size
+    if (!forTask && !asked && (r.context?.used ?? 0) <= h._renewLimit(r, t)) return false;
+    t.renewWanted = false;
     member.noteRequested = true;
     member.renewedForTask = !!forTask;
-    h._append(t, { id: h._uuid(), kind: 'notice', text: forTask ? 'El orquestador le da una tarea nueva en sesión nueva: antes, el agente escribe su nota de traspaso' : 'Contexto casi lleno: antes de renovar la sesión, el agente escribe su nota de traspaso' });
+    member.renewedByUser = asked;
+    h._append(t, { id: h._uuid(), kind: 'notice', text: forTask ? 'El orquestador le da una tarea nueva en sesión nueva: antes, el agente escribe su nota de traspaso' : asked ? 'Has pedido renovar la sesión: antes, el agente escribe su nota de traspaso' : 'Contexto casi lleno: antes de renovar la sesión, el agente escribe su nota de traspaso' });
     h._startTurn(t, 'Relevo va a renovar tu sesión: escribe tu nota de traspaso.', false, {
       from: { name: 'Relevo', role: 'relevo', label: 'traspaso' },
-      prompt: `(Relevo va a renovar tu sesión ${forTask ? 'porque el orquestador te da una tarea nueva que empiezas en limpio' : 'porque el contexto está casi lleno'}. Tu siguiente sesión NO recordará esta conversación: recibirá las decisiones y los hitos guardados, el estado del equipo, los últimos mensajes del usuario y ESTA nota.)\nEscribe ahora tu nota de traspaso: solo texto, sin usar herramientas${member.role === 'orchestrator' ? ' ni dar órdenes' : ''}, en menos de 40 líneas:\n1) Qué está ya comprobado y no hay que repetir (con fecha, commit o fichero).\n2) Qué estás esperando y de quién (del usuario, de cada agente).\n3) Qué tienes a medias y cuál es tu siguiente paso.\n4) Avisos: trampas, rutas, comandos o acuerdos con el usuario que no estén en las decisiones.\nNo repitas las decisiones ni los hitos ya guardados.`,
+      prompt: `(Relevo va a renovar tu sesión ${forTask ? 'porque el orquestador te da una tarea nueva que empiezas en limpio' : asked ? 'porque el usuario lo ha pedido' : 'porque el contexto está casi lleno'}. Tu siguiente sesión NO recordará esta conversación: recibirá las decisiones y los hitos guardados, el estado del equipo, los últimos mensajes del usuario y ESTA nota.)\nEscribe ahora tu nota de traspaso: solo texto, sin usar herramientas${member.role === 'orchestrator' ? ' ni dar órdenes' : ''}, en menos de 40 líneas:\n1) Qué está ya comprobado y no hay que repetir (con fecha, commit o fichero).\n2) Qué estás esperando y de quién (del usuario, de cada agente).\n3) Qué tienes a medias y cuál es tu siguiente paso.\n4) Avisos: trampas, rutas, comandos o acuerdos con el usuario que no estén en las decisiones.\nNo repitas las decisiones ni los hitos ya guardados.`,
     });
     return true;
   }
@@ -1687,13 +1690,22 @@ export class Teams {
     r.sessionTokens = 0;
     r.context = null;
     const forTask = member.renewedForTask;
+    const byUser = member.renewedByUser;
     member.renewedForTask = false;
+    member.renewedByUser = false;
     const carries = ['su nota de traspaso', 'un resumen', member.role === 'orchestrator' ? 'el estado del equipo' : forTask ? 'su tarea nueva' : 'su tarea', team.decisions?.length ? `las ${team.decisions.length} decisiones` : null, 'tus últimos mensajes'].filter(Boolean);
-    h._append(t, { id: h._uuid(), kind: 'notice', text: `Sesión renovada (${forTask ? 'tarea nueva en limpio' : 'contexto lleno'}): el siguiente mensaje lleva ${carries.slice(0, -1).join(', ')} y ${carries[carries.length - 1]}` });
+    h._append(t, { id: h._uuid(), kind: 'notice', text: `Sesión renovada (${forTask ? 'tarea nueva en limpio' : byUser ? 'a petición tuya' : 'contexto lleno'}): el siguiente mensaje lleva ${carries.slice(0, -1).join(', ')} y ${carries[carries.length - 1]}` });
     h._changed(t);
   }
 
   _maybeRefreshMember(team, member, t) { this._maybeRefresh(team, member, t); }
+
+  /** You asked for this agent's session to be renewed now: true if it starts at once (else, when its turn ends). */
+  renewNow(t) {
+    const team = this.of(t);
+    const member = this.memberOf(t);
+    return !!team && !!member && this._maybeRefresh(team, member, t);
+  }
 
   /**
    * The safety net, end to end: whatever went wrong on the way, it compares what each agent said with what the

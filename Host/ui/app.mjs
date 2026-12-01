@@ -1107,6 +1107,17 @@ function modelMenu(anchor) {
       ...[100_000, 150_000, 250_000, 400_000, 0].map((v) => ({ label: v > 0 ? `Al llegar a ${name(v)}` : 'Solo cuando esté casi llena', checked: own === v, action: () => set(v) })),
     ] });
   }
+  if (rt && has(hostId, 'renewNow')) {
+    const waiting = !!rt.renewWanted;
+    items.push({
+      label: waiting ? 'Renovación pendiente: cancelar' : 'Renovar la sesión ahora',
+      help: waiting ? 'Se renovará cuando el agente termine su turno.' : 'El agente escribe su nota de traspaso y sigue en una sesión nueva con la nota, un resumen y la traza. Si está trabajando, se hace cuando termine su turno.',
+      action: () => request(hostId, { renewNow: { threadId, on: !waiting } }).then((r) => {
+        if (!r.ok) toast(r.error);
+        else toast(waiting ? 'Renovación cancelada' : r.started ? 'El agente escribe su nota de traspaso y sigue en una sesión nueva' : 'Se renovará cuando termine su turno');
+      }),
+    });
+  }
   items.push('-', { label: 'Gestionar suscripciones…', action: () => sheets.openSettings('accounts', hostId) });
   showMenu(anchor, items);
 }

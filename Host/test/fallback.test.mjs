@@ -748,3 +748,63 @@ test('a hidden subscription is never chosen for you: not by relays, not as the d
   assert.equal(defs[0].keyLogin, true);
   assert.equal(P._defFrom({ hidden: false }, { id: 'API', hidden: true }).hidden, undefined, 'shown again');
 });
+
+test('you ask for a fresh session now: at once if the agent is idle, when its turn ends if not, whatever its size', () => {
+  // A thread on its own.
+  const started = [], notices = [];
+  const { h } = stand([acct('CX', 'codex', ['terra'])], {
+    _startTurn: (th, text, p, meta) => { started.push(meta); th.items.push({ kind: 'user', text, from: meta.from }); },
+    _append: (th, it) => { notices.push(it.text); },
+  });
+  h.settings = { renewAt: 400_000 };
+  h.teams = { memberOf: () => null };
+  for (const k of ['_renewLimit', '_renewAt', '_maybeRenewSolo', 'renewNow']) h[k] = P[k];
+  const t = { id: 'S', accountId: 'CX', model: 'terra', sessionId: 's1', items: [], queued: [] };
+  const r = h._rt(t);
+  r.context = { used: 30_000, window: 400_000 };
+  assert.equal(h._maybeRenewSolo(t), false, 'far from its limit: not on its own');
+  assert.deepEqual(h.renewNow(t), { started: true });
+  assert.match(started[0].prompt, /porque el usuario lo ha pedido[\s\S]*nota de traspaso/);
+  assert.match(notices.at(-1), /Has pedido renovar la sesión \(va por 30 k tokens/);
+  assert.equal(t.renewWanted, false);
+  assert.throws(() => h.renewNow(t), /ya está renovando/);
+
+  // Mid-turn: it waits, the thread says so, and the end of the turn starts it.
+  t.noteRequested = false;
+  r.isRunning = true;
+  assert.deepEqual(h.renewNow(t), { started: false });
+  assert.equal(t.renewWanted, true);
+  r.isRunning = false;
+  assert.equal(h._maybeRenewSolo(t), true, 'what the end of every turn calls');
+  assert.equal(started.length, 2);
+
+  // Taken back before it started; and nothing to renew without a session.
+  t.noteRequested = false;
+  r.isRunning = true;
+  h.renewNow(t);
+  assert.deepEqual(h.renewNow(t, false), { started: false });
+  r.isRunning = false;
+  assert.equal(h._maybeRenewSolo(t), false);
+  assert.throws(() => h.renewNow({ id: 'N', items: [], queued: [] }), /aún no tiene una sesión/);
+
+  // An agent of a team: the same, and its new session knows it was you.
+  const asked = [], said = [];
+  const rt = { isRunning: false, approvals: new Map(), backgroundTasks: [], context: { used: 80_000, window: 475_000 } };
+  const m = { id: 'E', title: 'Ejecutor 1', projectPath: '/p', sessionId: 's2', queued: [], items: [] };
+  const teams = Object.create(Teams.prototype);
+  teams.host = {
+    threads: new Map([['E', m]]), _rt: () => rt, _uuid: () => 'u', _append: (th, it) => { th.items.push({ ...it, date: nowS() }); said.push(it.text); }, _changed() {}, _saveState() {},
+    _startTurn: (th, text, p, meta) => { asked.push(meta.prompt); th.items.push({ kind: 'user', text, from: meta.from, date: nowS() }); },
+    agents: { get: () => ({ close() {} }), delete() {} }, settings: { renewAt: 400_000 }, _renewLimit: P._renewLimit, _renewAt: P._renewAt,
+  };
+  const member = { threadId: 'E', role: 'executor', name: 'Ejecutor 1' };
+  const team = { id: 'T', goal: 'G', status: 'active', decisions: [], members: [member] };
+  teams.of = () => team; teams.memberOf = () => member; teams._checkBudget = () => {}; teams._gitSoon = () => {};
+  m.renewWanted = true;
+  assert.equal(teams.renewNow(m), true);
+  assert.match(asked[0], /porque el usuario lo ha pedido/);
+  teams.onTurnFinished(m, { text: 'x', messages: ['Comprobado: el 131 enlaza. Espero la ISA.'] });
+  assert.match(said.at(-1), /Sesión renovada \(a petición tuya\)/);
+  assert.match(member.handoffNote.text, /el 131 enlaza/);
+  assert.equal(m.freshSession, true);
+});

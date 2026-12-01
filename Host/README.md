@@ -56,7 +56,8 @@ What it does today:
   an agent waiting for a background job (Claude's builds, emulators, monitors) isn't reported as done, isn't
   closed for being idle and counts as busy; reports carry only what's new; executors start reports with
   `ESTADO:`; the orchestrator sees a task board, can `integrar` an executor's worktree without touching git,
-  and gets a fresh session (with a brief of its own thread) when it grows too long. A Codex researcher runs
+  and gets a fresh session (with a brief of its own thread) when it grows too long, or when you ask for one
+  («Renovar la sesión ahora», in any thread's model menu). A Codex researcher runs
   read-only, without asking for each read.
 - DeepSeek Harness (`dsh --profile acp`) as an ACP agent, with whatever sign-in dsh was set up with.
 - The agents' programs are looked for in PATH, the user's and machine's PATH in the Windows registry and the

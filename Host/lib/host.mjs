@@ -26,6 +26,10 @@ import { diffSnapshot } from '../ui/state.mjs';
 
 const PROTOCOL_VERSION = 1;
 const MAX_STORED_ITEMS = 1500;
+// A thread is written when it has been quiet for a moment, and in any case this long after its first unsaved
+// change: an agent that never stops writing (a long answer, a build's output) is on disk too.
+const SAVE_QUIET_MS = 1000;
+const SAVE_MAX_WAIT_MS = 5000;
 const SENT_ITEMS = 400;
 const IDLE_CLOSE_MS = 15 * 60_000;
 const PROBE_EVERY_MS = 10 * 60_000;
@@ -71,7 +75,7 @@ export function modelScore(m, tier) {
 }
 /** What this host does beyond the shared protocol; clients show those controls only when listed. */
 export const HOST_FEATURES = ['askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
-  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'renewSessions', 'earlySwitch', 'renewPerAgent'];
+  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
  * the agent writes a handoff note and goes on in a fresh session. 0: only when it's nearly full (REFRESH.cap).
@@ -273,6 +277,7 @@ export class Host {
       if (!t._saveTimer) continue;
       clearTimeout(t._saveTimer);
       t._saveTimer = null;
+      t._saveSince = null;
       try { writeJSONAtomic(path.join(this.config.threadsDir, `${t.id}.json`), { items: t.items, totalItems: t.totalItems }); } catch {}
     }
     try { this._saveState(); } catch {}
@@ -280,7 +285,7 @@ export class Host {
 
   _saveState() {
     this.state.threads = [...this.threads.values()].map((t) => {
-      const { items, totalItems, _saveTimer, _preview, ...meta } = t;
+      const { items, totalItems, _saveTimer, _saveSince, _preview, ...meta } = t;
       return meta;
     });
     // Model lists the CLIs reported (an API's come from its definition).
@@ -292,13 +297,16 @@ export class Host {
 
   _saveThread(t) {
     clearTimeout(t._saveTimer);
+    t._saveSince ??= Date.now();
+    const wait = Math.max(0, Math.min(SAVE_QUIET_MS, t._saveSince + SAVE_MAX_WAIT_MS - Date.now()));
     t._saveTimer = setTimeout(() => {
       t._saveTimer = null;
+      t._saveSince = null;
       if (!this.threads.has(t.id)) return;
       if (t.items.length > MAX_STORED_ITEMS) t.items = t.items.slice(-MAX_STORED_ITEMS);
       writeJSONAtomic(path.join(this.config.threadsDir, `${t.id}.json`), { items: t.items, totalItems: t.totalItems });
       this._saveState();
-    }, 1000);
+    }, wait);
   }
 
   /** Claude Code keeps transcripts in its config folder: let it prune them sooner than its 30-day default. */
@@ -530,6 +538,7 @@ export class Host {
         t.renewAt = at; // null: as in the host's settings
         this._changed(t); this._saveThread(t); return {};
       }); break;
+      case 'renewNow': if (t) run(() => this.renewNow(t, a.on !== false)); break;
       case 'setEarlySwitch': if (t) run(() => { t.earlySwitch = a.on === false ? false : null; this._changed(t); this._saveThread(t); return {}; }); break;
       case 'setGuard': if (t) run(() => { this.setGuard(t, a.on); return {}; }); else if (a.teamId) run(() => this.teams.setGuard(String(a.teamId).toUpperCase(), a.on)); break;
       case 'setLeadApproves': run(() => this.teams.setLeadApproves(String(a.teamId).toUpperCase(), a.on)); break;
@@ -1938,14 +1947,30 @@ export class Host {
     if (t.team || t.noteRequested) return false;
     if (r.isRunning || r.approvals.size || r.backgroundTasks?.length || r.pendingSwitch || r.limit || r.resumeAt) return false;
     const used = r.context?.used ?? 0;
-    if (used <= this._renewLimit(r, t)) return false;
+    const asked = !!t.renewWanted; // you asked for it (renewNow): whatever its size
+    if (!asked && used <= this._renewLimit(r, t)) return false;
+    t.renewWanted = false;
     t.noteRequested = true;
-    this._append(t, { id: uuid(), kind: 'notice', text: `La sesión va por ${Math.round(used / 1000)} k tokens de contexto: antes de renovarla, el agente escribe su nota de traspaso` });
+    this._append(t, { id: uuid(), kind: 'notice', text: asked ? `Has pedido renovar la sesión${used ? ` (va por ${Math.round(used / 1000)} k tokens de contexto)` : ''}: antes, el agente escribe su nota de traspaso` : `La sesión va por ${Math.round(used / 1000)} k tokens de contexto: antes de renovarla, el agente escribe su nota de traspaso` });
     this._startTurn(t, 'Relevo va a renovar tu sesión: escribe tu nota de traspaso.', false, {
       from: { name: 'Relevo', role: 'relevo', label: 'traspaso' },
-      prompt: '(Relevo va a renovar tu sesión porque se ha hecho muy larga y cada turno relee todo el contexto. Tu siguiente sesión NO recordará esta conversación: recibirá un resumen, la traza entera en un fichero, los últimos mensajes del usuario y ESTA nota.)\nEscribe ahora tu nota de traspaso: solo texto, sin usar herramientas, en menos de 40 líneas:\n1) Qué está ya comprobado y no hay que repetir (con fecha, commit o fichero).\n2) Qué estás esperando y de quién.\n3) Qué tienes a medias y cuál es tu siguiente paso.\n4) Avisos: trampas, rutas, comandos o acuerdos con el usuario que no se vean en el código.',
+      prompt: `(Relevo va a renovar tu sesión ${asked ? 'porque el usuario lo ha pedido' : 'porque se ha hecho muy larga y cada turno relee todo el contexto'}. Tu siguiente sesión NO recordará esta conversación: recibirá un resumen, la traza entera en un fichero, los últimos mensajes del usuario y ESTA nota.)\nEscribe ahora tu nota de traspaso: solo texto, sin usar herramientas, en menos de 40 líneas:\n1) Qué está ya comprobado y no hay que repetir (con fecha, commit o fichero).\n2) Qué estás esperando y de quién.\n3) Qué tienes a medias y cuál es tu siguiente paso.\n4) Avisos: trampas, rutas, comandos o acuerdos con el usuario que no se vean en el código.`,
     });
     return true;
+  }
+
+  /**
+   * You ask for a fresh session now (the button), whatever the size of this one: at once if the agent is idle,
+   * else when its turn ends. `on: false` takes back a renewal that was still waiting.
+   */
+  renewNow(t, on = true) {
+    if (!on) { t.renewWanted = false; this._changed(t); return { started: false }; }
+    if (t.noteRequested || this.teams.memberOf(t)?.noteRequested) throw new Error('Este agente ya está renovando su sesión');
+    if (!t.sessionId) throw new Error('Este agente aún no tiene una sesión que renovar');
+    t.renewWanted = true;
+    const started = t.team ? this.teams.renewNow(t) : this._maybeRenewSolo(t);
+    this._changed(t);
+    return { started };
   }
 
   /** The note turn ended: keep the note and start over (the next message carries it). */
@@ -2359,7 +2384,7 @@ export class Host {
       usage: windowsFor(account, t.model).map(remoteWindow), backgroundTasks: (r.backgroundTasks ?? []).map((b) => ({ id: b.id, description: b.description, startedAt: b.startedAt })),
       limitPlan: t.limitPlan ? { ...t.limitPlan, summary: this._planSummary(t.limitPlan) } : null,
       defaultLimitPlan: { ...this.settings.limitPlan, summary: this._planSummary(this.settings.limitPlan) },
-      earlySwitch: t.earlySwitch !== false, renewAt: t.renewAt ?? null, hostRenewAt: Number(this.settings.renewAt ?? RENEW_DEFAULT),
+      earlySwitch: t.earlySwitch !== false, renewAt: t.renewAt ?? null, renewWanted: t.renewWanted || undefined, hostRenewAt: Number(this.settings.renewAt ?? RENEW_DEFAULT),
       pendingRelay: r.pendingRelay ?? null, resumeAt: r.resumeAt ?? null, resumeUnknown: r.resumeUnknown || undefined, canWait: true,
       // Where it goes back to once that quota returns (it is on a fallback now).
       home: t.home && this.accountsById.has(t.home.accountId) ? { accountId: t.home.accountId, model: t.home.model || 'default' } : undefined,

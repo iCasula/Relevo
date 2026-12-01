@@ -676,3 +676,17 @@ test('a task that reaches an agent together with a handoff keeps its header and 
   assert.match(reply.text, /\(Tarea T\d+[^)]*empieza tu informe con «ESTADO: hecho \(T\d+\)»/);
   assert.doesNotMatch(reply.text, /Nuevo mensaje del usuario/);
 });
+
+test('you ask for an agent to start a fresh session now: it writes its note and is renewed, far from its limit', async () => {
+  const ex = lastSnapshot.hostTeams.find((x) => x.goal === 'Cabecera').members.find((m) => m.role === 'executor').threadId;
+  peer.send(Client.subscribe(ex));
+  const r = await request('renewNow', { threadId: ex });
+  assert.ok(r.ok, r.error);
+  assert.equal(typeof r.started, 'boolean', 'at once, or when its turn ends');
+  const renewed = (i) => i.kind === 'notice' && /Sesión renovada \(a petición tuya\)/.test(i.text);
+  await next((m) => (m.threadPatch?._0.id === ex && m.threadPatch._0.upserts.some(renewed)) || (m.thread?._0.id === ex && m.thread._0.items.some(renewed)), 25_000);
+  // Nothing left to renew until it works again.
+  const again = await request('renewNow', { threadId: ex });
+  assert.equal(again.ok, false);
+  assert.match(again.error, /aún no tiene una sesión/);
+});
