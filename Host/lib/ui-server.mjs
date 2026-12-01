@@ -84,3 +84,17 @@ export function startUIServer({ port, dataDir, uiDir, gateway, log = () => {} })
   server.listen(port, '127.0.0.1', () => log(`desktop app on http://127.0.0.1:${port}/ (open it with «relevo-host app»)`));
   return server;
 }
+
+/**
+ * Stops serving and calls `then` exactly once: when every connection has gone, or after `ms` with whatever is
+ * left. An open window keeps its socket for as long as it lives, so the pages are closed here; waiting for them
+ * to leave on their own meant an update never came back.
+ */
+export function closeUIServer(server, gateway, then, ms = 3000) {
+  let done = false;
+  const finish = () => { if (done) return; done = true; clearTimeout(timer); then(); };
+  const timer = setTimeout(finish, ms);
+  server.close(finish);
+  for (const page of [...(gateway?.pages ?? [])]) { try { page.close(); } catch {} }
+  server.closeAllConnections?.();
+}

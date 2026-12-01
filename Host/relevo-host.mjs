@@ -40,7 +40,7 @@ import { spawn } from 'node:child_process';
 import { Host, PROVIDERS } from './lib/host.mjs';
 import { isWindows, findCLI, spawnCLI, killTree, requestControl, watchControl, loadEnvFile, openAppWindow } from './lib/platform.mjs';
 import { Gateway } from './lib/remote.mjs';
-import { startUIServer, uiToken, appURL } from './lib/ui-server.mjs';
+import { startUIServer, closeUIServer, uiToken, appURL } from './lib/ui-server.mjs';
 import { DEFAULT_REPO, checkForUpdate, installVersion, installedVersion, latestTag, restoreProgram, PENDING_MARKER } from './lib/updater.mjs';
 
 const SCRIPT = fileURLToPath(import.meta.url);
@@ -317,15 +317,19 @@ function serveDesktop({ dataDir, port }) {
   const gateway = new Gateway({ dataDir, localLink: null, device: `Escritorio (${os.hostname()})`, version: installedVersion(APP_DIR), log });
   gateway.start();
   const server = startUIServer({ port, dataDir, uiDir: path.join(APP_DIR, 'ui'), gateway, log });
-  server.on('error', (e) => { log(`can't serve on :${port}: ${e.message}`); process.exit(1); });
+  // Right after an update the process this one replaces may still hold the port for a moment: try again.
+  let busyTries = 0;
+  server.on('error', (e) => {
+    if (e.code === 'EADDRINUSE' && busyTries++ < 20) { setTimeout(() => server.listen(port, '127.0.0.1'), 250); return; }
+    log(`can't serve on :${port}: ${e.message}`); process.exit(1);
+  });
   // No agents here, so an update restarts right away: this process makes way for a new one.
   const restart = () => {
     gateway.stop();
-    server.close(() => {
+    closeUIServer(server, gateway, () => {
       spawn(process.execPath, [SCRIPT, 'desktop', '--serve'], { detached: true, stdio: 'inherit', windowsHide: true, env: process.env }).unref();
       process.exit(0);
     });
-    setTimeout(() => process.exit(0), 3000).unref();
   };
   const repo = process.env.RELEVO_REPO ?? DEFAULT_REPO;
   const check = async () => {

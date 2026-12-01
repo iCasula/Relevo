@@ -114,6 +114,24 @@ final class HostsModel: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
             loadPage()
             // First run: show the window so it can be paired with a host.
             if !UserDefaults.standard.bool(forKey: "opened") { UserDefaults.standard.set(true, forKey: "opened"); showWindow() }
+            await keepServing()
+        }
+    }
+
+    /// The background part can go away under the window (an update that doesn't come back, a crash, someone
+    /// killing Node): look every few seconds and, after two misses in a row, start it again and reload the page.
+    /// One miss alone is the moment between the old process and the new one during an update.
+    private func keepServing() async {
+        var misses = 0
+        while !Task.isCancelled {
+            try? await Task.sleep(for: .seconds(5))
+            if await isServing() { misses = 0; continue }
+            misses += 1
+            guard misses >= 2 else { continue }
+            misses = 0
+            if backend?.isRunning != true { launchBackend() }
+            for _ in 0..<40 where !(await isServing()) { try? await Task.sleep(for: .milliseconds(250)) }
+            if await isServing() { problem = nil; loadPage() }
         }
     }
 
