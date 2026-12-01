@@ -45,6 +45,9 @@ public enum ClientMessage: Codable, Sendable {
     case teamMemory(teamId: String, kind: String, add: String?, remove: String?, toggle: String?)
     /// A message held while the team was paused: action "send" or "discard" (id "*" for all).
     case teamHeld(teamId: String, id: String, action: String)
+    /// A fresh session for this agent now, whatever the size of its context (Relevo hosts that list "renewNow"):
+    /// it writes its handoff note first; mid-turn, when the turn ends. `on: false` takes back one still waiting.
+    case renewNow(threadId: UUID, on: Bool)
     /// An image for the agent, saved on the host (Relevo hosts that list "attachments"): `reply` gives its path there.
     case uploadImage(requestId: UUID, threadId: UUID, name: String, data: Data)
 }

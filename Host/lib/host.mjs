@@ -485,7 +485,12 @@ export class Host {
   /** Requests only this host answers (the desktop app uses them when the snapshot lists the feature). */
   _handleExtra(peer, name, a, t) {
     const reply = (data) => peer.send({ reply: { requestId: a.requestId, ok: true, ...data } });
-    const fail = (e) => peer.send({ reply: { requestId: a.requestId, ok: false, error: e?.message ?? String(e) } });
+    // A client that didn't ask for a reply (the iPhone, for most of these) is told why it failed in a toast.
+    const fail = (e) => {
+      const error = e?.message ?? String(e);
+      peer.send({ reply: { requestId: a.requestId, ok: false, error } });
+      if (!a.requestId) peer.send({ toast: { _0: error } });
+    };
     const run = (fn) => { try { const r = fn(); if (r?.then) r.then((d) => reply(d ?? {}), fail); else reply(r ?? {}); } catch (e) { fail(e); } };
     switch (name) {
       case 'listDirectory': run(() => ({ directory: listDirectory(a.path) })); break;
@@ -1989,7 +1994,7 @@ export class Host {
     t.freshSession = true;
     r.sessionTokens = 0;
     r.context = null;
-    this._append(t, { id: uuid(), kind: 'notice', text: `Sesión renovada (iba por ${Math.round(used / 1000)} k tokens de contexto): el siguiente mensaje lleva ${note ? 'su nota de traspaso, ' : ''}un resumen y la traza` });
+    this._append(t, { id: uuid(), kind: 'notice', text: `Sesión renovada${used ? ` (iba por ${Math.round(used / 1000)} k tokens de contexto)` : ''}: el siguiente mensaje lleva ${note ? 'su nota de traspaso, ' : ''}un resumen y la traza` });
     this._changed(t);
   }
 

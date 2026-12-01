@@ -312,6 +312,8 @@ final class CompanionPeer {
             LiveActivityPusher.shared.register(registration)
         case .uploadImage(let requestId, _, _, _):
             send(.reply(requestId: requestId, ok: false, path: nil, error: "El Mac no admite imágenes adjuntas desde el iPhone"))
+        case .renewNow:
+            break   // Relevo hosts only: the Mac app doesn't list "renewNow"
         }
     }
 

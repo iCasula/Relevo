@@ -336,6 +336,12 @@ final class ThreadViewModel {
         client.send(.relay(threadId: threadId, accountId: candidate.accountId, model: candidate.model))
     }
 
+    /// The host can start a fresh session for this agent when you ask.
+    var canRenewNow: Bool { client.renewsOnRequest }
+
+    /// A fresh session now (the agent writes its handoff note first), or take back one that was still waiting.
+    func renewNow(_ on: Bool = true) { client.send(.renewNow(threadId: threadId, on: on)) }
+
     /// nil = the Mac's default.
     func setLimitPlan(_ plan: RemoteLimitPlan?) { client.send(.setLimitPlan(threadId: threadId, plan: plan)) }
 

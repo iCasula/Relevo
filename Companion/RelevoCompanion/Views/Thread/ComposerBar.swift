@@ -268,6 +268,19 @@ private struct ModelPickerSheet: View {
                         }
                     }
                 }
+                if viewModel.canRenewNow {
+                    let waiting = viewModel.runtime?.renewWanted == true
+                    Section {
+                        Button(waiting ? "Renovación pendiente: cancelar" : "Renovar la sesión ahora") {
+                            viewModel.renewNow(!waiting)
+                            dismiss()
+                        }
+                    } footer: {
+                        Text(waiting
+                             ? "Se renovará cuando el agente termine su turno."
+                             : "El agente escribe su nota de traspaso y sigue en una sesión nueva con la nota, un resumen y la traza. Si está trabajando, se hace cuando termine su turno.")
+                    }
+                }
                 ForEach(viewModel.accounts) { account in
                     Section {
                         ForEach(account.models.filter { $0.hidden != true }) { model in

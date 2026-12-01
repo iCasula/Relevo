@@ -689,4 +689,7 @@ test('you ask for an agent to start a fresh session now: it writes its note and 
   const again = await request('renewNow', { threadId: ex });
   assert.equal(again.ok, false);
   assert.match(again.error, /aún no tiene una sesión/);
+  // The iPhone sends it without asking for a reply: it is told in a toast.
+  peer.send({ renewNow: { threadId: ex, on: true } });
+  assert.match((await next((m) => m.toast)).toast._0, /aún no tiene una sesión/);
 });
