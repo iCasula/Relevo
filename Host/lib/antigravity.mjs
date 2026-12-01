@@ -75,11 +75,22 @@ export function parseUsage(out) {
   return windows;
 }
 
+/**
+ * agy's models carry their reasoning level in the id (gemini-4-neon-high, claude-opus-5-5-low): that level is
+ * the model's, and agy refuses the turn when --effort asks for another («conflicts with --effort=medium»).
+ */
+export function fixedEffort(model) {
+  return /-(minimal|low|medium|high|xhigh|max)$/.exec(model ?? '')?.[1] ?? null;
+}
+
 export function parseModels(out) {
   const models = [];
   for (const line of out.split('\n')) {
     const cols = line.split('\t').map((c) => c.trim());
-    if (cols.length >= 2 && cols[0] && !cols[0].includes(' ')) models.push({ id: cols[0], name: cols[1], efforts: ['low', 'medium', 'high'] });
+    if (cols.length < 2 || !cols[0] || cols[0].includes(' ')) continue;
+    const fixed = fixedEffort(cols[0]);
+    // No levels to choose where the id fixes one: it shows as the model's own, and nothing offers another.
+    models.push(fixed ? { id: cols[0], name: cols[1], efforts: null, defaultEffort: fixed } : { id: cols[0], name: cols[1], efforts: ['low', 'medium', 'high'] });
   }
   return models;
 }
@@ -139,7 +150,8 @@ export class AntigravitySession extends EventEmitter {
     this.emit('status', 'Gemini está trabajando…');
     const args = ['--output-format', 'stream-json'];
     if (this.model) args.push('--model', this.model);
-    if (this.effort) args.push('--effort', this.effort);
+    // An effort left on the thread from another model, or asked for a task, never goes with a model that fixes its own.
+    if (this.effort && !fixedEffort(this.model)) args.push('--effort', this.effort);
     if (this.mode === 'autoEdit') args.push('--mode', 'accept-edits');
     if (this.mode === 'plan') args.push('--mode', 'plan');
     if (skipPermissions) args.push('--dangerously-skip-permissions');

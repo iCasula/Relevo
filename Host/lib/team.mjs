@@ -1894,7 +1894,15 @@ export class Teams {
     const want = effortWord(asked);
     if (!want) { this._restoreEffort(team, member); return `No conozco el esfuerzo «${asked}»: usa bajo, medio o alto. Va con el suyo.`; }
     const a = h.accountsById.get(t.accountId);
-    const levels = a?.models?.find((x) => x.id === (t.model || 'default'))?.efforts ?? null;
+    const model = a?.models?.find((x) => x.id === (t.model || 'default'));
+    const levels = model?.efforts ?? null;
+    // A model with its level built in and none to choose (Antigravity's gemini-4-neon-high): the task runs with
+    // that one. Asking its CLI for another is refused, and the task never reached the agent.
+    if (!levels?.length && model?.defaultEffort) {
+      this._restoreEffort(team, member);
+      return want === model.defaultEffort ? null
+        : `${member.name}: su modelo (${h._modelName(a, t.model)}) lleva el esfuerzo fijo${EFFORT_ES[model.defaultEffort] ? `, ${EFFORT_ES[model.defaultEffort]}` : ''}; la tarea va con ese. Para otro esfuerzo, dásela a otro miembro o pide al usuario que le cambie el modelo.`;
+    }
     const effort = taskEffortFor(want, cap, levels);
     const base = member.taskEffort ? member.taskEffort.base : (t.effort ?? null);
     if (effort === base) delete member.taskEffort;

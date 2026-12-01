@@ -591,3 +591,32 @@ test('a task can ask for an effort: capped by you, one its model has, and back t
   assert.equal(E.effort, 'low');
   assert.equal(exec.taskEffort, undefined);
 });
+
+test('a model with its effort built in runs the task with its own, and the orchestrator hears why', () => {
+  const { teams, team, delivered, lead, exec } = stand();
+  const E = teams.host.threads.get('E');
+  Object.assign(E, { accountId: 'G', model: 'gemini-4-neon-high', effort: null });
+  const set = [];
+  teams.host.accountsById = new Map([['G', { id: 'G', models: [{ id: 'gemini-4-neon-high', name: 'Gemini 4 Neon (High)', efforts: null, defaultEffort: 'high' }] }]]);
+  teams.host._modelName ??= (a, id) => a?.models?.find((m) => m.id === id)?.name ?? id;
+  teams.host.agents = new Map([['E', { setEffort: (e) => set.push(e) }]]);
+  const order = (attrs) => teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'haz x', attrs: { para: 'Ejecutor 1', ...attrs } });
+  const toExec = () => delivered.filter((d) => d.to === 'Ejecutor 1').length;
+  const warnings = () => delivered.filter((d) => d.to === 'Orquestador').map((d) => d.text);
+
+  // Another level than the model's: the thread's effort is left alone (its CLI would refuse the turn), the
+  // task still goes out, and the orchestrator is told.
+  order({ esfuerzo: 'medio' });
+  assert.equal(E.effort, null);
+  assert.deepEqual(set, []);
+  assert.equal(exec.taskEffort, undefined);
+  assert.equal(toExec(), 1, 'the task reached the agent');
+  assert.match(warnings().at(-1), /Gemini 4 Neon \(High\)\) lleva el esfuerzo fijo, alto; la tarea va con ese/);
+  // The model's own level: nothing to say.
+  const before = warnings().length;
+  order({ esfuerzo: 'alto' });
+  assert.equal(E.effort, null);
+  assert.equal(warnings().length, before);
+  assert.equal(toExec(), 2);
+});
+
