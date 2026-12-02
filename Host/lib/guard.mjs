@@ -36,6 +36,25 @@ function splitCommand(cmd) {
   return (quote ? cmd.split(SPLIT) : out).map((p) => p.trim()).filter(Boolean);
 }
 
+/** The arguments of each «git push» in a part: what follows it up to the first separator outside quotes. */
+function pushes(part) {
+  const out = [];
+  for (const m of part.matchAll(/(?:^|[\s(])git\s+push\b/g)) {
+    let tail = '', quote = null;
+    for (const c of part.slice(m.index + m[0].length)) {
+      if (quote) { if (c === quote) quote = null; }
+      else if (c === '"' || c === "'") quote = c;
+      else if (c === ';' || c === '|' || c === '&' || c === '\n' || c === ')') break;
+      tail += c;
+    }
+    out.push(words(tail));
+  }
+  return out;
+}
+
+/** A push that rewrites the remote: --force (and --force-with-lease, --force-if-includes), -f, or a «+ref». */
+const forced = (args) => args.some((a) => a.startsWith('--force') || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) || /^\+\S/.test(a));
+
 const DESTRUCTIVE = [
   [/(?:^|[\s(])(?:sudo\s+)?rm\s+(?:[^\s]*\s+)*?(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b/, 'borrado recursivo (rm -r)'],
   [/(?:^|[\s(])find\b.*\s-delete\b/, 'borrado con find -delete'],
@@ -49,7 +68,9 @@ const DESTRUCTIVE = [
   [/(?:^|[\s(])git\s+(?:checkout|restore)\b(?:\s+--?\S+)*\s+(?:--\s+)?\.(?:\s|$)/, 'git checkout/restore . (descarta cambios)'],
   [/(?:^|[\s(])git\s+stash\s+(?:drop|clear)\b/, 'git stash drop/clear'],
   [/(?:^|[\s(])git\s+branch\s+(?:-\S+\s+)*-D\b/, 'git branch -D'],
-  [/(?:^|[\s(])git\s+push\b[^\n]*(?:\s--force\b|\s-f\b|\s--force-with-lease\b|\s\+\S)/, 'git push --force'],
+  // A push is judged by its own arguments, up to where the command ends: the «-f» of a later statement on the
+  // same line (PowerShell's format operator: «git push origin x; … '{0}' -f $y») isn't the push's.
+  [{ test: (part) => pushes(part).some(forced) }, 'git push --force'],
   [/(?:^|[\s(])(?:format(?:\.com)?\s+[a-zA-Z]:|(?:mkfs\S*|diskpart|Format-Volume|Clear-Disk|Initialize-Disk)\b)/i, 'formateo de disco'],
   [/(?:^|[\s(])robocopy\b[^\n]*\s\/(?:MIR|PURGE)\b/i, 'robocopy /MIR o /PURGE (borra en el destino)'],
   [/shutil\.rmtree|\brimraf\b|fs\.rm(?:Sync)?\([^)]*recursive|Directory\.Delete\([^)]*true/, 'borrado recursivo desde código'],
@@ -63,6 +84,8 @@ const HERE_STRING = /@'[ \t]*\r?\n([\s\S]*?)\r?\n'@([^\n]*)/g;
 const TEXT_SINK = /^[ \t]*\|[ \t]*(?:(?:wsl(?:\.exe)?[ \t]+(?:(?:-d|--distribution|-u|--user|--cd)[ \t]+\S+[ \t]+)*(?:--|-e|--exec)[ \t]+)?(?:python[\d.]*|py)(?:\.exe)?(?:[ \t]+-[\w.]*)*|(?:Set-Content|Out-File|Add-Content)\b(?![^|;&\n]*\.(?:ps1|psm1|bat|cmd|sh|bash|py)\b)[^|;&\n]*)[ \t]*$/i;
 const STARTS_PROCESS = /\b(?:subprocess|Popen|pexpect|pty|ctypes|runpy|importlib|multiprocessing|__import__|win32\w*|wmi)\b|\bos\s*\.\s*(?:system|popen|exec\w*|spawn\w*|posix_spawn\w*|startfile)\b|\bfrom\s+os\s+import\b|\b(?:exec|eval|compile|getattr)\s*\(|create_subprocess/;
 const DISK_WORD = /\b(?=format(?:\.com)?\s+[a-zA-Z]:|mkfs|diskpart\b|Format-Volume\b|Clear-Disk\b|Initialize-Disk\b)/gi;
+// The same for a forced push: a report that quotes «git push --force» pushes nothing.
+const PUSH_WORD = /\b(?=git\s+push\b)/gi;
 // Code run by an interpreter (a heredoc or a here-string fed to it, or «python -c …») is judged as code: it names
 // its tools inside quotes and lists (subprocess.run(['mkfs.ext4', dev])), where the word-by-word rules don't look.
 // A disk tool named in code that can start a process waits for you; code that can't start one only mentions it.
@@ -76,9 +99,12 @@ const ONE_LINER = new RegExp(String.raw`(?:^|[\s;&|(])${INTERPRETER}\b[^\n]*?[ \
 const HEREDOC = /<<-?[ \t]*(["']?)([A-Za-z_]\w*)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\n|$)/g;
 const codeFormats = (code) => CODE_LAUNCH.test(code) && DISK_ANY.test(code);
 
-/** The command with the disk tools named in such a text marked as mentions («_mkfs»), so the disk rule reads past them. */
-function quietDiskMentions(cmd) {
-  return cmd.replace(HERE_STRING, (all, body, tail) => (TEXT_SINK.test(tail) && !STARTS_PROCESS.test(body) ? all.replace(body, () => body.replace(DISK_WORD, '_')) : all));
+/**
+ * The command with the disk tools and the pushes named in such a text marked as mentions («_mkfs», «_git push»),
+ * so the disk and forced-push rules read past them.
+ */
+function quietMentions(cmd) {
+  return cmd.replace(HERE_STRING, (all, body, tail) => (TEXT_SINK.test(tail) && !STARTS_PROCESS.test(body) ? all.replace(body, () => body.replace(DISK_WORD, '_').replace(PUSH_WORD, '_')) : all));
 }
 
 /** What only you decide, even in a team: it reaches beyond the project (a whole disk, a shared remote). */
@@ -90,9 +116,9 @@ const WRITE_VERB = /^(?:sudo\s+)?(?:mv|move|Move-Item|mi|cp|copy|Copy-Item|cpi|x
 
 /** A push with --force-with-lease (and no plain force) of named branches, none of them main or the integration one. */
 function leasePush(part) {
-  const m = /(?:^|[\s(])git\s+push\b(.*)$/.exec(part);
-  if (!m) return false;
-  const args = words(m[1]);
+  const all = pushes(part);
+  if (all.length !== 1) return false; // two pushes in one part: each is judged by the forced-push rule
+  const args = all[0];
   if (!args.some((a) => a === '--force-with-lease' || a.startsWith('--force-with-lease='))) return false;
   if (args.some((a) => a === '--force' || a === '--mirror' || a === '--all' || a === '--delete' || a.startsWith('+') || /^-[a-zA-Z]*[fd]/.test(a))) return false;
   const refs = args.filter((a) => !a.startsWith('-'));
@@ -210,7 +236,7 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
   for (const m of whole.matchAll(ONE_LINER)) formats ||= codeFormats(m[1]);
   if (formats) return { reason: 'formateo de disco', critical: true, userOnly: true };
   if (deletes) return { reason: 'borrado recursivo desde código', critical: true };
-  const cmd = quietDiskMentions(flat).trim();
+  const cmd = quietMentions(flat).trim();
   if (!cmd) return null;
   // A wrapper's inner command counts too: bash -lc '…', powershell -Command "…", wsl -- …, cmd /c …
   // Each part is judged from the folder the command's own «cd» left it in (a wrapper's «cd» stays inside it).

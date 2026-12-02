@@ -155,6 +155,31 @@ test('--force-with-lease of its own work branch goes to the orchestrator; plain 
   }
 });
 
+test("a push is judged by its own arguments: a later statement's «-f» on the line isn't a forced push", () => {
+  // What stopped an executor for hours: Codex on Windows wraps the lines in powershell -Command "…" with \" inside,
+  // and after a plain push came PowerShell's format operator.
+  const tail = `git add scripts/t1841/close.py; git commit -m \\"T1841 bind witnesses\\"; git push origin entrega/t1841-packed-asm; git ls-remote origin refs/heads/entrega/t1841-packed-asm; git status --short; Get-PSDrive C,V | ForEach-Object { '{0} free_bytes={1}' -f "'$_.Name,$_.Free }'`;
+  const wrap = (lines) => `"C:\\\\WINDOWS\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" -Command "@'\nfrom pathlib import Path\np=Path('scripts/t1841/close.py');s=p.read_text();s=s.replace(\\"'a']\\",\\"'a','b']\\")\np.write_bytes(s.encode())\n'@ | python -\n${lines}`;
+  assert.equal(held(wrap(tail)), null);
+  assert.equal(held("git push origin e4/x; Get-PSDrive C | ForEach-Object { '{0}' -f $_.Free }"), null);
+  assert.equal(held('git push origin e4/x && git tag -f v1'), null);
+  assert.equal(held('git push -u origin e4/x --follow-tags'), null);
+  // A forced one in the same shape still waits for you.
+  assert.match(held(wrap(tail.replace('git push origin entrega', 'git push --force origin entrega'))), /push --force/);
+  for (const cmd of ['git status; git push -f origin e4/x; git log -1', 'git push origin e4/x --force', 'git push -uf origin e4/x', 'git push origin +e4/x', 'git push --force-if-includes origin e4/x', 'git push origin "e4/x" --force | tee log.txt']) {
+    assert.equal(checkCommand(cmd, W)?.userOnly, true, cmd);
+  }
+});
+
+test('a report that quotes «git push --force» pushes nothing; a script that can start a process is judged as before', () => {
+  const report = (body) => `@'\nimport json,pathlib\n${body}\npathlib.Path('out/report.json').write_text(json.dumps(r))\n'@ | python -`;
+  assert.equal(held(report("r=dict(conclusion='el guard la etiqueta git push --force, pero el comando contiene git push origin entrega/x sin force')")), null);
+  assert.equal(held("@'\nPara reescribir la rama: git push --force origin e4/x\n'@ | Set-Content docs/notas.md"), null);
+  assert.match(held(report("import subprocess\n# luego: git push --force origin e4/x\nr={}")), /push --force/);
+  assert.match(held("@'\ngit push --force origin e4/x\n'@ | Set-Content scripts/publica.ps1"), /push --force/);
+  assert.match(held("@'\ngit push --force origin e4/x\n'@ | powershell -"), /push --force/);
+});
+
 test('quoted text is no redirect: a perl substitution with «<algorithm>/#include» writes nothing at /#include', () => {
   assert.equal(held(`wsl -e bash -lc "cd /tmp/x; perl -0pi -e 's/#include <algorithm>/#include <new>/' scripts/x.py; git diff --stat"`), null);
   assert.match(held('echo hola > "C:\\Users\\x\\a.txt"'), /fuera de la carpeta/);

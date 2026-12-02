@@ -384,7 +384,7 @@ Auditor: si te llega «[Auditor · auditoría]», es una revisión independiente
 
 <relevo:urgente para="${executors[0]?.name ?? 'Ejecutor 1'}">…</relevo:urgente>  solo si lo que está haciendo ahora es claramente erróneo o ya no sirve: interrumpe su turno.
 
-Permisos: cuando un agente necesita permiso (escribir fuera de la carpeta del proyecto, un comando que su modo no deja pasar, o un borrado o descarte de git que Relevo ha detenido), Relevo te lo pasa como «[${executors[0]?.name ?? 'Ejecutor 1'} · permiso]» con el comando entero, y el agente queda parado hasta que decidas. Los borrados apruébalos solo si tienes claro que lo que se pierde sobra (salidas de compilación, temporales, logs, copias que se regeneran, dentro del proyecto) y encaja con su tarea; si no lo ves claro, no se lo pases al usuario: deniégalo diciéndole que busque otra forma o que lo anote en ${DECISIONS_DIR}/${PENDING_DELETES} para limpiarlo en otro momento. Formatear discos, tocar la raíz de un disco o un git push --force van siempre directos al usuario.
+Permisos: cuando un agente necesita permiso (escribir fuera de la carpeta del proyecto, un comando que su modo no deja pasar, o un borrado o descarte de git que Relevo ha detenido), Relevo te lo pasa como «[${executors[0]?.name ?? 'Ejecutor 1'} · permiso]» con el comando entero, y el agente queda parado hasta que decidas. Los borrados apruébalos solo si tienes claro que lo que se pierde sobra (salidas de compilación, temporales, logs, copias que se regeneran, dentro del proyecto) y encaja con su tarea; si no lo ves claro, no se lo pases al usuario: deniégalo diciéndole que busque otra forma o que lo anote en ${DECISIONS_DIR}/${PENDING_DELETES} para limpiarlo en otro momento. ${team.leadForcePush ? 'Un git push --force también lo decides tú: apruébalo solo si reescribe la rama de trabajo de la tarea de ese agente con commits suyos rehechos; nunca la rama principal, una de integración, de entrega o de respaldo. Formatear discos o tocar la raíz de un disco van siempre directos al usuario.' : 'Formatear discos, tocar la raíz de un disco o un git push --force van siempre directos al usuario.'}
 <relevo:aprobar para="${executors[0]?.name ?? 'Ejecutor 1'}"/>  si encaja con su tarea y sus rutas son las del proyecto o las herramientas que ya usa el equipo.
 <relevo:denegar para="${executors[0]?.name ?? 'Ejecutor 1'}">por qué y qué hacer en su lugar</relevo:denegar>  si no debe hacerlo.
 <relevo:consultar para="${executors[0]?.name ?? 'Ejecutor 1'}">qué te preocupa</relevo:consultar>  se lo pasa al usuario: si sobrescribe o pierde datos, toca el sistema (instalar, configurar, registro, servicios), publica o envía algo fuera (git push a otro remoto, subidas), usa credenciales o dinero, o si no entiendes para qué lo necesita. Ante la duda, consulta (salvo los borrados: esos los resuelves tú, como se dice arriba).
@@ -1016,9 +1016,24 @@ export class Teams {
     const said = (r.turnItems ?? []).map((id) => h._item(thread, id)).filter((x) => x?.kind === 'assistant' && x.text?.trim()).at(-1)?.text;
     const cwd = req.cwd ?? thread.worktree?.path ?? thread.projectPath;
     const name = member.name;
-    const pending = held?.critical ? this._pendingDeletesFile(team) : null;
-    if (held?.critical) item.critical = true;
-    const text = (held?.critical ? [
+    // A forced push loses nothing on disk: what's at stake is the remote branch it rewrites, and the advice is its own.
+    const push = /^git push --force/.test(held?.reason ?? '');
+    const pending = held?.critical && !push ? this._pendingDeletesFile(team) : null;
+    if (held?.critical && !push) item.critical = true;
+    const text = (push ? [
+      `${name} quiere reescribir una rama del remoto (${held.reason}):`,
+      '```', clip(String(what).replace(/```/g, "'''"), 4000), '```',
+      cwd ? `Desde ${cwd}.` : null,
+      member.task?.text ? `Su tarea: ${clip(member.task.text.replace(/\s+/g, ' '), 300)}` : null,
+      said ? `Lo último que ha dicho: ${clip(withoutOrders(said).replace(/\s+/g, ' '), 400)}` : null,
+      '',
+      'Está parado hasta que decidas. Un push forzado sustituye lo que hay en esa rama del remoto: los commits que solo estaban allí se pierden. Apruébalo solo si la rama es la de trabajo de su tarea, lo que se sustituye son commits suyos que ha rehecho (un amend, un rebase) y nadie más trabaja sobre ella. Nunca sobre la rama principal, una de integración, una de entrega o de respaldo, ni con --mirror, --all o sin nombrar la rama: deniégalo y dile que publique en una rama nueva con un push normal. Si no ves claro qué se pierde, pásaselo al usuario.',
+      '```',
+      `<relevo:aprobar para="${name}"/>`,
+      `<relevo:denegar para="${name}">por qué y qué hacer en su lugar</relevo:denegar>`,
+      `<relevo:consultar para="${name}">qué te preocupa</relevo:consultar>`,
+      '```',
+    ] : held?.critical ? [
       `${name} quiere hacer algo que no se puede deshacer (${held.reason}):`,
       '```', clip(String(what).replace(/```/g, "'''"), 4000), '```',
       cwd ? `Desde ${cwd}.` : null,
@@ -1052,7 +1067,9 @@ export class Teams {
     const res = this._toLead(team, member, 'permiso', text);
     if (res !== 'sent' && res !== 'queued') { delete item.reviewBy; delete item.reviewAt; return false; }
     r.statusLine = `Esperando el permiso de ${lead.name}…`;
-    h._append(thread, { id: h._uuid(), kind: 'notice', text: held?.critical
+    h._append(thread, { id: h._uuid(), kind: 'notice', text: push
+      ? `Push forzado pasado a ${lead.name}: lo permite si solo reescribe la rama de trabajo de su tarea; si no, lo deniega o te lo pasa. Puedes decidir tú aquí si prefieres.`
+      : held?.critical
       ? `Borrado pasado a ${lead.name}: lo permite si lo que se pierde sobra claramente; si no, le dice que busque otra forma o que lo anote en ${DECISIONS_DIR}/${PENDING_DELETES}. Puedes decidir tú aquí si prefieres.`
       : `Permiso pedido a ${lead.name}: lo permite si encaja con la tarea o te lo pasa si es delicado. Puedes decidir tú aquí si prefieres.` });
     h._changed(thread);
@@ -1097,6 +1114,24 @@ export class Teams {
         }
       }
     }
+  }
+
+  /**
+   * Whether this thread's forced push goes to its team's orchestrator instead of straight to you: only if you
+   * turned it on for the team (off unless you do). A disk's root or a whole work folder stay yours either way.
+   */
+  leadDecidesPush(thread, held) {
+    return held?.reason === 'git push --force' && this.of(thread)?.leadForcePush === true;
+  }
+
+  /** You let the team's orchestrator decide forced pushes, or take them back. */
+  setLeadForcePush(teamId, on) {
+    const team = this.byId(teamId);
+    if (!team) throw new Error('Equipo desconocido');
+    if (on) team.leadForcePush = true; else delete team.leadForcePush;
+    this.host._saveState();
+    this.host._broadcastSnapshot();
+    return {};
   }
 
   /** You turn on or off the orchestrator deciding the team's permissions (on unless you turn it off). */

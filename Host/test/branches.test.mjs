@@ -206,6 +206,22 @@ test("an older branch that happens to carry a task's number (t8-… from before 
   assert.equal(branches(dir).includes('e2/t1-vieja'), true, 'never taken away as T1');
 });
 
+test("a task's branch cut today from an old commit is that task's: nobody hears it is «de ninguna tarea»", async () => {
+  const dir = repo();
+  const { teams, team, task } = stand(dir);
+  // The commit the work starts from is months old (a control build's sources); the branch is made now.
+  fs.writeFileSync(path.join(dir, 'viejo.txt'), 'x\n');
+  git(dir, 'add', '.');
+  execFileSync('git', ['commit', '-q', '-m', 'base antigua'], { cwd: dir, env: { ...process.env, GIT_AUTHOR_DATE: '2026-01-01T00:00:00', GIT_COMMITTER_DATE: '2026-01-01T00:00:00' } });
+  const t1 = task('corrige la propiedad del perfil');
+  git(dir, 'branch', 'e1/t1-profile-owner');
+  const it = (await teams.gitScan(team)).items.find((x) => x.branch === 'e1/t1-profile-owner');
+  assert.equal(it.task, t1.id);
+  assert.ok(it.made > Date.now() / 1000 - 600, 'made when the branch was, not when its commit was');
+  await teams.gitTidy(team);
+  assert.doesNotMatch((team.notes ?? []).join('\n'), /no es de ninguna tarea/);
+});
+
 test('deliveries and backups are kept: not tidied, not taken away, and nobody hears about them', async () => {
   for (const b of ['entrega/133-savedata-names', 'entrega/t1620-save-telemetry', 'respaldo/20261201/master-wip', 'Entregas/9', 'release/1.2', 'backup/x']) assert.equal(keptRef(b), true, b);
   for (const b of ['t12-entrega', 'e1/t1627-delta134', 'integration/me1', 'entrega', 'mi-entrega/t3', null]) assert.equal(keptRef(b), false, String(b));

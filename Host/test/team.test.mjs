@@ -653,6 +653,49 @@ test('a permission the guard holds goes to the orchestrator, which allows, denie
   await bossIdle();
 });
 
+test("a forced push is yours alone, unless you let the team's orchestrator decide them", async () => {
+  const t = lastSnapshot.hostTeams.find((x) => x.goal === 'Copias del equipo');
+  assert.equal(t.leadForcePush, undefined, 'off unless you turn it on');
+  const [boss, exec] = [t.members[0].threadId, t.members[1].threadId];
+  const see = (id, pass) => { peer.send(Client.subscribe(id)); return next((m) => (m.thread?._0.id === id && pass(m.thread._0.items, m.thread._0.runtime)) || (m.threadPatch?._0.id === id && pass(m.threadPatch._0.upserts, m.threadPatch._0.runtime)), 20_000); };
+  const bossIdle = () => see(boss, (items, rt) => !rt.isRunning && !rt.queued?.length);
+  const lastTool = (items) => items.filter((i) => i.kind === 'tool').at(-1);
+  // The snapshot with the change may arrive before the request's answer: look at the latest one.
+  const shows = async (value) => { for (let i = 0; i < 100 && lastSnapshot.hostTeams.find((x) => x.id === t.id)?.leadForcePush !== value; i++) await new Promise((res) => setTimeout(res, 50)); assert.equal(lastSnapshot.hostTeams.find((x) => x.id === t.id)?.leadForcePush, value); };
+  await bossIdle();
+
+  // Off: it never reaches the orchestrator; the card waits for you in the agent's thread.
+  inbox.length = 0;
+  peer.send(Client.send(exec, 'fuerza push'));
+  const held = await see(exec, (items) => items.some((i) => i.kind === 'approval' && !i.resolution && i.guard === 'git push --force'));
+  const mine = (held.thread?._0.items ?? held.threadPatch._0.upserts).find((i) => i.kind === 'approval' && !i.resolution);
+  assert.equal(mine.reviewBy, undefined);
+  await next((m) => m.snapshot?._0.threads?.some((x) => x.id === exec && x.attention?.kind === 'guard'), 20_000);
+  peer.send(Client.approve(exec, mine.id, 'deny'));
+  await see(exec, (items, rt) => !rt.isRunning);
+
+  // On: the orchestrator gets it, with advice about the branch it rewrites (not about deletions), and allows it.
+  assert.ok((await request('setLeadForcePush', { teamId: t.id, on: true })).ok);
+  await shows(true);
+  inbox.length = 0;
+  peer.send(Client.send(exec, 'fuerza push'));
+  // It may reach the orchestrator together with the report of the turn you just denied («varios mensajes»).
+  const permit = (x) => x.kind === 'user' && /\[Ejecutor · permiso\]|^Ejecutor quiere/.test(x.text ?? '') && /git push --force origin e1\/t1-tema/.test(x.text);
+  const asked = await see(boss, (items) => items.some(permit));
+  const ask = (asked.thread?._0.items ?? asked.threadPatch._0.upserts).filter(permit).at(-1);
+  assert.match(ask.text, /reescribir una rama del remoto \(git push --force\)[\s\S]*la de trabajo de su tarea[\s\S]*relevo:consultar/);
+  assert.doesNotMatch(ask.text, /borrados-pendientes/);
+  await see(exec, (items) => items.some((i) => i.kind === 'notice' && /^Push forzado pasado a Orquestador/.test(i.text ?? '')));
+  await bossIdle();
+  peer.send(Client.send(boss, '<relevo:aprobar para="Ejecutor"/>'));
+  await see(exec, (items) => lastTool(items)?.output === 'publicado');
+  await bossIdle();
+
+  // Back off: yours again.
+  assert.ok((await request('setLeadForcePush', { teamId: t.id, on: false })).ok);
+  await shows(undefined);
+});
+
 test('a task that reaches an agent together with a handoff keeps its header and its task number', async () => {
   const claude = snapshot.accounts.find((a) => a.kind === 'claude'), codex = snapshot.accounts.find((a) => a.kind === 'codex');
   const r = await request('createTeam', { team: { projectId: demo(), goal: 'Cabecera', orchestrator: { accountId: claude.id }, executors: [{ accountId: claude.id }], researcher: null } });

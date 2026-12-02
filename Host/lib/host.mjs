@@ -81,7 +81,7 @@ export function modelScore(m, tier) {
  */
 export const IDLE_RENEW = { after: 210, until: 290, share: 0.5, minContext: 60_000 };
 export const HOST_FEATURES = ['hostUpdate', 'teamChores', 'steer', 'renewIdle', 'askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
-  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow'];
+  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
  * the agent writes a handoff note and goes on in a fresh session. 0: only when it's nearly full (REFRESH.cap).
@@ -587,6 +587,7 @@ export class Host {
       case 'setEarlySwitch': if (t) run(() => { t.earlySwitch = a.on === false ? false : null; this._changed(t); this._saveThread(t); return {}; }); break;
       case 'setGuard': if (t) run(() => { this.setGuard(t, a.on); return {}; }); else if (a.teamId) run(() => this.teams.setGuard(String(a.teamId).toUpperCase(), a.on)); break;
       case 'setLeadApproves': run(() => this.teams.setLeadApproves(String(a.teamId).toUpperCase(), a.on)); break;
+      case 'setLeadForcePush': run(() => this.teams.setLeadForcePush(String(a.teamId).toUpperCase(), a.on)); break;
       case 'teamHeld': run(() => this.teams.reviewHeld(String(a.teamId).toUpperCase(), String(a.id ?? ''), a.action === 'send' ? 'send' : 'discard')); break;
       case 'teamMemory': run(() => this.teams.editMemory(String(a.teamId).toUpperCase(), { kind: a.kind, add: a.add, remove: a.remove, toggle: a.toggle, pin: a.pin, unpin: a.unpin, parent: a.parent })); break;
       case 'teamSearch': run(() => ({ results: this.teams.search(String(a.teamId).toUpperCase(), String(a.q ?? ''), 30) })); break;
@@ -1760,8 +1761,9 @@ export class Host {
       r.approvals.set(it.id, req.respond);
       r.statusLine = it.questions?.length ? 'Esperando tu respuesta…' : held ? 'Relevo ha detenido una acción: espera tu permiso' : 'Esperando tu aprobación…';
       // In a team, the orchestrator decides first, deletions included (what's clearly disposable it allows; else it
-      // sends the agent to another way or to note it for later). Disks and a forced push are always yours.
-      if (held && !held.userOnly && this.teams.onApproval(t, it, req, held)) { this._changed(t); return; }
+      // sends the agent to another way or to note it for later). Disks are always yours, and so is a forced push
+      // unless you gave those to the team's orchestrator.
+      if (held && (!held.userOnly || this.teams.leadDecidesPush(t, held)) && this.teams.onApproval(t, it, req, held)) { this._changed(t); return; }
       if (held) {
         t.attention = { kind: 'guard', text: `${held.reason}: ${String(req.command ?? req.title ?? '').slice(0, 160)}`, at: now() };
         this._push(t, `Relevo ha detenido una acción · ${t.team?.name ?? t.title}`, `${held.reason}. Decide tú si se hace.`, 'guard');
@@ -2449,6 +2451,7 @@ export class Host {
         chores: x.chores?.length ? x.chores.map((c) => ({ id: c.id, text: c.text, every: c.every, lastAt: c.lastAt })) : undefined,
         guard: x.members.every((m) => { const t = this.threads.get(m.threadId); return !t || this._guarded(t); }),
         leadApproves: x.leadApproves !== false,
+        leadForcePush: x.leadForcePush === true || undefined,
         heldList: this.teams.heldList(x), pausedBy: x.pausedBy ?? undefined, workDirs: x.workDirs ?? [],
         members: x.members.map((m) => { const t = this.threads.get(m.threadId); return clean({ threadId: m.threadId, role: m.role, name: m.name, notes: m.notes, accountId: t?.accountId, model: t?.model ?? 'default', effort: (m.taskEffort ? m.taskEffort.base : t?.effort) ?? undefined, taskEffort: m.taskEffort?.effort ?? undefined, daybreak: t?.daybreak || undefined, task: m.task ?? undefined, stash: m.stash?.length || undefined, fallback: t ? fallbackOf(t.limitPlan) : undefined, home: t?.home && this.accountsById.has(t.home.accountId) ? { accountId: t.home.accountId, model: t.home.model || 'default' } : undefined, today: t ? this._spendToday(t) : undefined }); }) })),
       hostSettings: { ...settings, limitPlanSummary: this._planSummary(settings.limitPlan), accounts: this._accountDefs() },

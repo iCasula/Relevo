@@ -547,6 +547,17 @@ export class FakeSession extends EventEmitter {
       });
       return;
     }
+    // «fuerza push»: a forced push of its work branch, yours alone unless the team's orchestrator decides them.
+    if (/^fuerza push/i.test(text)) {
+      const command = 'git push --force origin e1/t1-tema';
+      this.emit('toolStarted', `tool${turn}`, 'Bash', command, { command });
+      this.emit('approval', {
+        key: `tool${turn}`, title: `Bash: ${command}`, detail: null, questions: null, toolName: 'Bash', input: { command },
+        options: [{ id: 'allow', label: 'Permitir', isAllow: true }, { id: 'deny', label: 'Denegar', isAllow: false }],
+        respond: (choice, answers, note) => { this.emit('toolFinished', `tool${turn}`, choice === 'allow', choice === 'allow' ? 'publicado' : `Denegado: ${note ?? ''}`); finish(); },
+      });
+      return;
+    }
     // «copia fuera»: a copy outside the project, which the guard stops but the orchestrator may approve.
     if (/^copia fuera/i.test(text)) {
       const command = 'cp build/a.bin /opt/fuera/a.bin';

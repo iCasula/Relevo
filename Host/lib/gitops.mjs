@@ -486,13 +486,15 @@ export async function taskRefs(cwd, pick) {
     if (best && best.n === 0 && best.t !== base) it.into = best.t;
   }
   // When each one was made: the branch's first reflog entry, else its worktree folder's birth (to tell a task's
-  // branch from an older one that happens to carry the same number).
+  // branch from an older one that happens to carry the same number). The entry's own time (%gd), not its
+  // commit's (%ct): a branch cut today from last week's commit was made today.
   for (const it of items.values()) {
     let made = null;
     if (it.branch) {
-      const r = (await gitA(cwd, ['reflog', 'show', '--format=%ct', `refs/heads/${it.branch}`, '--']));
+      const r = (await gitA(cwd, ['reflog', 'show', '--date=unix', '--format=%gd', `refs/heads/${it.branch}`, '--']));
       const last = r.ok ? r.out.trim().split('\n').filter(Boolean).at(-1) : null;
-      if (last) made = Number(last) || null;
+      const at = last ? /@\{(\d+)\}$/.exec(last)?.[1] : null;
+      if (at) made = Number(at) || null;
     }
     if (!made && it.path) { try { const st = await fs.promises.stat(it.path); made = (st.birthtimeMs || st.ctimeMs) / 1000 || null; } catch {} }
     it.made = made;
