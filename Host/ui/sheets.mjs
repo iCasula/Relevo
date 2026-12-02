@@ -1391,7 +1391,7 @@ export function openTeamMemory(hostId, teamId, tab = undefined) {
     const ms = team.milestones ?? [], ds = team.decisions ?? [], fs = team.findings ?? [];
     const board = team.board ?? { open: [], closed: [], log: [], audits: [] };
     const gits = board.git ?? [];
-    const gitLabel = (g) => `${g.branch ? `rama ${g.branch}` : 'worktree'}${g.ahead ? ` · ${g.ahead} commit${g.ahead === 1 ? '' : 's'} sin integrar` : g.branch && g.ahead === 0 ? ' · integrada' : ''}${g.path ? (g.missing ? ' · su carpeta ya no existe' : ' · con worktree') : ''}${g.ready ? ' · lista para retirar' : ''}`;
+    const gitLabel = (g) => `${g.branch ? `rama ${g.branch}` : 'worktree'}${g.ahead ? (g.from ? ` · ${g.own} propio${g.own === 1 ? '' : 's'} sin integrar + ${g.ahead - g.own} heredado${g.ahead - g.own === 1 ? '' : 's'} de ${g.from}` : ` · ${g.ahead} commit${g.ahead === 1 ? '' : 's'} sin integrar`) : g.branch && g.ahead === 0 ? ' · integrada' : ''}${g.path ? (g.missing ? ' · su carpeta ya no existe' : ' · con worktree') : ''}${g.ready ? ' · lista para retirar' : ''}`;
     const gitRow = (g) => `<div class="git-ref${g.ahead ? ' ahead' : ''}">${icon('arrow.triangle.branch', { size: 11 })}<span class="grow selectable" title="${esc(g.path ?? '')}">${esc(gitLabel(g))}${g.path && !g.task ? ` <span class="caption">${esc(g.path)}</span>` : ''}</span><button class="tb-btn" data-git-rm="${gits.indexOf(g)}" title="Retirar ${g.path ? 'el worktree y ' : ''}la rama (si queda algo sin integrar, te dice qué antes)">${icon('trash', { size: 11 })}</button></div>`;
     const tops = ms.filter((m) => !m.parent);
     const toCheck = board.open.filter((t) => t.state === 'hecha').length;

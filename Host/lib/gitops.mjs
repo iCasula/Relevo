@@ -483,6 +483,7 @@ export async function taskRefs(cwd, pick) {
       if (n.ok && (best === null || Number(n.out.trim()) < best.n)) best = { n: Number(n.out.trim()) || 0, t };
     }
     it.ahead = best ? best.n : null;
+    if (best) it.over = best.t; // what «ahead» is counted against
     if (best && best.n === 0 && best.t !== base) it.into = best.t;
   }
   // When each one was made: the branch's first reflog entry, else its worktree folder's birth (to tell a task's
@@ -500,6 +501,27 @@ export async function taskRefs(cwd, pick) {
     it.made = made;
   }
   return { repo: main.path, base, integration: targets.filter((t) => t !== base), items: [...items.values()] };
+}
+
+/**
+ * The branch another one was cut from, when that one isn't integrated: the nearest branch standing on a commit of
+ * `branch` that `over` doesn't have, among those `parent(name, atTip)` accepts (`atTip`: both end on the same
+ * commit, so only their ages tell which came first). Returns { from, own } (own: the commits `branch` adds to
+ * it), or null: cut from `over`, or from a branch that has moved on since (its tip is no longer in this one).
+ */
+export async function stackedOn(repo, over, branch, parent) {
+  const r = await gitA(repo, ['log', '--topo-order', '--format=%D', '--decorate=full', '--decorate-refs=refs/heads/', `${over}..${branch}`, '--']);
+  if (!r.ok) return null;
+  let first = true;
+  for (const line of r.out.split('\n')) {
+    const names = line.split(',').map((x) => x.trim().replace(/^HEAD -> /, '').replace(/^refs\/heads\//, '')).filter((x) => x && x !== branch);
+    const from = names.find((x) => parent(x, first));
+    first = false;
+    if (!from) continue;
+    const n = await gitA(repo, ['rev-list', '--count', `${from}..${branch}`]);
+    return n.ok ? { from, own: Number(n.out.trim()) || 0 } : null;
+  }
+  return null;
 }
 
 /** How many files a worktree has changed and not committed (null if git can't tell). */

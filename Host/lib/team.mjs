@@ -437,7 +437,7 @@ ${roster}
 - Si te bloqueas o necesitas una decisión, termina tu respuesta con <relevo:pregunta>tu duda concreta</relevo:pregunta> y espera la respuesta.${researcher ? ` Si llevas dos intentos fallidos con el mismo problema, pregunta: el ${researcher.name} puede buscar soluciones que ya existan.` : ''}
 - Otros agentes pueden estar trabajando en el mismo proyecto: toca solo lo que te pidan.
 - No crees documentos de estado, seguimiento ni informes en el repositorio salvo que tu tarea lo pida: tu informe final llega al orquestador y Relevo lo guarda. Tampoco un README ni un informe largo por tarea (docs/reports/…): la evidencia es el commit, los números de tu informe y, si hace falta, un script de prueba que se pueda repetir. La carpeta ${DECISIONS_DIR}/ es de Relevo: no escribas en ella (salvo tus worktrees en ${DECISIONS_DIR}/worktrees); ${DECISIONS_DIR}/${INBOX} es el buzón del usuario. Al orquestador le hablas con tu informe o con <relevo:pregunta>.
-- Si tu tarea lo necesita, puedes trabajar en una rama o un worktree propios: uno por tarea y con su número en el nombre (t12-audio, o con prefijo: e1/t12-audio), p. ej. \`git worktree add .relevo/worktrees/t12-audio -b t12-audio\` desde la carpeta del proyecto (.relevo no entra en git). Haz commits en ella y di en tu informe la rama y si queda lista para integrar. No la borres ni la fusiones tú salvo que te lo pidan: al cerrarse la tarea con todo integrado, Relevo retira la rama y el worktree. Nada de ramas ni worktrees sin número de tarea.
+- Si tu tarea lo necesita, puedes trabajar en una rama o un worktree propios: uno por tarea y con su número en el nombre (t12-audio, o con prefijo: e1/t12-audio), p. ej. \`git worktree add .relevo/worktrees/t12-audio -b t12-audio\` desde la carpeta del proyecto (.relevo no entra en git). Créala desde la rama donde se integra el trabajo del equipo (integration/… si existe; si no, la principal), nunca desde la rama de otra tarea: lo que hereda de ella no es tuyo y tu trabajo no se podría integrar por separado. Si lo que necesitas está en una rama sin integrar, dilo en tu informe para que la integren antes. Haz commits en ella y di en tu informe la rama y si queda lista para integrar. No la borres ni la fusiones tú salvo que te lo pidan: al cerrarse la tarea con todo integrado, Relevo retira la rama y el worktree. Nada de ramas ni worktrees sin número de tarea.
 - Cada mensaje del equipo trae al final el estado de los demás (trabajando, en segundo plano, libre, BLOQUEADO esperando al usuario, SIN CUOTA y cuándo retoma): no esperes una respuesta de quien no puede darla; dilo en tu informe.
 ${notesOf(member)}${decisionsBlock(team)}${taskLine}${carried}</relevo_equipo>
 
@@ -2343,7 +2343,7 @@ export class Teams {
       closed: this.ledger.tasks(team.id, { open: false, limit: 25 }).map(view),
       log: this.ledger.recent(team.id, { kinds: ['registro'], limit: 40 }).map((e) => ({ id: e.id, ts: e.ts, by: e.by ?? undefined, text: e.text })),
       audits: this.ledger.recent(team.id, { kinds: ['auditoria'], limit: 6 }).map((e) => ({ id: e.id, ts: e.ts, file: e.ref ?? undefined, text: clip(e.text, 8000) })),
-      git: (this._git?.get(team.id)?.items ?? []).map((it) => clean({ repo: it.repo, base: it.base, branch: it.branch, path: it.path, ahead: it.ahead, missing: it.missing, when: it.when, ready: it.ready, task: it.task && this.ledger.task(team.id, it.task) ? it.task : undefined })),
+      git: (this._git?.get(team.id)?.items ?? []).map((it) => clean({ repo: it.repo, base: it.base, branch: it.branch, path: it.path, ahead: it.ahead, own: it.from ? it.own : undefined, from: it.from, fromTask: it.fromTask, missing: it.missing, when: it.when, ready: it.ready, task: it.task && this.ledger.task(team.id, it.task) ? it.task : undefined })),
     };
   }
 
@@ -2387,6 +2387,16 @@ export class Teams {
         items.push({ ...it, repo: r.repo, base: r.base, task: ok ? n : null, ...(ready ? { ready } : {}) });
       }
     }
+    // A task's branch cut from another task's branch that isn't integrated carries that one's commits too: told
+    // apart here (its own, and the ones it inherits), so that nobody reads «437 commits» where 7 are its work.
+    for (const it of items) {
+      if (!it.branch || !it.ahead || !it.over || !it.task) continue;
+      const others = new Map(items.filter((o) => o.repo === it.repo && o.branch && o.task && o.task !== it.task).map((o) => [o.branch, o]));
+      const older = (o) => (o.made ?? o.when) != null && (it.made ?? it.when) != null && (o.made ?? o.when) < (it.made ?? it.when);
+      let st = null;
+      try { st = await gitops.stackedOn(it.repo, it.over, it.branch, (name, atTip) => others.has(name) && (!atTip || older(others.get(name)))); } catch {}
+      if (st && st.own < it.ahead) Object.assign(it, { from: st.from, fromTask: others.get(st.from).task, own: st.own });
+    }
     const state = { at: Date.now() / 1000, repos, items };
     (this._git ??= new Map()).set(team.id, state);
     return state;
@@ -2396,9 +2406,31 @@ export class Teams {
     return (this._git?.get(team.id)?.items ?? []).filter((it) => it.task === taskId);
   }
 
+  /**
+   * The tasks whose branches this one stands on, nearest first (T11 ← T9 ← …), and the first of them that isn't
+   * verified yet: its work would come along with this branch without anyone having checked it.
+   */
+  _gitUnder(team, items, it) {
+    const chain = [];
+    for (let cur = it, n = 0; cur?.from && n < 200; n++) {
+      cur = items.find((o) => o.repo === it.repo && o.branch === cur.from);
+      if (!cur || chain.includes(cur)) break;
+      chain.push(cur);
+    }
+    const pending = chain.find((o) => this.ledger.task(team.id, o.task)?.state !== 'verificada');
+    return { chain, pending: pending ? pending.task : it.from && !chain.length ? it.fromTask : null };
+  }
+
+  /** «2 commits sin integrar», or «7 commits propios sin integrar y 430 heredados de e1/t11-base (T11)». */
+  _gitAhead(it) {
+    const n = (k, one, many) => `${k} ${k === 1 ? one : many}`;
+    if (!it.from) return `${n(it.ahead, 'commit', 'commits')} sin integrar`;
+    return `${it.own ? `${n(it.own, 'commit propio', 'commits propios')} sin integrar y ` : 'ningún commit propio y '}${n(it.ahead - it.own, 'heredado', 'heredados')} de ${it.from} (T${it.fromTask})`;
+  }
+
   /** «rama t12-audio, 2 commits sin integrar, en su worktree» for the board. */
   _gitLabel(it) {
-    return `${it.branch ? `rama ${it.branch}` : 'worktree'}${it.ahead ? `, ${it.ahead} commit${it.ahead === 1 ? '' : 's'} sin integrar` : it.branch ? `, integrada${it.into ? ` en ${it.into}` : ''}` : ''}${it.path ? `${it.missing ? ', su carpeta ya no existe' : ', con worktree'}` : ''}${it.ready ? `, lista para retirar (quedan ${it.ready} ficheros o carpetas que git ignora)` : ''}`;
+    return `${it.branch ? `rama ${it.branch}` : 'worktree'}${it.ahead ? `, ${this._gitAhead(it)}` : it.branch ? `, integrada${it.into ? ` en ${it.into}` : ''}` : ''}${it.path ? `${it.missing ? ', su carpeta ya no existe' : ', con worktree'}` : ''}${it.ready ? `, lista para retirar (quedan ${it.ready} ficheros o carpetas que git ignora)` : ''}`;
   }
 
   /** Soon after a turn or a task closing: once at a time per team, and not more than every 20 s. */
@@ -2465,11 +2497,22 @@ export class Teams {
           once(`cerrada|${key}`, `T${task.id} está cerrada, pero no he podido retirar ${this._gitLabel(it)}: ${clip(r.out.split('\n').filter(Boolean).at(-1) ?? '', 160)}`);
           continue;
         }
-        const left = [it.ahead ? `${it.ahead} commit${it.ahead === 1 ? '' : 's'} sin integrar` : '', dirty ? `${dirty} cambio${dirty === 1 ? '' : 's'} sin commit en su worktree` : ''].filter(Boolean).join(' y ');
-        once(`cerrada|${key}|${it.ahead}|${dirty}`, `T${task.id} está ${task.state}, pero su ${it.branch ? `rama ${it.branch}` : `worktree ${it.path}`} tiene ${left || 'trabajo que no sé comprobar'}: intégrala con <relevo:integrar tarea="${task.id}"/> si vale; si sobra, díselo al usuario: él la retira desde el tablero`);
+        const left = [it.ahead ? this._gitAhead(it) : '', dirty ? `${dirty} cambio${dirty === 1 ? '' : 's'} sin commit en su worktree` : ''].filter(Boolean).join(it.from ? '; además, ' : ' y ');
+        // Cut from another task's branch: integrating it brings that one's commits along, so that one goes first.
+        const under = this._gitUnder(team, items, it);
+        const how = !it.from ? `intégrala con <relevo:integrar tarea="${task.id}"/> si vale`
+          : under.pending ? `no se puede integrar sola, porque arrastraría el trabajo de T${under.pending}, que no está verificado. Cierra o integra antes T${under.pending}`
+            : `intégrala con <relevo:integrar tarea="${task.id}"/> si vale: entra con lo heredado de ${under.chain.map((o) => `T${o.task}`).join(', ')}, ya verificado`;
+        once(`cerrada|${key}|${it.ahead}|${dirty}`, `T${task.id} está ${task.state}, pero su ${it.branch ? `rama ${it.branch}` : `worktree ${it.path}`} tiene ${left || 'trabajo que no sé comprobar'}: ${how}; si sobra, díselo al usuario: él la retira desde el tablero`);
       }
       // Two for one task, or more worktrees than the team has executors.
       const open = items.filter((it) => it.task && OPEN_STATES.includes(this.ledger.task(team.id, it.task)?.state));
+      // An open task's branch that doesn't start from the integrated work: said when it's made, while rebuilding
+      // it costs nothing, and not a week later when it carries hundreds of commits that aren't its own.
+      for (const it of open) {
+        if (!it.from) continue;
+        once(`apilada|${it.repo}|${it.branch}`, `la rama ${it.branch} de T${it.task} parte de ${it.from} (T${it.fromTask}), que no está integrada, y no de ${it.over}: hereda ${it.ahead - it.own} commit${it.ahead - it.own === 1 ? '' : 's'} que no son suyos y no se podrá integrar por separado. Integra antes T${it.fromTask}, o que ${this.ledger.task(team.id, it.task)?.owner ?? 'su responsable'} la rehaga desde ${it.over}`);
+      }
       const byTask = new Map();
       for (const it of open) byTask.set(it.task, [...(byTask.get(it.task) ?? []), it]);
       for (const [tid, list] of byTask) if (list.length > 1) once(`dos|${tid}|${list.length}`, `T${tid} tiene ${list.length} ramas o worktrees (${list.map((x) => x.branch ?? x.path).join(', ')}): una por tarea; que ${this.ledger.task(team.id, tid)?.owner ?? 'su responsable'} se quede con una`);
@@ -2485,8 +2528,9 @@ export class Teams {
       }
       if (warn.length) {
         const loose = warn.filter((w) => w.includes('no es de ninguna tarea'));
-        const rest = warn.filter((w) => !loose.includes(w));
-        const lines = [...rest, ...(loose.length > 3 ? [`${loose.length} ramas o worktrees no son de ninguna tarea del tablero (${loose.slice(0, 3).map((w) => w.split(' no es de')[0]).join(' · ')}…): el usuario los ve en el tablero y puede retirarlos; las nuevas, con el número de su tarea (t12-…)`] : loose.map((w) => `${w}: las ramas y worktrees llevan el número de su tarea (t12-…)`))];
+        const stacked = warn.filter((w) => w.includes('que no está integrada, y no de'));
+        const rest = warn.filter((w) => !loose.includes(w) && !stacked.includes(w));
+        const lines = [...rest, ...(stacked.length > 2 ? [`${stacked.length} ramas de tareas abiertas parten de la rama de otra tarea sin integrar (${stacked.slice(0, 3).map((w) => w.split(' parte de ')[0].replace(/^la rama /, '')).join(' · ')}…): heredan commits que no son suyos y no se podrán integrar por separado. Integra las tareas terminadas por orden y que las ramas nuevas salgan de la rama de integración`] : stacked), ...(loose.length > 3 ? [`${loose.length} ramas o worktrees no son de ninguna tarea del tablero (${loose.slice(0, 3).map((w) => w.split(' no es de')[0]).join(' · ')}…): el usuario los ve en el tablero y puede retirarlos; las nuevas, con el número de su tarea (t12-…)`] : loose.map((w) => `${w}: las ramas y worktrees llevan el número de su tarea (t12-…)`))];
         team.notes = [...(team.notes ?? []), `Ramas y worktrees: ${lines.join('. ')}.`].slice(-6);
       }
       this._writeBoard(team);
@@ -2511,20 +2555,25 @@ export class Teams {
       const r = await gitops.removeTaskRef(it.repo, { path: it.path, branch: it.branch, into: it.into });
       return `La rama ${it.branch} de T${task.id} no tenía nada sin integrar${r.ok ? `; retirada (${r.done.join(' y ')})` : ''}.`;
     }
+    // Cut from another task's branch that isn't integrated: merging this one would bring that one's commits in
+    // without anyone having decided on them. That one first.
+    const under = it.from ? this._gitUnder(team, this._git.get(team.id).items, it) : null;
+    if (under?.pending) throw new Error(`la rama ${it.branch} de T${task.id} parte de ${it.from} (T${it.fromTask}) y lleva ${it.ahead - it.own} commit${it.ahead - it.own === 1 ? '' : 's'} heredados además de ${it.own === 1 ? 'el suyo' : `los ${it.own} suyos`}: integrarla metería el trabajo de T${under.pending}, que no está verificado. Comprueba y cierra antes T${under.pending}; si esa no vale, pide a ${task.owner} que rehaga esta rama desde ${it.over}`);
+    const along = under?.chain.length ? `, con lo heredado de ${under.chain.map((o) => `T${o.task}`).join(', ')} (ya verificado)` : '';
     await gitops.mergeBranch(it.repo, it.base, it.branch, `T${task.id}: ${clip(task.text.replace(/\s+/g, ' '), 60)} (integrado por Relevo)`);
     const lo = it.path && !it.missing ? await gitops.leftovers(it.path) : { ignored: [] };
     if (lo.ignored.length) {
       (this._gitReady ??= new Map()).set(`${it.repo}|${it.branch}`, lo.ignored.length);
-      this.addLog(team, 'registro', `T${task.id}: rama ${it.branch} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}) integrada en ${it.base}`, 'Relevo', `T${task.id}`);
+      this.addLog(team, 'registro', `T${task.id}: rama ${it.branch} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}${along}) integrada en ${it.base}`, 'Relevo', `T${task.id}`);
       await this.gitScan(team);
       this._memoryChanged();
-      return `Integrado: la rama ${it.branch} de T${task.id} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}) está fusionada en ${it.base}. Su worktree queda hasta que el usuario lo retire desde el tablero, porque tiene ficheros que git ignora (${lo.ignored.slice(0, 3).join(', ')}${lo.ignored.length > 3 ? '…' : ''}).`;
+      return `Integrado: la rama ${it.branch} de T${task.id} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}${along}) está fusionada en ${it.base}. Su worktree queda hasta que el usuario lo retire desde el tablero, porque tiene ficheros que git ignora (${lo.ignored.slice(0, 3).join(', ')}${lo.ignored.length > 3 ? '…' : ''}).`;
     }
     const r = await gitops.removeTaskRef(it.repo, { path: it.path, branch: it.branch, into: it.into });
-    this.addLog(team, 'registro', `T${task.id}: rama ${it.branch} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}) integrada en ${it.base}${r.ok ? '; rama y worktree retirados' : ''}`, 'Relevo', `T${task.id}`);
+    this.addLog(team, 'registro', `T${task.id}: rama ${it.branch} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}${along}) integrada en ${it.base}${r.ok ? '; rama y worktree retirados' : ''}`, 'Relevo', `T${task.id}`);
     await this.gitScan(team);
     this._memoryChanged();
-    return `Integrado: la rama ${it.branch} de T${task.id} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}) está fusionada en ${it.base}${r.ok ? `, y he retirado ${r.done.join(' y ')}` : `; no he podido retirarla: ${clip(r.out, 200)}`}.`;
+    return `Integrado: la rama ${it.branch} de T${task.id} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}${along}) está fusionada en ${it.base}${r.ok ? `, y he retirado ${r.done.join(' y ')}` : `; no he podido retirarla: ${clip(r.out, 200)}`}.`;
   }
 
   /**

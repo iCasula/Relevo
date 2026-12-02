@@ -222,6 +222,67 @@ test("a task's branch cut today from an old commit is that task's: nobody hears 
   assert.doesNotMatch((team.notes ?? []).join('\n'), /no es de ninguna tarea/);
 });
 
+test("a task's branch cut from another task's branch: its own commits are told apart from the inherited ones, and the orchestrator hears when it is made", async () => {
+  const dir = repo();
+  const { teams, team, task } = stand(dir);
+  const t1 = task('base del guardado');
+  const t2 = task('nombres del guardado');
+  const wt1 = taskWorktree(dir, 'e1/t1-base', 2);
+  // The second task starts from the first one's branch, which nobody has integrated: nothing of its own yet.
+  await new Promise((r) => setTimeout(r, 1100)); // the reflog tells which was made first, to the second
+  git(wt1, 'branch', 'e1/t2-nombres');
+  let it = (await teams.gitScan(team)).items.find((x) => x.branch === 'e1/t2-nombres');
+  assert.deepEqual([it.ahead, it.own, it.from, it.fromTask], [2, 0, 'e1/t1-base', 1]);
+  assert.equal((await teams.gitScan(team)).items.find((x) => x.branch === 'e1/t1-base').from, undefined, 'the older one is not cut from the newer');
+  await teams.gitTidy(team);
+  assert.match(team.notes.join('\n'), /la rama e1\/t2-nombres de T2 parte de e1\/t1-base \(T1\), que no está integrada, y no de main: hereda 2 commits que no son suyos[\s\S]*Integra antes T1, o que Ejecutor 1 la rehaga desde main/);
+  team.notes = [];
+  // It works on: one commit of its own over the two it inherits.
+  const wt2 = path.join(dir, '.relevo', 'worktrees', 't2');
+  git(dir, 'worktree', 'add', '-q', wt2, 'e1/t2-nombres');
+  fs.writeFileSync(path.join(wt2, 'nombres.txt'), 'n\n');
+  git(wt2, 'add', '.');
+  git(wt2, 'commit', '-q', '-m', 'nombres');
+  await teams.gitTidy(team);
+  assert.equal(team.notes?.length ?? 0, 0, 'told once, when it was made');
+  it = teams.boardFor(team).git.find((x) => x.branch === 'e1/t2-nombres');
+  assert.deepEqual([it.ahead, it.own, it.from, it.fromTask], [3, 1, 'e1/t1-base', 1]);
+  assert.match(teams.boardText(team), /rama e1\/t2-nombres, 1 commit propio sin integrar y 2 heredados de e1\/t1-base \(T1\)/);
+  assert.match(teams.boardText(team), /rama e1\/t1-base, 2 commits sin integrar/);
+
+  // T2 closes while T1 is still open: it can't go in alone, and Relevo says which one goes first.
+  teams.closeTasks(team, [t2.id], 'verificada', 'ok', 'Orquestador');
+  await teams.gitTidy(team);
+  assert.match(team.notes.join('\n'), /T2 está verificada, pero su rama e1\/t2-nombres tiene 1 commit propio sin integrar y 2 heredados de e1\/t1-base \(T1\): no se puede integrar sola, porque arrastraría el trabajo de T1, que no está verificado\. Cierra o integra antes T1/);
+  await assert.rejects(teams.integrateTask(team, t2.id), /lleva 2 commits heredados además de el suyo: integrarla metería el trabajo de T1, que no está verificado/);
+  assert.equal(git(dir, 'rev-list', '--count', 'main'), '1', 'nothing went into main');
+
+  // T1 verified too: integrating T2 brings both, and says so; then both branches are in main.
+  teams.closeTasks(team, [t1.id], 'verificada', 'ok', 'Orquestador');
+  assert.match(await teams.integrateTask(team, t2.id), /Integrado: la rama e1\/t2-nombres de T2 \(3 commits, con lo heredado de T1 \(ya verificado\)\) está fusionada en main/);
+  assert.equal(fs.existsSync(path.join(dir, 'nombres.txt')), true);
+  assert.equal((await teams.gitScan(team)).items.find((x) => x.branch === 'e1/t1-base')?.ahead ?? 0, 0);
+});
+
+test('integrating the lower task first leaves the upper one with only its own commits', async () => {
+  const dir = repo();
+  const { teams, team, task } = stand(dir);
+  const t1 = task('base');
+  task('encima');
+  const wt1 = taskWorktree(dir, 't1-base', 2);
+  await new Promise((r) => setTimeout(r, 1100));
+  const wt2 = path.join(dir, '.relevo', 'worktrees', 't2-encima');
+  git(wt1, 'worktree', 'add', '-q', wt2, '-b', 't2-encima');
+  fs.writeFileSync(path.join(wt2, 'b.txt'), 'b\n');
+  git(wt2, 'add', '.');
+  git(wt2, 'commit', '-q', '-m', 'encima');
+  teams.closeTasks(team, [t1.id], 'verificada', 'ok', 'Orquestador');
+  await teams.integrateTask(team, t1.id);
+  const it = (await teams.gitScan(team)).items.find((x) => x.branch === 't2-encima');
+  assert.deepEqual([it.ahead, it.from], [1, undefined]);
+  assert.match(teams.boardText(team), /rama t2-encima, 1 commit sin integrar/);
+});
+
 test('deliveries and backups are kept: not tidied, not taken away, and nobody hears about them', async () => {
   for (const b of ['entrega/133-savedata-names', 'entrega/t1620-save-telemetry', 'respaldo/20261201/master-wip', 'Entregas/9', 'release/1.2', 'backup/x']) assert.equal(keptRef(b), true, b);
   for (const b of ['t12-entrega', 'e1/t1627-delta134', 'integration/me1', 'entrega', 'mi-entrega/t3', null]) assert.equal(keptRef(b), false, String(b));
