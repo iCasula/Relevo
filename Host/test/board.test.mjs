@@ -910,3 +910,63 @@ test('an order that names a decision, a milestone or a task by number carries wh
   assert.deepEqual(orderRefLines({ type: 'tarea', to: 'Ejecutor 1', body: 'haz x', hito: '2' }, item.refs, team), [], 'an order with its own text needs no context');
   assert.deepEqual(orderRefLines({ type: 'hecho', quitar: '2', body: '' }, item.refs, team), [{ tag: '#2', text: 'Primera escena' }]);
 });
+
+test('no permission waits: undecided by the orchestrator in two minutes, or by you two minutes after it reached you, it is denied and the agent looks for another way', async () => {
+  const { PERMIT_WAIT, USER_PERMIT_WAIT } = await import('../lib/team.mjs');
+  assert.equal(PERMIT_WAIT, 120);
+  assert.equal(USER_PERMIT_WAIT, 120);
+  const { teams, team, delivered, notices } = stand();
+  const E = teams.host.threads.get('E'), L = teams.host.threads.get('L');
+  const rts = new Map();
+  const rt = (t) => { if (!rts.has(t)) rts.set(t, { isRunning: true, approvals: new Map(), backgroundTasks: [] }); return rts.get(t); };
+  const resolved = [];
+  Object.assign(teams.host, {
+    _rt: rt, _item: (t, id) => t.items.find((i) => i.id === id), _touch() {},
+    accountsById: new Map([['codex', { kind: 'codex' }]]),
+    _resolve: (t, id, opt, answers, note) => { const it = t.items.find((i) => i.id === id); rt(t).approvals.delete(id); resolved.push({ t: t.id, id, opt, note }); it.resolution ??= opt; },
+  });
+  E.accountId = 'codex';
+  const at = 2_000_000;
+  const card = (t, id, extra) => { const it = { id, kind: 'approval', date: at, title: 'Bash: rm -rf /home/x', options: [{ id: 'accept', label: 'Permitir', isAllow: true }, { id: 'decline', label: 'Denegar', isAllow: false }], ...extra }; t.items.push(it); rt(t).approvals.set(id, () => {}); return it; };
+  // With the orchestrator since at: not yet at 119 s, denied at 120.
+  const a = card(E, 'a', { reviewBy: 'Orquestador', reviewAt: at, guard: 'borrado recursivo (rm -r)', critical: true });
+  teams.watchPermits(at + 119);
+  assert.equal(resolved.length, 0);
+  teams.watchPermits(at + 120);
+  assert.deepEqual(resolved.map((r) => [r.id, r.opt]), [['a', 'decline']]);
+  assert.match(resolved[0].note, /Relevo ha denegado esta acción: Orquestador no lo ha decidido en 2 min\. No la repitas: busca otra forma de hacerlo que no la necesite[\s\S]*sigue con el resto de tu tarea/);
+  assert.equal(a.resolution, 'Denegado por Relevo (sin respuesta a tiempo)');
+  assert.equal(delivered.find((d) => d.to === 'Ejecutor 1')?.from.label, 'permiso denegado', 'an agent that is not Claude reads why as a message');
+  assert.match(delivered.find((d) => d.to === 'Orquestador').text, /Relevo ha denegado un permiso de Ejecutor 1 \(borrado recursivo \(rm -r\)\): Orquestador no lo ha decidido en 2 min[\s\S]*no esperes al usuario/);
+  assert.ok(notices.some((n) => /Permiso denegado por Relevo: Orquestador no lo ha decidido en 2 min/.test(n)));
+  // Yours: straight from the guard (a disk's root), counted from when it arrived…
+  card(E, 'b', { guard: 'borrado recursivo (rm -r) sobre la raíz de un disco (/)' });
+  teams.watchPermits(at + 100);
+  assert.equal(resolved.length, 1);
+  teams.watchPermits(at + 121);
+  assert.match(resolved.at(-1).note, /nadie lo ha aprobado en 2 min/);
+  // …or passed on to you by the orchestrator: from when it reached you, not from when it was asked.
+  card(E, 'c', { reviewBy: 'Orquestador', reviewAt: at, escalated: 'Orquestador prefiere que lo decidas tú', escalatedAt: at + 100 });
+  teams.watchPermits(at + 200);
+  assert.equal(resolved.at(-1).id, 'b');
+  teams.watchPermits(at + 221);
+  assert.equal(resolved.at(-1).id, 'c');
+  // The orchestrator's own: denied too, with nobody else to tell. A question is not a permission.
+  card(L, 'd', { guard: 'formateo de disco' });
+  card(E, 'q', { questions: [{ question: '¿Rojo o azul?' }] });
+  const toLead = delivered.filter((d) => d.to === 'Orquestador').length;
+  teams.watchPermits(at + 500);
+  assert.deepEqual(resolved.map((r) => r.id), ['a', 'b', 'c', 'd']);
+  assert.equal(delivered.filter((d) => d.to === 'Orquestador' && d.from.label === 'aviso').length, toLead, 'its own denial needs no notice about someone else');
+});
+
+test('the orchestrator is told it has two minutes and that denying, with an alternative, is the default', () => {
+  const { teams, team, lead, delivered } = stand();
+  const E = teams.host.threads.get('E');
+  Object.assign(teams.host, { _rt: () => ({ isRunning: false, approvals: new Map(), backgroundTasks: [], turnItems: [] }), _item: () => null, _toLead: undefined });
+  teams._toLead = (tm, m, kind, text) => { delivered.push({ to: 'Orquestador', text }); return 'sent'; };
+  const item = { id: 'p', kind: 'approval' };
+  teams._askLead(team, team.members[1], E, item, { command: 'cp a /opt/b' }, { reason: 'escribe fuera de la carpeta del proyecto (/opt/b)' });
+  assert.match(delivered.at(-1).text, /Si no lo ves claro, deniégalo y dile qué hacer en su lugar[\s\S]*Decide en menos de 2 min[\s\S]*Relevo lo deniega solo/);
+  assert.doesNotMatch(delivered.at(-1).text, /Ante la duda, consulta/);
+});

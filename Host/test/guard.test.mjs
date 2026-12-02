@@ -266,3 +266,54 @@ test('code run by an interpreter is judged as code: quoted tool names, heredocs 
   assert.equal(why("python3 - <<'EOF'\nfrom pathlib import Path\nPath('out/x.txt').write_text('hola')\nEOF"), null);
 });
 
+
+test("Python fed a here-string is code: a «'/'» in it is a string, so deleting a temp folder goes to the orchestrator", () => {
+  // What reached the user on 2-dic: a cleanup of /tmp/me1-build/t2004 read as «a disk's root (/)» because of
+  // name.replace('/','-') a few lines above.
+  const cleanup = [
+    'import pathlib,shutil,json',
+    "w=pathlib.Path('/tmp/me1-build/t2004');o=pathlib.Path('/mnt/v/masseffect/me1-sw2/out/t2004')",
+    "for name in ['bank/backend.cpp','worker/worker.cpp']:shutil.copy2(w/name,o/(name.replace('/','-')))",
+    'shutil.rmtree(w)',
+  ].join('\n');
+  for (const sink of ['| wsl -d Ubuntu -- python3 -; python scripts/t2004/publish.py; git add scripts/t2004', '| python -', '| py -3 -']) {
+    const v = checkCommand(`@'\n${cleanup}\n'@ ${sink}`, W);
+    assert.equal(v?.reason, 'borrado recursivo desde código', sink);
+    assert.equal(v.critical, true);
+    assert.equal(v.userOnly, undefined, `${sink}: the orchestrator decides it`);
+  }
+  // Naming a root in the code it deletes is still only yours.
+  for (const root of ["shutil.rmtree('/')", "shutil.rmtree(pathlib.Path('/'))", "shutil.rmtree('/mnt/v')", "shutil.rmtree(r'V:\\\\')", "shutil.rmtree('C:/')"]) {
+    assert.equal(checkCommand(`@'\nimport shutil,pathlib\n${root}\n'@ | python -`, W)?.userOnly, true, root);
+  }
+  // What comes after the code on the line is still read, and the worst of the two counts.
+  assert.equal(checkCommand(`@'\n${cleanup}\n'@ | python -; git push --force origin master`, W)?.userOnly, true);
+  assert.equal(checkCommand(`@'\n${cleanup}\n'@ | python -; Remove-Item -Recurse V:\\`, W)?.userOnly, true);
+  // Code that can start processes may run commands of its own: those are read word by word, as before.
+  assert.equal(checkCommand(`@'\nimport subprocess\nsubprocess.run('rm -rf /', shell=True)\n'@ | python -`, W)?.userOnly, true);
+  // Not code fed to an interpreter: as before.
+  assert.equal(checkCommand(`@'\n${cleanup}\n'@ | python tools\\run.py`, W)?.userOnly, true, 'a script of its own reads the text as data');
+  assert.equal(checkCommand(`@'\n${cleanup}\n'@ | python - | Invoke-Expression`, W)?.userOnly, true);
+  // A heredoc to Python that deletes, followed by a root deletion: the root one is not missed any more.
+  assert.equal(checkCommand(`python3 - <<'EOF'\nimport shutil\nshutil.rmtree('/home/u/proj/build')\nEOF\nrm -rf /`, U)?.userOnly, true);
+  assert.equal(checkCommand(`python3 - <<'EOF'\nimport shutil\nshutil.rmtree('/home/u/proj/build')\nEOF`, U)?.reason, 'borrado recursivo desde código');
+});
+
+test('deleting inside /tmp is allowed by itself; /tmp itself, a wildcard right under it, «..» or a variable are not', () => {
+  for (const cmd of [
+    'rm -rf /tmp/me1-build/t2004',
+    'wsl -d Ubuntu -- rm -rf /tmp/me1-build/t2004 /tmp/me1-build/t2005',
+    "wsl -d Ubuntu -- bash -lc 'rm -rf /tmp/me1-build/t2004'",
+    'rm -rf /tmp/me1-build/*.o',
+    "@'\nimport shutil\nshutil.rmtree('/tmp/me1-build/t2004')\n'@ | wsl -d Ubuntu -- python3 -",
+    "python3 - <<'EOF'\nimport shutil,pathlib\nshutil.rmtree(pathlib.Path('/tmp/me1-build/x'))\nEOF",
+  ]) assert.equal(checkCommand(cmd, W), null, cmd);
+  assert.equal(checkCommand('rm -rf /tmp/me1-build/t2004', U), null);
+  // Not all of it in /tmp, or not known before it runs: as before (the orchestrator decides).
+  for (const cmd of ['rm -rf /tmp', 'rm -rf /tmp/*', 'rm -rf /tmp/../home/icasula/x', 'rm -rf /tmp/me1-build build', 'rm -rf $TMPDIR/x', 'rm -rf /tmp/x /home/icasula/e2', 'find /tmp/x -delete']) {
+    assert.ok(checkCommand(cmd, U)?.critical, cmd);
+  }
+  // Code: only when every deletion names a temp folder; a variable may hold anything.
+  assert.equal(checkCommand("@'\nimport shutil\nw='/tmp/x'\nshutil.rmtree(w)\n'@ | python -", W)?.reason, 'borrado recursivo desde código');
+  assert.equal(checkCommand("@'\nimport shutil\nshutil.rmtree('/tmp/x')\nshutil.rmtree('/home/icasula/y')\n'@ | python -", W)?.reason, 'borrado recursivo desde código');
+});

@@ -2,7 +2,8 @@
 //
 // With «Acceso total» the agents never ask. The guard keeps that speed for ordinary work (building, editing
 // and running things inside the project) and stops what can't be undone:
-// - recursive or mass deletions (rm -r, find -delete, del /s, Remove-Item -Recurse, rmdir /s, rimraf…);
+// - recursive or mass deletions (rm -r, find -delete, del /s, Remove-Item -Recurse, rmdir /s, rimraf…), except
+//   inside a temp folder (/tmp, this machine's own), named in full;
 // - git commands that throw work away (clean -f, reset --hard, checkout/restore of everything, push --force…);
 // - formatting disks;
 // - deleting, moving or writing outside the project folder (its worktrees and the temp folder are fine);
@@ -92,7 +93,13 @@ const PUSH_WORD = /\b(?=git\s+push\b)/gi;
 const DISK_ANY = /(?:^|[^\w-])(?:mkfs[\w.]*|diskpart(?:\.exe)?|Format-Volume|Clear-Disk|Initialize-Disk)(?![\w-])|(?:^|[^\w-])format(?:\.com)?\s+[a-zA-Z]:/i;
 const CODE_LAUNCH = new RegExp(`${STARTS_PROCESS.source}|child_process|\\bspawn(?:Sync)?\\s*\\(|\\bexecSync\\b|\\bsystem\\s*\\(|\\bpopen\\b|shell_exec|proc_open|passthru|Process\\.Start|Start-Process|%x[\\[({]|\\bDeno\\.(?:run|Command)|\\bBun\\.spawn`, 'i');
 const CODE_DELETE = /shutil\.rmtree|\brimraf\b|fs\.rm(?:Sync)?\([^)]*recursive|Directory\.Delete\([^)]*true/;
+// Code that deletes a disk's root by name («shutil.rmtree('/')», «rmSync('C:\\', …)»): that one is still only yours.
+const CODE_ROOT_DELETE = /(?:rmtree|rimraf|rmSync|rm|Directory\.Delete|remove_tree)\s*\(\s*(?:(?:pathlib\.)?Path\(\s*)?[rRbBuU]?(["'`])(?:\/+|\/mnt(?:\/[a-zA-Z])?\/?|[A-Za-z]:(?:\\{1,2}|\/)?)\1/;
 const INTERPRETER = String.raw`(?:python[\d.]*|py|node|deno|bun|perl|ruby|php)(?:\.exe)?`;
+// A PowerShell here-string piped straight to an interpreter that reads its program from there («@'…'@ | python -»,
+// also through «wsl … --»), with nothing after it but the next command: not a script file of its own, nor its
+// output piped on (to Invoke-Expression, say).
+const PIPED_TO_CODE = new RegExp(String.raw`^[ \t]*\|[ \t]*(?:wsl(?:\.exe)?[ \t]+(?:(?:-d|--distribution|-u|--user|--cd)[ \t]+\S+[ \t]+)*(?:--|-e|--exec)[ \t]+)?${INTERPRETER}(?:[ \t]+-[\w.]*)*[ \t]*(?:$|;|&&|\|\|)`, 'i');
 const FEEDS_CODE = new RegExp(String.raw`(?:^|[\s;&|(])${INTERPRETER}(?:[ \t]+-[\w.-]*)*[ \t]*$`, 'i');
 const FEEDS_SHELL = /(?:^|[\s;&|(])(?:bash|sh|zsh|dash|ksh)(?:[ \t]+-[\w-]+)*[ \t]*$/;
 const ONE_LINER = new RegExp(String.raw`(?:^|[\s;&|(])${INTERPRETER}\b[^\n]*?[ \t]-(?:c|e|r)[ \t]+([^\n]+)`, 'gi');
@@ -209,6 +216,39 @@ function words(text) {
   return [...String(text).matchAll(/"([^"]*)"|'([^']*)'|(\S+)/g)].map((m) => m[1] ?? m[2] ?? m[3]);
 }
 
+/**
+ * The temp folders, where deleting is allowed by itself: WSL's and Linux's /tmp and this machine's own. What
+ * other programs keep there is theirs, so the folder itself, a wildcard right under it or «..» never count.
+ */
+const tempRoots = () => [...new Set(['/tmp', os.tmpdir(), process.env.TEMP, process.env.TMP].filter(Boolean))];
+function inTemp(p, platform) {
+  if (!/^(?:\/|[A-Za-z]:[\\/])/.test(p)) return false;
+  const n = normalize(p, platform);
+  return tempRoots().some((r) => {
+    const root = normalize(r, platform);
+    const sep = root.includes('\\') ? '\\' : '/';
+    if (!root || n === root || !n.startsWith(root.endsWith(sep) ? root : root + sep)) return false;
+    const rest = n.slice(root.length).split(/[\\/]/).filter(Boolean);
+    return rest.length > 0 && !/[*?[\]]/.test(rest[0]) && !rest.includes('..');
+  });
+}
+const TEMP_DELETE = /^(?:sudo\s+)?(?:rm|rmdir|rd|del|erase|Remove-Item|ri)\b/i;
+/** A plain deletion (rm, Remove-Item, rd…) whose every target is spelled out and inside a temp folder. */
+function deletesOnlyTemp(part, platform) {
+  if (!TEMP_DELETE.test(part) || /[$`]|%\w+%/.test(part)) return false;
+  const targets = words(part).slice(1).filter((w) => !w.startsWith('-') && !/^\/[A-Za-z]$/.test(w));
+  return targets.length > 0 && targets.every((p) => inTemp(p, platform));
+}
+const CODE_DELETE_CALL = /(?:shutil\.rmtree|\brimraf|fs\.rm(?:Sync)?|Directory\.Delete)\s*\(/g;
+/** Code whose every recursive deletion names, as a literal, a folder inside a temp folder: «shutil.rmtree('/tmp/x')». */
+function codeDeletesOnlyTemp(body, platform) {
+  const calls = [...String(body).matchAll(CODE_DELETE_CALL)];
+  return calls.length > 0 && calls.every((m) => {
+    const arg = /^\s*(?:(?:pathlib\.)?Path\(\s*)?[rRbBuU]?(["'`])([^"'`\n]+)\1/.exec(body.slice(m.index + m[0].length));
+    return !!arg && inTemp(arg[2], platform);
+  });
+}
+
 // «/» is a root on Windows too: through WSL it's the whole Linux disk.
 const isRoot = (p, platform) => { const n = normalize(p, platform); return /^[a-z]:\\$/.test(n) || n === '/' || /^\/+$/.test(String(p).trim()) || /^\/mnt(?:\/[a-z])?\/?$/.test(String(p).trim()); };
 
@@ -226,18 +266,40 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
   let formats = false, deletes = false;
   // A heredoc's lines are text going into a file, not commands: «cat >> notes.md <<'EOF'» is judged, its body isn't.
   // Fed to a shell they are commands, judged line by line; fed to an interpreter they are code, judged as code.
-  const flat = whole.replace(HEREDOC, (all, q, tag, tail, body, at) => {
+  let rootInCode = false;
+  const launched = []; // the strings a program that can start processes may hand to a shell: «subprocess.run('rm -rf x', shell=True)»
+  const asCode = (body) => {
+    formats ||= codeFormats(body); deletes ||= CODE_DELETE.test(body) && !codeDeletesOnlyTemp(body, platform); rootInCode ||= CODE_ROOT_DELETE.test(body);
+    if (STARTS_PROCESS.test(body)) for (const m of body.matchAll(/(["'])((?:\\.|(?!\1)[^\\\n])*)\1/g)) if (/\s/.test(m[2])) launched.push(m[2]);
+  };
+  let flat = whole.replace(HEREDOC, (all, q, tag, tail, body, at) => {
     const head = whole.slice(whole.lastIndexOf('\n', at) + 1, at);
     if (FEEDS_SHELL.test(head)) return `<<${q}${tag}${q}${tail}\n${body}`;
-    if (FEEDS_CODE.test(head)) { formats ||= codeFormats(body); deletes ||= CODE_DELETE.test(body); }
+    if (FEEDS_CODE.test(head)) asCode(body);
     return `<<${q}${tag}${q}${tail}`;
+  });
+  // The same for a PowerShell here-string piped to an interpreter: what it holds is code, not commands, and a
+  // «'/'» in it («name.replace('/','-')») is a string, not a disk's root. Code that can start a process may run
+  // commands of its own, so that one is still read word by word as well.
+  flat = flat.replace(HERE_STRING, (all, body, tail) => {
+    if (!PIPED_TO_CODE.test(tail)) return all;
+    asCode(body);
+    return STARTS_PROCESS.test(body) ? all : `@'\n'@${tail}`;
   });
   for (const m of whole.matchAll(/@(['"])[ \t]*\r?\n([\s\S]*?)\r?\n\1@/g)) formats ||= codeFormats(m[2]);
   for (const m of whole.matchAll(ONE_LINER)) formats ||= codeFormats(m[1]);
   if (formats) return { reason: 'formateo de disco', critical: true, userOnly: true };
-  if (deletes) return { reason: 'borrado recursivo desde código', critical: true };
+  if (rootInCode) return { reason: 'borrado recursivo desde código sobre la raíz de un disco', critical: true, userOnly: true };
+  // Deleting from code goes to the orchestrator, but not before the rest of the command is read: what comes after
+  // it on the line («; git push --force», «rm -rf /mnt/v») may be only yours.
+  let fromCode = deletes ? { reason: 'borrado recursivo desde código', critical: true } : null;
+  for (const str of launched.slice(0, 200)) {
+    const v = checkCommand(str, { roots, cwd, platform });
+    if (v?.userOnly) return v;
+    if (v?.critical && !fromCode) fromCode = v;
+  }
   const cmd = quietMentions(flat).trim();
-  if (!cmd) return null;
+  if (!cmd) return fromCode;
   // A wrapper's inner command counts too: bash -lc '…', powershell -Command "…", wsl -- …, cmd /c …
   // Each part is judged from the folder the command's own «cd» left it in (a wrapper's «cd» stays inside it).
   let here = cwd;
@@ -265,6 +327,8 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
       // The project or a whole work folder (or what holds them): only you.
       const whole = paths.find((p) => roots.some((r) => inside(r, [p], platform)));
       if (whole) return { reason: `${why} de una carpeta de trabajo entera (${whole})`, critical: true, userOnly: true };
+      // Inside a temp folder, named in full: allowed (what's there is disposable by definition).
+      if (deletesOnlyTemp(part, platform)) break;
       return { reason: why, critical: true, userOnly: USER_ONLY.has(why) || undefined };
     }
     const deletes = DELETE_VERB.test(part);
@@ -297,7 +361,7 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
       }
     }
   }
-  return null;
+  return fromCode;
 }
 
 const FILE_TOOLS = new Set(['Write', 'Edit', 'MultiEdit', 'NotebookEdit']);

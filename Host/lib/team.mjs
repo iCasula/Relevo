@@ -128,7 +128,14 @@ const QUIET = Math.min(20, IDLE_NUDGE / 3);
 /** Orders that are messages for someone (the rest only change the team's memory). */
 const MESSAGE_ORDERS = ['tarea', 'urgente', 'investigar', 'respuesta', 'integrar', 'fin', 'aprobar', 'denegar', 'consultar'];
 /** A permission the orchestrator hasn't decided in this long (seconds) goes to you. */
-export const PERMIT_WAIT = Number(process.env.RELEVO_PERMIT_WAIT ?? 600);
+/**
+ * Nothing waits long for a permission: the orchestrator has PERMIT_WAIT (seconds) to decide one, and one that's
+ * yours (a disk, or one it passed on) waits USER_PERMIT_WAIT for you. Past that, Relevo denies it and the agent
+ * looks for a way that doesn't need it: the team never stands still waiting for someone to say yes.
+ */
+export const PERMIT_WAIT = Number(process.env.RELEVO_PERMIT_WAIT ?? 120);
+export const USER_PERMIT_WAIT = Number(process.env.RELEVO_USER_PERMIT_WAIT ?? 120);
+const mins = (s) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
 /** An orchestrator's turn with no output for this long (seconds), while someone waits for it, is cut (0: never). */
 export const LEAD_STALL = Number(process.env.RELEVO_LEAD_STALL ?? 600);
 /** How long after its renewal an orchestrator with nothing on its way picks up by itself (ms). */
@@ -399,7 +406,7 @@ Auditor: si te llega «[Auditor · auditoría]», es una revisión independiente
 Permisos: cuando un agente necesita permiso (escribir fuera de la carpeta del proyecto, un comando que su modo no deja pasar, o un borrado o descarte de git que Relevo ha detenido), Relevo te lo pasa como «[${executors[0]?.name ?? 'Ejecutor 1'} · permiso]» con el comando entero, y el agente queda parado hasta que decidas. Los borrados apruébalos solo si tienes claro que lo que se pierde sobra (salidas de compilación, temporales, logs, copias que se regeneran, dentro del proyecto) y encaja con su tarea; si no lo ves claro, no se lo pases al usuario: deniégalo diciéndole que busque otra forma o que lo anote en ${DECISIONS_DIR}/${PENDING_DELETES} para limpiarlo en otro momento. ${team.leadForcePush ? 'Un git push --force también lo decides tú: apruébalo solo si reescribe la rama de trabajo de la tarea de ese agente con commits suyos rehechos; nunca la rama principal, una de integración, de entrega o de respaldo. Formatear discos o tocar la raíz de un disco van siempre directos al usuario.' : 'Formatear discos, tocar la raíz de un disco o un git push --force van siempre directos al usuario.'}
 <relevo:aprobar para="${executors[0]?.name ?? 'Ejecutor 1'}"/>  si encaja con su tarea y sus rutas son las del proyecto o las herramientas que ya usa el equipo.
 <relevo:denegar para="${executors[0]?.name ?? 'Ejecutor 1'}">por qué y qué hacer en su lugar</relevo:denegar>  si no debe hacerlo.
-<relevo:consultar para="${executors[0]?.name ?? 'Ejecutor 1'}">qué te preocupa</relevo:consultar>  se lo pasa al usuario: si sobrescribe o pierde datos, toca el sistema (instalar, configurar, registro, servicios), publica o envía algo fuera (git push a otro remoto, subidas), usa credenciales o dinero, o si no entiendes para qué lo necesita. Ante la duda, consulta (salvo los borrados: esos los resuelves tú, como se dice arriba).
+<relevo:consultar para="${executors[0]?.name ?? 'Ejecutor 1'}">qué te preocupa</relevo:consultar>  se lo pasa al usuario, solo si no hay ninguna alternativa: credenciales, dinero, instalar o configurar el sistema. Ante la duda, deniégalo y da una alternativa. Ningún permiso espera: decide en menos de ${mins(PERMIT_WAIT)}; si no, o si el usuario no responde en ${mins(USER_PERMIT_WAIT)}, Relevo lo deniega y el agente busca otra forma.
 
 Cómo funciona la entrega: a un agente a mitad de un turno solo le llega lo urgente (y la respuesta a una duda suya); lo demás queda pendiente: cuando termine, te llega su informe con tu orden pendiente al lado, y si no le das otra en esa respuesta, Relevo se la entrega tal cual. Al final de cada mensaje que recibes, «Qué ha sido de tus mensajes» te dice si cada orden se entregó, está en cola o pendiente: no supongas que algo llegó sin verlo ahí. Relevo te enviará los informes, dudas y bloqueos de cada agente con su nombre delante («[${executors[0]?.name ?? 'Ejecutor 1'} · informe]», «… · pregunta») y al final el estado del equipo: de cada uno si trabaja (desde cuándo y en qué), espera un trabajo en segundo plano, está libre, BLOQUEADO esperando al usuario o SIN CUOTA (y cuándo retoma), y cuántos mensajes tuyos le esperan. A quien está SIN CUOTA o BLOQUEADO no le sirve una orden nueva: reparte su trabajo urgente a otro o espera. Reglas:
 - No acuses recibo ni contestes a informes de progreso («compilando…», «sigo con…»): si no hay nada nuevo que pedir, responde sin órdenes y espera.
@@ -1071,7 +1078,7 @@ export class Teams {
       `<relevo:denegar para="${name}">por qué y qué hacer en su lugar</relevo:denegar>`,
       `<relevo:consultar para="${name}">qué te preocupa</relevo:consultar>`,
       '```',
-      'Apruébalo si encaja con su tarea y sus rutas son las del proyecto o las herramientas que ya usa el equipo. Consulta al usuario si sobrescribe o pierde datos, toca el sistema, publica o envía algo fuera, usa credenciales, o si no ves para qué lo necesita. Ante la duda, consulta.',
+      `Apruébalo si encaja con su tarea y sus rutas son las del proyecto o las herramientas que ya usa el equipo. Si no lo ves claro, deniégalo y dile qué hacer en su lugar: esa es la respuesta por defecto. Consulta al usuario solo lo que no tenga ninguna alternativa (credenciales, dinero, instalar o configurar el sistema). Decide en menos de ${mins(PERMIT_WAIT)}: pasado ese tiempo, o ${mins(USER_PERMIT_WAIT)} después si se lo pasas al usuario y no responde, Relevo lo deniega solo.`,
     ]).filter((x) => x !== null).join('\n');
     // Marked first: the team's status that goes with it already reads «waiting for the orchestrator».
     item.reviewBy = lead.name;
@@ -1102,30 +1109,56 @@ export class Teams {
     const t = h.threads.get(member.threadId);
     if (!t) return;
     item.escalated = why;
+    item.escalatedAt = Date.now() / 1000;
     t.attention = { kind: 'guard', text: `${why}: ${clip(String(item.output || item.title || '').replace(/\s+/g, ' '), 160)}`, at: Date.now() / 1000 };
     h._rt(t).statusLine = 'Esperando tu permiso…';
     h._touch(t, item);
-    h._push(t, `${member.name} necesita tu permiso`, clip(`${why}. ${String(item.output || item.title || '').replace(/\s+/g, ' ')}`, 300), 'guard');
+    h._push(t, `${member.name} necesita tu permiso`, clip(`${why}. Si no respondes en ${mins(USER_PERMIT_WAIT)}, se deniega y busca otra forma. ${String(item.output || item.title || '').replace(/\s+/g, ' ')}`, 300), 'guard');
     h._changed(t);
     h._broadcastSnapshot();
   }
 
-  /** Permissions the orchestrator hasn't decided in PERMIT_WAIT go to you. */
+  /**
+   * Permissions that wait too long are denied, never left waiting: one the orchestrator hasn't decided in
+   * PERMIT_WAIT, and one that's yours (Relevo sent it to you, or the orchestrator passed it on) after
+   * USER_PERMIT_WAIT. The agent is told to find a way that doesn't need it, and the orchestrator hears it.
+   */
   watchPermits(nowS = Date.now() / 1000) {
     const h = this.host;
     for (const team of this.list) {
+      if (team.status === 'done') continue;
       const lead = team.members.find((m) => m.role === 'orchestrator');
       for (const m of team.members) {
-        for (const it of this._permits(m)) {
-          if ((it.reviewAt ?? 0) > nowS - PERMIT_WAIT) continue;
-          const why = `${lead?.name ?? 'El orquestador'} no lo ha decidido en ${Math.round(PERMIT_WAIT / 60)} min`;
-          this._escalate(team, m, it, why);
-          const t = h.threads.get(m.threadId);
-          h._append(t, { id: h._uuid(), kind: 'notice', text: `${why}: te toca a ti` });
-          h._changed(t);
+        const t = h.threads.get(m.threadId);
+        if (!t) continue;
+        for (const id of [...h._rt(t).approvals.keys()]) {
+          const it = h._item(t, id);
+          if (!it || it.kind !== 'approval' || it.resolution || it.questions?.length) continue;
+          const lead_ = it.reviewBy && !it.escalated;
+          const since = lead_ ? it.reviewAt : it.escalatedAt ?? it.date;
+          const wait = lead_ ? PERMIT_WAIT : USER_PERMIT_WAIT;
+          if (!since || nowS - since < wait) continue;
+          this._denyPermit(team, m, t, it, lead_ ? `${lead?.name ?? 'El orquestador'} no lo ha decidido en ${mins(wait)}` : `nadie lo ha aprobado en ${mins(wait)}`);
         }
       }
     }
+  }
+
+  /** A permission nobody approved in time: denied, the agent sent to another way, the orchestrator told. */
+  _denyPermit(team, m, t, it, why) {
+    const h = this.host;
+    const lead = team.members.find((x) => x.role === 'orchestrator');
+    const pick = (it.options ?? []).find((x) => !x.isAllow);
+    const pending = it.critical ? this._pendingDeletesFile(team) : null;
+    const note = `Relevo ha denegado esta acción: ${why}. No la repitas: busca otra forma de hacerlo que no la necesite${pending ? ` (si es un borrado, puedes anotarlo en ${pending} con la ruta, el número de ficheros y el tamaño, para limpiarlo en otro momento)` : ''}. Si de verdad no la hay, sigue con el resto de tu tarea y dilo en tu informe.`;
+    h._resolve(t, it.id, pick?.id ?? 'deny', null, note);
+    it.resolution = 'Denegado por Relevo (sin respuesta a tiempo)';
+    h._touch(t, it);
+    if (h.accountsById?.get(t.accountId)?.kind !== 'claude') this._deliver(team, m, note, { name: 'Relevo', role: 'relevo', label: 'permiso denegado' });
+    h._append(t, { id: h._uuid(), kind: 'notice', text: `Permiso denegado por Relevo: ${why}. El agente buscará otra forma` });
+    h._changed(t);
+    const what = clip(String(it.guard ?? it.title ?? it.output ?? '').replace(/\s+/g, ' '), 160);
+    if (lead && m !== lead) this._deliver(team, lead, `Relevo ha denegado un permiso de ${m.name} (${what}): ${why}. Le he dicho que busque otra forma que no lo necesite. Si crees que esa operación es imprescindible, dale una alternativa concreta; no esperes al usuario.`, { name: 'Relevo', role: 'relevo', label: 'aviso' });
   }
 
   /**

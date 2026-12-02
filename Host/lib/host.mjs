@@ -1791,7 +1791,7 @@ export class Host {
       if (held && (!held.userOnly || this.teams.leadDecidesPush(t, held)) && this.teams.onApproval(t, it, req, held)) { this._changed(t); return; }
       if (held) {
         t.attention = { kind: 'guard', text: `${held.reason}: ${String(req.command ?? req.title ?? '').slice(0, 160)}`, at: now() };
-        this._push(t, `Relevo ha detenido una acción · ${t.team?.name ?? t.title}`, `${held.reason}. Decide tú si se hace.`, 'guard');
+        this._push(t, `Relevo ha detenido una acción · ${t.team?.name ?? t.title}`, `${held.reason}. Decide tú si se hace${t.team ? ' (si no respondes en 2 min, se deniega y busca otra forma)' : ''}.`, 'guard');
         this._changed(t);
         this._broadcastSnapshot();
         return;
