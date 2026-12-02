@@ -1,0 +1,51 @@
+// How the window draws the orchestrator's orders: the very code of ui/app.mjs (the part that folds orders),
+// run here with the page's own markdown and icons. app.mjs itself needs a browser; this slice doesn't.
+
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import path from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { esc, markdown } from '../ui/markdown.mjs';
+import { icon } from '../ui/icons.mjs';
+import { orderRefLines } from '../ui/state.mjs';
+
+const src = fs.readFileSync(path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'ui', 'app.mjs'), 'utf8');
+const from = src.indexOf('// MARK: - Orders between agents, folded');
+const to = src.indexOf('/**\n * A message between agents:');
+assert.ok(from > 0 && to > from, 'the orders part of app.mjs is where this test expects it');
+const team = {
+  id: 'T', members: [{ name: 'Orquestador', role: 'orchestrator' }, { name: 'Ejecutor 4', role: 'executor' }],
+  decisions: [{ id: 795, text: '/switch/ conserva solo la referencia vigente y los NRO de la guía de pruebas activa.', pinned: true }],
+  milestones: [{ id: 93, text: 'F0: recompilar runtime y renderer' }],
+  board: { open: [{ id: 1958, owner: 'Ejecutor 2', text: 'Recompila la base del 133' }], closed: [] },
+};
+const app = { expandedItems: new Set() };
+const { replyHTML } = new Function('esc', 'markdown', 'icon', 'app', 'current', 'teamOf', 'orderRefLines',
+  `${src.slice(from, to)}\nreturn { replyHTML };`)(esc, markdown, icon, app, () => ({ summary: { team: { id: 'T' } } }), () => team, orderRefLines);
+const text = (html) => html.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+
+test('«soltar 659» and «fijar 795» show the rule they are about, also the one already retired', () => {
+  const html = replyHTML('Sustituyo la regla.\n\n<relevo:soltar>659</relevo:soltar>\n\n<relevo:fijar>795</relevo:fijar>', 'm1', null,
+    { d: { 659: 'Mover a /switch/old/ los NRO ya demostrados deprecados.' } }, team);
+  assert.match(text(html), /Soltar #659 #659 Mover a \/switch\/old\/ los NRO ya demostrados deprecados\./);
+  assert.match(text(html), /Fijar #795 #795 \/switch\/ conserva solo la referencia vigente/);
+  assert.equal((html.match(/class="order-ref"/g) ?? []).length, 2);
+  assert.doesNotMatch(html, /order-body/, 'the bare number is not something to unfold');
+  assert.equal((html.match(/class="order-head"[^>]* disabled/g) ?? []).length, 2);
+});
+
+test('closing a task, marking a milestone and moving a task say which ones; an order with its own text stays as it was', () => {
+  const html = replyHTML('<relevo:cerrar tarea="1958">hash comprobado</relevo:cerrar><relevo:hecho>93</relevo:hecho><relevo:hito tarea="1958">93</relevo:hito><relevo:hecho quitar="93"/><relevo:tarea para="Ejecutor 4" hito="93">Sube F1a por FTP.</relevo:tarea>', 'm2', null, null, team);
+  const t = text(html);
+  assert.match(t, /Cerrar T1958 hash comprobado T1958 Ejecutor 2: Recompila la base del 133/);
+  assert.match(t, /Hecho #93 #93 F0: recompilar runtime y renderer/);
+  assert.match(t, /T1958 pasa de hito T1958, → #93 T1958 Ejecutor 2: Recompila la base del 133 → #93 F0: recompilar/);
+  assert.match(t, /Hito de nuevo pendiente #93 #93 F0: recompilar/);
+  assert.match(t, /Tarea → Ejecutor 4 · #93 Sube F1a por FTP\.$/);
+  assert.equal((html.match(/class="order-ref"/g) ?? []).length, 4, 'the task with its own text has no context line');
+  // Nothing known about a number (an old message, a decision long gone): the order as before, its number to unfold.
+  const bare = replyHTML('<relevo:fijar>12</relevo:fijar>', 'm3', null, null, team);
+  assert.doesNotMatch(bare, /order-ref/);
+  assert.match(text(bare), /Fijar 12/);
+});

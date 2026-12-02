@@ -9,6 +9,7 @@ import {
   connect, post, sendTo, request, createThread, Client, uuid, shortTokens, usd, pct, reset, relative, clock, fullDate, usageColor, effortName, MODES,
   PLAN_SUMMARY, copyText,
 } from './core.mjs';
+import { orderRefLines } from './state.mjs';
 import * as sheets from './sheets.mjs';
 import { usageBar, statusLabel, imageData, running } from './widgets.mjs';
 
@@ -642,7 +643,7 @@ function itemHTML(hostId, it, header) {
       const author = header && acct ? `<div class="author">${badge(acct, 14)}<b>${esc(acct.name)}</b><span class="m">${esc(modelName(acct, it.model))}</span>${timeHTML(it.date)}</div>` : '';
       // Every message carries its time (the first of a turn in its header): you can tell an agent that's stuck.
       const when = !author && it.date ? `<div class="msg-when">${timeHTML(it.date)}</div>` : '';
-      return `${author}${replyHTML(it.text, it.id, teamRoles(hostId))}${imagesHTML(hostId, it.text, it.id)}${when}`;
+      return `${author}${replyHTML(it.text, it.id, teamRoles(hostId), it.refs, teamNow(hostId))}${imagesHTML(hostId, it.text, it.id)}${when}`;
     }
     case 'reasoning':
       return `<div><button class="toggle-row" data-toggle-item="${esc(it.id)}">${icon('brain', { size: 11 })}Razonamiento${icon(open ? 'chevron.down' : 'chevron.right', { size: 9 })}</button>${open ? `<div class="reasoning-body">${esc(it.text)}</div>` : ''}</div>`;
@@ -684,7 +685,9 @@ function orderLabel(x) {
   if (x.type === 'cerrar') return `${/descart/i.test(x.estado ?? '') ? 'Descartar' : 'Cerrar'}${x.tarea ? ` T${x.tarea.replace(/^T/i, '')}` : ''}`;
   if (x.type === 'integrar' && x.tarea) return `Integrar T${x.tarea.replace(/^T/i, '')}`;
   if ((x.type === 'pausar' || x.type === 'reanudar') && x.tarea) return `${label} T${x.tarea.replace(/^T/i, '')}`;
+  if (x.type === 'hito' && x.tarea) return `T${x.tarea.replace(/^T/i, '')} pasa de hito`;
   if (x.type === 'hito' && x.padre) return `Subhito del #${x.padre}`;
+  if (x.type === 'hecho' && x.quitar) return 'Hito de nuevo pendiente';
   return `${label}${x.to ? ` → ${x.to}` : ''}${x.type === 'tarea' && x.hito ? ` · #${x.hito}` : ''}`;
 }
 /** The role of whoever an order goes to: from the team when the name is known, else from the name or the kind. */
@@ -693,6 +696,7 @@ function recipientRole(o, roles) {
   if (o.type === 'auditor' || /^auditor/.test(to)) return 'auditor';
   return roles?.get(to) ?? (/investig/.test(to) || o.type === 'investigar' ? 'researcher' : /orquest/.test(to) || !to ? 'orchestrator' : 'executor');
 }
+const teamNow = (hostId) => { const id = current().summary?.team?.id; return id ? teamOf(hostId, id) : null; };
 const teamRoles = (hostId) => {
   const id = current().summary?.team?.id;
   const team = id && teamOf(hostId, id);
@@ -713,7 +717,7 @@ function orderSegments(text) {
     prose(m.index);
     const to = ORDER_TO.exec(m[2] ?? '');
     const attr = (name) => { const a = new RegExp(`\\b${name}\\s*=\\s*(?:["“']([^"”']+)["”']|([^\\s"”'>/]+))`, 'i').exec(m[2] ?? ''); return (a?.[1] ?? a?.[2])?.trim(); };
-    out.push({ type: m[1].toLowerCase().replace('ó', 'o'), to: (to?.[1] ?? to?.[2])?.trim(), body: (m[3] ?? '').trim(), tarea: attr('tarea'), estado: attr('estado'), padre: attr('padre'), hito: attr('hito') });
+    out.push({ type: m[1].toLowerCase().replace('ó', 'o'), to: (to?.[1] ?? to?.[2])?.trim(), body: (m[3] ?? '').trim(), tarea: attr('tarea'), estado: attr('estado'), padre: attr('padre'), hito: attr('hito'), quitar: attr('quitar') });
     cursor = m.index + m[0].length;
   }
   if (!out.some((x) => x.type)) return null;
@@ -737,7 +741,7 @@ function folded(text) {
 /** An agent's reply with each order folded to one line (tap to read the whole order). */
 /** As the host's ORDER_FLOOD: more orders of one kind in a message is a loop. */
 const ORDER_FLOOD = 20;
-function replyHTML(text, id, roles) {
+function replyHTML(text, id, roles, refs = null, team = null) {
   const segs = orderSegments(text);
   if (!segs) return `<div class="md">${markdown(text)}</div>`;
   // An order repeated over and over (a model stuck in a loop): one line saying so, not hundreds of cards.
@@ -761,9 +765,15 @@ function replyHTML(text, id, roles) {
     const sym = x.type === 'cerrar' && /descart/i.test(x.estado ?? '') ? 'xmark.circle' : sym0;
     const label = orderLabel(x);
     const cls = memo ? 'memo' : ask ? 'msg ask' : x.type === 'urgente' ? 'msg urgent' : `msg r-${recipientRole(x, roles)}`;
-    const head = `<button class="order-head" data-toggle-item="${esc(key)}"${x.body && !ask ? '' : ' disabled'}>${icon(sym, { size: 12, cls: 'sym' })}<b>${esc(label)}</b>`
-      + `${!open && x.body ? `<span class="pv">${esc(previewLine(x.body))}</span>` : '<span class="grow"></span>'}${x.body && !ask ? icon(open ? 'chevron.down' : 'chevron.right', { size: 9, cls: 'chev' }) : ''}</button>`;
-    return `<div class="order ${cls}">${head}${open && x.body ? `<div class="md order-body">${markdown(x.body)}</div>` : ''}</div>`;
+    // An order that only names what it's about by number («fijar 795»): what that is goes right under it, always
+    // in sight; its body, just the number, adds nothing to unfold.
+    const about = orderRefLines(x, refs, team);
+    const bare = about.length > 0 && /^[\s#,yTt\d]*$/.test(x.body);
+    const body = bare ? '' : x.body;
+    const head = `<button class="order-head" data-toggle-item="${esc(key)}"${body && !ask ? '' : ' disabled'}>${icon(sym, { size: 12, cls: 'sym' })}<b>${esc(label)}</b>`
+      + `${!open && body ? `<span class="pv">${esc(previewLine(body))}</span>` : bare ? `<span class="pv">${esc(about.map((a) => a.tag).join(', '))}</span>` : '<span class="grow"></span>'}${body && !ask ? icon(open ? 'chevron.down' : 'chevron.right', { size: 9, cls: 'chev' }) : ''}</button>`;
+    const ref = about.length ? `<div class="order-ref">${about.map((a) => `<div><b>${esc(a.tag)}</b><span class="selectable">${esc(a.text)}</span></div>`).join('')}</div>` : '';
+    return `<div class="order ${cls}">${head}${ref}${open && body ? `<div class="md order-body">${markdown(body)}</div>` : ''}</div>`;
   }).join('')}</div>`;
 }
 
@@ -776,7 +786,7 @@ function agentRowHTML(hostId, it, who, outgoing) {
   const role = ROLE[who.role] ?? ROLE.team;
   const long = it.text.length > 220 || it.text.split('\n').length > 3;
   const chev = long ? `<button class="from-chev" data-toggle-item="${esc(it.id)}" title="${open ? 'Plegar' : 'Desplegar'}">${icon(open ? 'chevron.down' : 'chevron.right', { size: 9 })}</button>` : '';
-  const body = long && !open ? `<button class="from-fold" data-toggle-item="${esc(it.id)}" title="Desplegar"><span>${esc(folded(it.text))}</span></button>` : replyHTML(it.text, it.id, teamRoles(hostId));
+  const body = long && !open ? `<button class="from-fold" data-toggle-item="${esc(it.id)}" title="Desplegar"><span>${esc(folded(it.text))}</span></button>` : replyHTML(it.text, it.id, teamRoles(hostId), it.refs, teamNow(hostId));
   const name = outgoing ? `<span class="to-label">Para</span><b>${esc(who.name)}</b>` : `<b>${esc(who.name)}</b>`;
   return `<div class="from-row${outgoing ? ' to-row' : ''} r-${esc(who.role)}"><div class="from-head">${icon(outgoing ? 'arrow.up.right.square' : role.icon, { size: 11 })}${name}${who.label ? `<span>· ${esc(who.label)}</span>` : ''}${timeHTML(it.date)}${who.threadId ? `<button class="btn link small" data-team-go="${esc(who.threadId)}">Ver hilo</button>` : ''}${chev}</div>${body}</div>`;
 }

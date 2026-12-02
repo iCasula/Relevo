@@ -152,3 +152,22 @@ function fallbackUUID() {
   const h = [...Array(32)].map(() => Math.floor(Math.random() * 16).toString(16)).join('');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-4${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20)}`;
 }
+
+/**
+ * What an order's numbers stand for, as lines to show under it: «#795 · the decision's text», «T12 · Ejecutor 2:
+ * …». From what the host noted on the message (refs: also a decision that's gone since), else from the team as
+ * it is now. `x`: an order as the window parses it ({ type, body, tarea, quitar }).
+ */
+export function orderRefLines(x, refs, team) {
+  const nums = (v) => [...new Set(String(v ?? '').match(/\d+/g)?.map(Number) ?? [])];
+  const dec = (id) => refs?.d?.[id] ?? team?.decisions?.find((d) => d.id === id)?.text;
+  const mil = (id) => refs?.m?.[id] ?? team?.milestones?.find((m) => m.id === id)?.text;
+  const task = (id) => { if (refs?.t?.[id]) return refs.t[id]; const t = [...(team?.board?.open ?? []), ...(team?.board?.closed ?? [])].find((y) => y.id === id); return t ? `${t.owner}: ${String(t.text).replace(/\s+/g, ' ')}` : undefined; };
+  const line = (tag, text) => (text ? [{ tag, text }] : []);
+  if (x.type === 'fijar' || x.type === 'soltar' || x.type === 'descartar') return nums(x.body || x.to).flatMap((id) => line(`#${id}`, dec(id)));
+  if (x.type === 'hecho') return nums(x.quitar ?? (x.body || x.to)).flatMap((id) => line(`#${id}`, mil(id)));
+  if (x.type === 'hito' && x.tarea) return [...nums(x.tarea).flatMap((id) => line(`T${id}`, task(id))), ...nums(x.body).slice(0, 1).flatMap((id) => line(`→ #${id}`, mil(id)))];
+  if (['cerrar', 'pausar', 'reanudar', 'integrar'].includes(x.type) && x.tarea) return nums(x.tarea).flatMap((id) => line(`T${id}`, task(id)));
+  return [];
+}
+

@@ -879,3 +879,34 @@ test('the host cuts a stalled turn the way it cuts a loop: an interrupt, so the 
   assert.equal(Host.prototype.cutStalled.call(fake, t), false, 'nothing to cut when it is not in a turn');
   assert.equal(interrupted, 1);
 });
+
+test('an order that names a decision, a milestone or a task by number carries what that is, for the window to show it', async () => {
+  const { orderRefLines } = await import('../ui/state.mjs');
+  const { teams, team, lead } = stand();
+  team.nextMilestone = 2;
+  teams.addDecision(team, 'mover a /switch/old/ los NRO ya superados, sin borrar', 'usuario');
+  teams.addDecision(team, '/switch/ conserva solo la referencia vigente y los NRO de la guía de pruebas activa', 'usuario');
+  const [old, rule] = team.decisions.map((d) => d.id);
+  teams.pinDecisions(team, String(old), true);
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'recompila la base del 133' });
+  const [task] = teams.ledger.tasks('T1');
+  const item = { id: 'm', kind: 'assistant', text: `Sustituyo la regla.\n<relevo:soltar>${old}</relevo:soltar>\n<relevo:descartar>${old}</relevo:descartar>\n<relevo:fijar>${rule}</relevo:fijar>\n<relevo:hecho>2</relevo:hecho>\n<relevo:cerrar tarea="${task.id}">comprobado con el hash</relevo:cerrar>` };
+  teams._dispatch(team, lead, teams.host.threads.get('L'), parseOrders(item.text), [item]);
+  // The retired decision is gone from the team, but the message still says what it was.
+  assert.equal(team.decisions.some((d) => d.id === old), false);
+  assert.equal(team.decisions.find((d) => d.id === rule).pinned, true);
+  assert.match(item.refs.d[old], /mover a \/switch\/old\//);
+  assert.match(item.refs.d[rule], /solo la referencia vigente/);
+  assert.equal(item.refs.m[2], 'Primera escena');
+  assert.equal(item.refs.t[task.id], 'Ejecutor 1: recompila la base del 133');
+  // What the window puts under each order.
+  assert.deepEqual(orderRefLines({ type: 'soltar', body: String(old) }, item.refs, team), [{ tag: `#${old}`, text: item.refs.d[old] }]);
+  assert.deepEqual(orderRefLines({ type: 'fijar', body: `${rule}` }, item.refs, team).map((x) => x.tag), [`#${rule}`]);
+  assert.deepEqual(orderRefLines({ type: 'hecho', body: '2' }, item.refs, team), [{ tag: '#2', text: 'Primera escena' }]);
+  assert.deepEqual(orderRefLines({ type: 'cerrar', tarea: String(task.id), body: 'comprobado' }, item.refs, team), [{ tag: `T${task.id}`, text: 'Ejecutor 1: recompila la base del 133' }]);
+  // An older message, from before the host noted anything: from the team as it is now; what's gone shows nothing.
+  assert.deepEqual(orderRefLines({ type: 'fijar', body: String(rule) }, null, team).map((x) => x.text), [team.decisions.find((d) => d.id === rule).text]);
+  assert.deepEqual(orderRefLines({ type: 'soltar', body: String(old) }, null, team), []);
+  assert.deepEqual(orderRefLines({ type: 'tarea', to: 'Ejecutor 1', body: 'haz x', hito: '2' }, item.refs, team), [], 'an order with its own text needs no context');
+  assert.deepEqual(orderRefLines({ type: 'hecho', quitar: '2', body: '' }, item.refs, team), [{ tag: '#2', text: 'Primera escena' }]);
+});

@@ -1323,6 +1323,31 @@ export class Teams {
     if (marked) h._changed(thread, false);
   }
 
+  /**
+   * What the numbers in a message's orders stand for: the decision «fijar 795» pins, the milestone «hecho 7»
+   * marks, the task «cerrar tarea="12"» closes. Kept on the message itself ({ d, m, t }: id → text), so that the
+   * window shows what was decided next to the order, also once that decision is gone from the list.
+   */
+  _orderRefs(team, text, into = null) {
+    const d = { ...(into?.d ?? {}) }, m = { ...(into?.m ?? {}) }, t = { ...(into?.t ?? {}) };
+    const room = () => Object.keys(d).length + Object.keys(m).length + Object.keys(t).length < 40;
+    const nums = (x) => String(x ?? '').match(/\d+/g)?.map(Number) ?? [];
+    const dec = (id) => { const x = (team.decisions ?? []).find((y) => y.id === id); if (x && !d[id] && room()) d[id] = clip(x.text, 400); };
+    const mil = (id) => { const x = (team.milestones ?? []).find((y) => y.id === id); if (x && !m[id] && room()) m[id] = clip(x.text, 240); };
+    const task = (id) => { let x = null; try { x = this.ledger.task(team.id, id); } catch {} if (x && !t[id] && room()) t[id] = clip(`${x.owner}: ${String(x.text).replace(/\s+/g, ' ')}`, 240); };
+    for (const o of parseOrders(text ?? '')) {
+      if (o.type === 'fijar' || o.type === 'soltar' || o.type === 'descartar') nums(o.body || o.to).forEach(dec);
+      else if (o.type === 'hecho') nums(o.attrs?.quitar ?? (o.body || o.to)).forEach(mil);
+      else if (o.type === 'hito' && o.attrs?.tarea) { nums(o.attrs.tarea).forEach(task); nums(o.body).slice(0, 1).forEach(mil); }
+      else if (['cerrar', 'pausar', 'reanudar', 'integrar'].includes(o.type) && o.attrs?.tarea) nums(o.attrs.tarea).forEach(task);
+    }
+    const out = {};
+    if (Object.keys(d).length) out.d = d;
+    if (Object.keys(m).length) out.m = m;
+    if (Object.keys(t).length) out.t = t;
+    return Object.keys(out).length ? out : null;
+  }
+
   /** The orders of the orchestrator's turn not sent yet (some may have gone when it started waiting on a timer). */
   _dispatch(team, member, thread, orders, items = null) {
     const r = this.host._rt(thread);
@@ -1332,6 +1357,9 @@ export class Teams {
     const list = items?.length
       ? items.flatMap((it) => parseOrders(it.text).map((o) => ({ o, it })))
       : orders.map((o) => ({ o, it: null }));
+    // Before anything is done: a decision this very message retires is still there to be read.
+    const noteRefs = () => { for (const it of items ?? []) { const refs = this._orderRefs(team, it.text, it.refs); if (refs && JSON.stringify(refs) !== JSON.stringify(it.refs ?? null)) { it.refs = refs; (r.dirty ??= new Set()).add(it.id); } } };
+    noteRefs();
     const pins = new Map(); // per message: the decisions its new fijar/soltar orders touch
     // A message stuck in a loop: the kind it repeats goes nowhere (the rest of what it says does), and it's told once.
     const floods = new Map();
@@ -1374,6 +1402,7 @@ export class Teams {
         if (ids.length) this._order(team, member, { type, body: ids.join(',') });
       }
     }
+    noteRefs(); // and after: an old decision it pinned is back in the list now
     for (const it of items ?? []) it.teamDone = true;
     return sent;
   }
