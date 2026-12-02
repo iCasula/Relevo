@@ -1412,6 +1412,28 @@ export class Host {
   }
 
   /**
+   * A turn that has produced nothing for a long time, cut by Relevo (not by you): interrupted the way a loop is,
+   * so the turn ends as usual, what it already said goes out, and what waits in its queue is delivered. An agent
+   * that ignores the interrupt is stopped by force, and its queue goes on all the same.
+   */
+  cutStalled(t) {
+    const r = this._rt(t);
+    if (!r.isRunning) return false;
+    r.statusLine = 'Relevo corta un turno parado…';
+    this.agents.get(t.id)?.interrupt();
+    this._changed(t);
+    clearTimeout(r.stallTimer);
+    r.stallTimer = setTimeout(() => {
+      if (!r.isRunning) return;
+      this.stop(t);
+      t.queuePaused = false;
+      setTimeout(() => { if (!r.isRunning && t.queued.length && !t.queuePaused) this._next(t); }, 12_000).unref?.();
+    }, 30_000);
+    r.stallTimer.unref?.();
+    return true;
+  }
+
+  /**
    * The pending switch happens when the thread has been fully idle for `wait`: no turn, nothing in the
    * background, no question waiting, nothing said lately; and, in a team, after what the agent said last has
    * gone to its orchestrator. Anything that keeps it busy postpones it (the end of that calls this again).
@@ -1698,8 +1720,8 @@ export class Host {
     s.on('models', (models) => { account.models = models; this._saveState(); this._broadcastSnapshot(); });
     s.on('status', (text) => { r.statusLine = text; this._changed(t, false); });
     const read = () => { r.carry = null; }; // the agent is answering: it got what this turn carried
-    s.on('textDelta', (key, text) => { read(); r.waitingTimer = false; const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text += text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false); });
-    s.on('textFinal', (key, text) => { read(); const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text = text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false); });
+    s.on('textDelta', (key, text) => { read(); r.lastOutputAt = now(); r.waitingTimer = false; const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text += text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false); });
+    s.on('textFinal', (key, text) => { read(); r.lastOutputAt = now(); const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text = text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false); });
     s.on('reasoningDelta', (key, text) => {
       read();
       const it = item(`r:${key}`, () => ({ id: uuid(), kind: 'reasoning', text: '' }));
@@ -1711,6 +1733,7 @@ export class Host {
     });
     s.on('toolStarted', (key, name, title, input) => {
       read();
+      r.lastOutputAt = now();
       const it = item(`t:${key}`, () => ({ id: uuid(), kind: 'tool', text: title, title, toolName: name, toolState: 'running' }));
       // Some agents (Antigravity) announce a tool before its parameters: the real title comes later.
       if (title && title !== name && it.title !== title) { it.title = title; it.text = title; }
@@ -1726,10 +1749,12 @@ export class Host {
       r.statusLine = title; this._touch(t, it); this._changed(t, false);
     });
     s.on('toolOutput', (key, text) => {
+      r.lastOutputAt = now();
       const it = item(`t:${key}`, () => ({ id: uuid(), kind: 'tool', text: 'Comando', toolState: 'running' }));
       it.output = ((it.output ?? '') + text).slice(-4000); this._touch(t, it); this._changed(t, false);
     });
     s.on('toolFinished', (key, ok, output) => {
+      r.lastOutputAt = now();
       const it = item(`t:${key}`, () => ({ id: uuid(), kind: 'tool', text: 'Herramienta', toolState: 'running' }));
       it.toolState = ok ? 'done' : 'failed';
       if (output) it.output = output;

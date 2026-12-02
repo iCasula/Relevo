@@ -71,22 +71,30 @@ export const REFRESH = { share: 0.75, cap: 400_000 };
 const NOTE_MAX = 6_000, NOTE_TTL = 24 * 3600;
 /** Decisions the team keeps (the oldest go first past this). */
 const DECISIONS_MAX = 25; // besides the pinned ones
-const PINNED_MAX = 12;
+const PINNED_MAX = 24;
 const PIN_ORDER = new Set(['fijar', 'soltar']);
 /** More orders of one kind than this in one message is a model stuck in a loop, not a plan. */
 export const ORDER_FLOOD = 20;
 /**
  * The kinds of order a message repeats over and over (a model stuck in a loop: «buscar 1, 2, 3…», «fijar 661,
  * soltar 661…»), with how many times and where the first one starts; [] when it's a normal message.
+ * What makes a loop is the same order again and again, numbers apart: thirty milestones or tasks with thirty
+ * different texts are a plan, however many they are (up to three times the limit: beyond that nobody wrote it).
  */
 export function orderFlood(text, max = ORDER_FLOOD) {
+  const all = String(text ?? '');
+  const tags = [...all.matchAll(/<relevo:([a-zA-ZñÑóÓ]+)\b/g)];
   const seen = new Map();
-  for (const m of String(text ?? '').matchAll(/<relevo:([a-zA-ZñÑóÓ]+)\b/g)) {
+  tags.forEach((m, k) => {
     const type = m[1].toLowerCase().replace('ó', 'o');
-    if (!seen.has(type)) seen.set(type, []);
-    seen.get(type).push(m.index);
-  }
-  return [...seen].filter(([, at]) => at.length > max).map(([type, at]) => {
+    const end = Math.min(tags[k + 1]?.index ?? all.length, m.index + 400);
+    const what = all.slice(m.index, end).replace(/<\/relevo:[^>]*>/g, '').replace(/\d+/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    if (!seen.has(type)) seen.set(type, { at: [], same: new Map() });
+    const e = seen.get(type);
+    e.at.push(m.index);
+    e.same.set(what, (e.same.get(what) ?? 0) + 1);
+  });
+  return [...seen].filter(([, e]) => Math.max(...e.same.values()) > max || e.at.length > max * 3).map(([type, { at }]) => {
     // Where the loop starts: back from the end while they come one after another (not a single one said before).
     let i = at.length - 1;
     while (i > 0 && at[i] - at[i - 1] < 400) i--;
@@ -121,6 +129,10 @@ const QUIET = Math.min(20, IDLE_NUDGE / 3);
 const MESSAGE_ORDERS = ['tarea', 'urgente', 'investigar', 'respuesta', 'integrar', 'fin', 'aprobar', 'denegar', 'consultar'];
 /** A permission the orchestrator hasn't decided in this long (seconds) goes to you. */
 export const PERMIT_WAIT = Number(process.env.RELEVO_PERMIT_WAIT ?? 600);
+/** An orchestrator's turn with no output for this long (seconds), while someone waits for it, is cut (0: never). */
+export const LEAD_STALL = Number(process.env.RELEVO_LEAD_STALL ?? 600);
+/** How long after its renewal an orchestrator with nothing on its way picks up by itself (ms). */
+const RENEW_RESUME_MS = Number(process.env.RELEVO_RENEW_RESUME_MS ?? 3000);
 
 // MARK: - Orders in the agents' replies
 
@@ -372,7 +384,7 @@ ${taskEffortCap(team) !== 'off' ? `  Añade esfuerzo="bajo|medio|alto${EFFORT_OR
 <relevo:integrar tarea="12"/>  fusiona en la rama principal la rama de la tarea T12 y retira su rama y su worktree (lo hace Relevo, sin que tú toques git). Antes comprueba que el trabajo está bien.
 ${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:fin>resumen para el usuario</relevo:fin>  cuando el objetivo esté cumplido y revisado.
 <relevo:pedir>qué necesitas que haga el usuario y por qué, en una o dos frases</relevo:pedir>  la única forma de que al usuario le llegue un aviso: úsala solo cuando necesites que haga algo (decidir entre opciones, probar en la consola, darte un acceso o un archivo, desbloquear lo que el equipo no puede). No la uses para informar ni para resúmenes: lo que escribas sin ella lo lee cuando entre, sin aviso.
-<relevo:hito>un paso comprobable hacia el objetivo</relevo:hito>  añade un hito (en orden); <relevo:hito padre="2">un paso más pequeño</relevo:hito> añade un subhito del #2: el hito en curso debe tener siempre sus subhitos. <relevo:hecho>2</relevo:hecho> marca el #2 como conseguido cuando lo hayas comprobado. Relevo los muestra al usuario como progreso y te los recuerda siempre.
+<relevo:hito>un paso comprobable hacia el objetivo</relevo:hito>  añade un hito (en orden); <relevo:hito padre="2">un paso más pequeño</relevo:hito> añade un subhito del #2: el hito en curso debe tener siempre sus subhitos. <relevo:hecho>2</relevo:hecho> marca el #2 como conseguido cuando lo hayas comprobado; <relevo:hecho quitar="2"/> lo devuelve a pendiente si lo marcaste por error. <relevo:hito tarea="12">7</relevo:hito> pasa la tarea T12 al hito #7 si se dio al que no era. Relevo los muestra al usuario como progreso y te los recuerda siempre.
 <relevo:decision>una decisión firme, en una línea (qué y por qué)</relevo:decision>  Relevo la guarda y se la recuerda a todo el equipo, también a ti en tus sesiones nuevas. Solo para el rumbo, lo que no debe reabrirse: tecnologías y proyectos elegidos (p. ej. «usamos shadPS4 como referencia para GNM»), enfoques descartados y por qué, criterios y acuerdos con el usuario. La lista es corta (las más antiguas salen de ella) y la recibe todo el equipo en cada sesión: no la llenes de resultados. <relevo:descartar>3</relevo:descartar> retira la decisión #3 si deja de valer. <relevo:fijar>3</relevo:fijar> la fija para que no salga nunca de la lista (también una antigua que ya salió: así recuperas una decisión de rumbo); <relevo:soltar>3</relevo:soltar> la suelta.
 <relevo:registro>un hecho comprobado, en una línea, con fecha y su prueba (commit, fichero, SHA, log)</relevo:registro>  Para resultados, pruebas en la consola, despliegues, aceptaciones de commits y verificaciones: «24-nov: NRO 09 probado en la Switch 2 por el usuario: crashea tras la cinemática de Shepard». No va al contexto de nadie, pero queda guardado y se puede buscar (también en ${DECISIONS_DIR}/registro.md). Relevo guarda además cada informe de los agentes.
 <relevo:periodica cada="4h">qué revisar y qué hacer si se cumple</relevo:periodica>  No tienes reloj: lo que haya que mirar cada cierto tiempo (el espacio en disco, una copia, un resumen) díselo así a Relevo y te lo recordará a su hora (cada="30m", "4h", "1d"). Para retirarla: <relevo:periodica quitar="1"/>.
@@ -470,7 +482,7 @@ export class Teams {
       setTimeout(() => { for (const team of this.list) if (team.status === 'paused' && team.pausedBy === 'limit') { this._reactivate(team, 'Equipo reactivado: Relevo ya no pausa el equipo por llevar muchos mensajes sin ti'); this.host._saveState(); this.host._broadcastSnapshot(); } }, 0);
     }
     this._watch = setInterval(() => {
-      try { this.watchBackground(); this._maybeSummary(); this.sweepUnreported(); this.watchIdle(); this.watchPermits(); this.watchAudits(); this.watchInbox(); this.watchGit(); this.watchChores(); } catch (e) { host.log?.(`team watch: ${e.message}`); }
+      try { this.watchBackground(); this._maybeSummary(); this.sweepUnreported(); this.watchIdle(); this.watchPermits(); this.watchStalled(); this.watchAudits(); this.watchInbox(); this.watchGit(); this.watchChores(); } catch (e) { host.log?.(`team watch: ${e.message}`); }
     }, Math.max(1, Math.min(60, BG_CHECK / 2, IDLE_NUDGE / 3)) * 1000);
     this._watch.unref?.();
   }
@@ -1134,6 +1146,39 @@ export class Teams {
     return {};
   }
 
+  /**
+   * The orchestrator is the one place everything goes through: a turn of its own that says and does nothing for
+   * LEAD_STALL while an agent is free or a message waits for it holds the whole team. Relevo cuts that turn
+   * (what it had ordered goes out), tells it why, and tells you. Not while a command of its own is running, it
+   * waits for a permission or it writes its handoff note; once per turn.
+   */
+  watchStalled(nowS = Date.now() / 1000) {
+    if (!LEAD_STALL) return;
+    const h = this.host;
+    for (const team of this.list) {
+      if (team.status !== 'active') continue;
+      const lead = team.members.find((m) => m.role === 'orchestrator');
+      const t = lead && h.threads.get(lead.threadId);
+      if (!t) continue;
+      const r = h._rt(t);
+      if (!r.isRunning || r.approvals?.size || r.backgroundTasks?.length || lead.noteRequested) continue;
+      const since = Math.max(r.lastOutputAt ?? 0, r.turnStartedAt ?? 0);
+      if (!since || nowS - since < LEAD_STALL || r.stallCutFor === r.turnStartedAt) continue;
+      if (t.items.slice(-40).some((i) => i.kind === 'tool' && i.toolState === 'running')) continue;
+      const free = team.members.filter((m) => m !== lead).filter((m) => { const x = h.threads.get(m.threadId); return x && !this._busy(x) && !h._rt(x).limit; });
+      if (!free.length && !t.queued?.length) continue;
+      r.stallCutFor = r.turnStartedAt;
+      const minutes = Math.round((nowS - since) / 60);
+      const who = free.length ? `${free.map((m) => m.name).join(', ')} ${free.length === 1 ? 'está libre' : 'están libres'}` : `hay ${t.queued.length} mensaje${t.queued.length === 1 ? '' : 's'} esperando`;
+      if (!h.cutStalled?.(t)) continue;
+      h.log?.(`equipo: el turno de ${lead.name} llevaba ${minutes} min sin producir nada (${who}); cortado`);
+      h._append(t, { id: h._uuid(), kind: 'notice', text: `Relevo ha cortado el turno de ${lead.name}: llevaba ${minutes} min sin decir ni hacer nada y ${who}. Lo que ya había ordenado ha salido.` });
+      h._push?.(t, `${lead.name} estaba parado`, `Llevaba ${minutes} min en un turno sin producir nada y ${who}. Relevo lo ha cortado para que siga.`, `parado-turno${Math.round(r.turnStartedAt ?? 0)}`);
+      this._deliver(team, lead, `Relevo ha cortado tu turno anterior: llevabas ${minutes} min sin decir ni hacer nada y ${who}. Lo que ya habías ordenado ha salido; lo que estuvieras pensando, no. Sigue ahora en corto: primero reparte lo pendiente y contesta a quien espera; las comprobaciones largas, después o a otro agente.`, { name: 'Relevo', role: 'relevo', label: 'aviso' });
+      h._changed(t);
+    }
+  }
+
   /** You turn on or off the orchestrator deciding the team's permissions (on unless you turn it off). */
   setLeadApproves(teamId, on) {
     const team = this.byId(teamId);
@@ -1770,6 +1815,18 @@ export class Teams {
     const carries = ['su nota de traspaso', 'un resumen', member.role === 'orchestrator' ? 'el estado del equipo' : forTask ? 'su tarea nueva' : 'su tarea', team.decisions?.length ? `las ${team.decisions.length} decisiones` : null, 'tus últimos mensajes'].filter(Boolean);
     h._append(t, { id: h._uuid(), kind: 'notice', text: `Sesión renovada (${forTask ? 'tarea nueva en limpio' : byUser ? 'a petición tuya' : whileIdle ? 'en reposo, con la caché aún caliente' : 'contexto lleno'}): el siguiente mensaje lleva ${carries.slice(0, -1).join(', ')} y ${carries[carries.length - 1]}` });
     h._changed(t);
+    // The orchestrator's fresh session reads all that with its next message. With nothing on its way, that could
+    // be half an hour later (the next reminder): it picks up by itself instead.
+    if (member.role === 'orchestrator') { const timer = setTimeout(() => { try { this._resumeAfterRenew(team, member, t); } catch (err) { h.log?.(`tras renovar: ${err.message}`); } }, RENEW_RESUME_MS); timer.unref?.(); }
+  }
+
+  /** The orchestrator's session was just renewed and nothing has reached it since: it goes on with what it had. */
+  _resumeAfterRenew(team, member, t) {
+    const h = this.host;
+    const r = h._rt(t);
+    if (team.status !== 'active' || !t.handoffPending || r.isRunning || t.queued?.length || member.noteRequested) return false;
+    this._deliver(team, member, 'Sesión renovada. Sigue donde lo dejaste: mira qué agentes están libres, qué informes o preguntas quedaron sin atender y cuál es la siguiente tarea del hito en curso, y repártela. Si todos tienen trabajo y nada espera, dilo en una línea.', { name: 'Relevo', role: 'relevo', label: 'sesión nueva' });
+    return true;
   }
 
   _maybeRefreshMember(team, member, t) { this._maybeRefresh(team, member, t); }
@@ -3052,11 +3109,33 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         return;
       }
       case 'hito': {
+        // <relevo:hito tarea="12">7</relevo:hito>: T12 belongs to milestone #7 from now on (given to the wrong one).
+        if (o.attrs?.tarea) {
+          const task = this.ledger.task(team.id, Number(o.attrs.tarea));
+          const to = (team.milestones ?? []).find((x) => x.id === Number(String(o.body ?? '').match(/\d+/)?.[0]));
+          if (!task) { complain(`No hay ninguna tarea T${o.attrs.tarea} en el tablero.`); return; }
+          if (!to) { complain(`No existe ese hito: pon su número, <relevo:hito tarea="${task.id}">7</relevo:hito>.`); return; }
+          if (task.milestone !== to.id) {
+            this.ledger.updateTask(team.id, task.id, { milestone: to.id });
+            this._boardChanged(team);
+            h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `T${task.id} pasa al ${to.parent ? 'subhito' : 'hito'} #${to.id}: ${clip(to.text, 120)}` });
+            h._changed(leadThread);
+          }
+          return;
+        }
         const m = this.addMilestone(team, o.body, Number(o.attrs?.padre) || null);
         if (m) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${m.parent ? `Subhito #${m.id} (del #${m.parent})` : `Hito #${m.id}`}: ${clip(m.text, 200)}` }); h._changed(leadThread); }
         return;
       }
       case 'hecho': {
+        // <relevo:hecho quitar="7"/>: marked by mistake, or its check turned out wrong: pending again.
+        if (o.attrs?.quitar) {
+          const back = this.setMilestones(team, o.attrs.quitar, false);
+          for (const m of back) h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Hito de nuevo pendiente: #${m.id} ${clip(m.text, 200)}` });
+          if (back.length) h._changed(leadThread);
+          else complain(`Ningún hito conseguido con ese número (${o.attrs.quitar}): nada que desmarcar.`);
+          return;
+        }
         const done = this.setMilestones(team, o.body || o.to, true);
         for (const m of done) h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Hito conseguido: #${m.id} ${clip(m.text, 200)} (${team.milestones.filter((x) => x.done).length}/${team.milestones.length})` });
         if (done.length) h._changed(leadThread);

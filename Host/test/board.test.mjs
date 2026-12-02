@@ -746,3 +746,136 @@ test('commands that reached the shell empty are counted, so nobody blames the ma
   assert.equal(blankCommands(items.slice(0, 2)), 0);
   assert.equal(blankCommands(null), 0);
 });
+
+test('a plan written as thirty milestones is a plan, not a loop: they are all made', async () => {
+  const { orderFlood } = await import('../lib/team.mjs');
+  const { teams, team, lead, delivered } = stand();
+  team.nextMilestone = 2;
+  const steps = ['Base del 133', 'Cuota de saltos', 'Corpus sin profiler', 'Llamadas al sistema', 'Renderer por objeto', 'Corpus limpio', 'Orden de memoria', 'Esperas e hilos'];
+  const plan = Array.from({ length: 29 }, (_, i) => `<relevo:hito padre="2">${steps[i % steps.length]}, paso ${String.fromCharCode(97 + i)}: ${'xyzwvu'[i % 6].repeat(3 + (i % 5))}</relevo:hito>`).join('\n');
+  assert.deepEqual(orderFlood(plan), []);
+  const item = { id: 'p', kind: 'assistant', text: `Creo los subhitos del plan.\n${plan}` };
+  teams._dispatch(team, lead, teams.host.threads.get('L'), parseOrders(item.text), [item]);
+  assert.equal(team.milestones.filter((m) => m.parent === 2).length, 29);
+  assert.equal(delivered.filter((d) => d.from?.label === 'aviso').length, 0, 'nobody is told about a loop');
+  // The same one again and again still is one, and so is more of anything than anybody writes by hand.
+  assert.equal(orderFlood(Array.from({ length: 25 }, () => '<relevo:hito padre="2">Base del 133</relevo:hito>').join('\n'))[0].type, 'hito');
+  assert.equal(orderFlood(Array.from({ length: 70 }, (_, i) => `<relevo:hito>${String.fromCharCode(97 + (i % 26))}${String.fromCharCode(97 + (i >> 2))} distinto</relevo:hito>`).join('\n'))[0].n, 70);
+});
+
+test('a milestone marked by mistake goes back to pending, and a task given to the wrong milestone is moved', () => {
+  const { teams, team, lead, delivered, notices } = stand();
+  team.nextMilestone = 2; // the stand's two milestones are #1 and #2
+  teams._order(team, lead, { type: 'hito', to: null, body: 'Esperas activas', attrs: { padre: '2' } });
+  const sub = team.milestones.at(-1);
+  assert.equal(sub.id, 3);
+  teams._order(team, lead, { type: 'hecho', to: null, body: String(sub.id) });
+  assert.equal(sub.done, true);
+  teams._order(team, lead, { type: 'hecho', to: null, body: '', attrs: { quitar: String(sub.id) } });
+  assert.equal(sub.done, false);
+  assert.equal(sub.doneAt, undefined);
+  assert.ok(notices.some((n) => new RegExp(`Hito de nuevo pendiente: #${sub.id} Esperas activas`).test(n)));
+  teams._order(team, lead, { type: 'hecho', to: null, body: '', attrs: { quitar: '99' } });
+  assert.match(delivered.at(-1).text, /Ningún hito conseguido con ese número \(99\)/);
+  // A task that went to the milestone in progress, when it belonged to the new sub-milestone.
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'recompila la base' });
+  const [t1] = teams.ledger.tasks('T1');
+  assert.equal(t1.milestone, 3, 'to the sub-milestone in progress');
+  teams._order(team, lead, { type: 'hito', to: null, body: '1', attrs: { tarea: String(t1.id) } });
+  assert.equal(teams.ledger.task('T1', t1.id).milestone, 1);
+  assert.ok(notices.some((n) => /T1 pasa al hito #1: Menú/.test(n)));
+  assert.equal(team.milestones.length, 3, 'no milestone is made by that order');
+  teams._order(team, lead, { type: 'hito', to: null, body: '77', attrs: { tarea: String(t1.id) } });
+  assert.match(delivered.at(-1).text, /No existe ese hito/);
+  teams._order(team, lead, { type: 'hito', to: null, body: '1', attrs: { tarea: '500' } });
+  assert.match(delivered.at(-1).text, /No hay ninguna tarea T500/);
+});
+
+test('up to 24 decisions can be pinned', () => {
+  const { teams, team } = stand();
+  for (let i = 1; i <= 25; i++) teams.addDecision(team, `regla permanente número ${i} del equipo`, 'usuario');
+  const ids = team.decisions.map((d) => d.id);
+  assert.equal(teams.pinDecisions(team, ids.slice(0, 24).join(','), true).length, 24);
+  assert.equal(teams.pinDecisions(team, String(ids[24]), true).length, 0, 'the 25th is not');
+  assert.equal(team.decisions.filter((d) => d.pinned).length, 24);
+});
+
+test("an orchestrator's turn that says and does nothing for ten minutes while an agent is free is cut, once, and both are told", async () => {
+  const { LEAD_STALL } = await import('../lib/team.mjs');
+  const { teams, team, lead, delivered, notices } = stand();
+  const rts = new Map();
+  const rt = (t) => { if (!rts.has(t)) rts.set(t, { isRunning: false, approvals: new Map(), backgroundTasks: [] }); return rts.get(t); };
+  const cut = [], pushed = [];
+  Object.assign(teams.host, { _rt: rt, cutStalled: (t) => { cut.push(t.id); return true; }, _push: (t, title, body) => pushed.push(`${title}: ${body}`) });
+  const L = teams.host.threads.get('L'), E = teams.host.threads.get('E'), R = teams.host.threads.get('R');
+  const at = 1_000_000;
+  Object.assign(rt(L), { isRunning: true, turnStartedAt: at - LEAD_STALL - 300, lastOutputAt: at - LEAD_STALL - 60 });
+  rt(R).isRunning = true; // the researcher works; the executor is free
+  // A command of its own still running is work, not a stall.
+  L.items.push({ id: 'c', kind: 'tool', toolState: 'running', date: at - 700 });
+  teams.watchStalled(at);
+  assert.deepEqual(cut, []);
+  L.items[0].toolState = 'done';
+  teams.watchStalled(at);
+  assert.deepEqual(cut, ['L']);
+  assert.match(notices.at(-1), /Relevo ha cortado el turno de Orquestador: llevaba 11 min sin decir ni hacer nada y Ejecutor 1 está libre\. Lo que ya había ordenado ha salido/);
+  assert.match(delivered.at(-1).text, /Relevo ha cortado tu turno anterior: llevabas 11 min[\s\S]*primero reparte lo pendiente/);
+  assert.equal(delivered.at(-1).to, 'Orquestador');
+  assert.match(pushed[0], /Orquestador estaba parado: Llevaba 11 min/);
+  teams.watchStalled(at + 60);
+  assert.equal(cut.length, 1, 'once per turn');
+  // Another turn: with everyone at work and nothing waiting for it, a long think holds nobody.
+  Object.assign(rt(L), { turnStartedAt: at + 100, lastOutputAt: at + 100 });
+  rt(E).isRunning = true;
+  teams.watchStalled(at + 100 + LEAD_STALL + 5);
+  assert.equal(cut.length, 1);
+  // …but a message waiting for it does.
+  L.queued.push({ text: 'informe' });
+  teams.watchStalled(at + 100 + LEAD_STALL + 5);
+  assert.equal(cut.length, 2);
+  assert.match(notices.at(-1), /hay 1 mensaje esperando/);
+  // Never while it writes its handoff note, waits for a permission, or has just said something.
+  Object.assign(rt(L), { turnStartedAt: at + 5000, lastOutputAt: at + 5000 });
+  lead.noteRequested = true;
+  teams.watchStalled(at + 5000 + LEAD_STALL + 5);
+  lead.noteRequested = false;
+  rt(L).approvals.set('a', () => {});
+  teams.watchStalled(at + 5000 + LEAD_STALL + 5);
+  rt(L).approvals.clear();
+  rt(L).lastOutputAt = at + 5000 + LEAD_STALL;
+  teams.watchStalled(at + 5000 + LEAD_STALL + 5);
+  assert.equal(cut.length, 2);
+});
+
+test('after its session is renewed, an orchestrator with nothing on its way picks up by itself', () => {
+  const { teams, team, lead, delivered } = stand();
+  const L = teams.host.threads.get('L');
+  assert.equal(teams._resumeAfterRenew(team, lead, L), false, 'no renewal pending: nothing to pick up');
+  L.handoffPending = true;
+  L.queued.push({ text: 'informe de Ejecutor 1' });
+  assert.equal(teams._resumeAfterRenew(team, lead, L), false, 'a message on its way already carries the handoff');
+  L.queued.length = 0;
+  assert.equal(teams._resumeAfterRenew(team, lead, L), true);
+  assert.equal(delivered.at(-1).to, 'Orquestador');
+  assert.equal(delivered.at(-1).from.label, 'sesión nueva');
+  assert.match(delivered.at(-1).text, /Sesión renovada\. Sigue donde lo dejaste[\s\S]*repártela/);
+  team.status = 'paused';
+  assert.equal(teams._resumeAfterRenew(team, lead, L), false);
+});
+
+test('the host cuts a stalled turn the way it cuts a loop: an interrupt, so the turn ends as usual', async () => {
+  const { Host } = await import('../lib/host.mjs');
+  let interrupted = 0, changed = 0;
+  const rt = { isRunning: true };
+  const fake = { _rt: () => rt, _changed: () => changed++, agents: new Map([['L', { interrupt: () => interrupted++ }]]), stop() {}, _next() {} };
+  const t = { id: 'L', title: 'Orquestador', queued: [] };
+  assert.equal(Host.prototype.cutStalled.call(fake, t), true);
+  assert.equal(interrupted, 1);
+  assert.equal(rt.statusLine, 'Relevo corta un turno parado…');
+  assert.equal(rt.stopRequested, undefined, 'not stopped by you: what it had ordered still goes out');
+  assert.equal(t.queuePaused, undefined, 'and its queue is not held back');
+  clearTimeout(rt.stallTimer);
+  rt.isRunning = false;
+  assert.equal(Host.prototype.cutStalled.call(fake, t), false, 'nothing to cut when it is not in a turn');
+  assert.equal(interrupted, 1);
+});
