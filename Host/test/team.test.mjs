@@ -359,7 +359,7 @@ test("each role's fallback is its thread's out-of-quota plan, and only the orche
   peer.send(Client.subscribe(r.threadId));
   // With the tag it is flagged for you, with what it asks.
   peer.send(Client.send(r.threadId, '<relevo:pedir>Prueba el build en la consola</relevo:pedir>'));
-  const flagged = (await next((m) => m.snapshot?._0.threads.find((t) => t.id === r.threadId)?.attention?.text === 'Prueba el build en la consola', 20_000)).snapshot._0;
+  const flagged = (await next((m) => m.snapshot?._0.threads.find((t) => t.id === r.threadId)?.attention?.text === 'P1 · Prueba el build en la consola', 20_000)).snapshot._0;
   const first = flagged.threads.find((t) => t.id === r.threadId).attention;
   assert.equal(first.kind, 'pedir');
   // You answer: the flag goes.

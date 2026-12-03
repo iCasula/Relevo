@@ -290,18 +290,20 @@ function buildThread(detail) {
   detail.innerHTML = `
     <div class="toolbar" id="t-toolbar"></div>
     <div class="teambar" id="t-team"></div>
+    <div class="asks hidden" id="t-asks"></div>
     <div class="transcript-wrap"><div class="transcript" id="t-scroll"><div class="rows" id="t-rows"></div></div>
       <button class="jump hidden" id="t-jump" title="Ir al último mensaje">${icon('arrow.down', { size: 15 })}</button></div>
     <div class="dock" id="t-dock">
       <div id="t-banner"></div><div id="t-queue"></div>
       <div class="composer" id="t-composer">
+        <div class="replying hidden" id="t-reply"></div>
         <div class="attachments" id="t-attachments"></div>
         <textarea id="draft" rows="1"></textarea>
         <div class="controls" id="t-controls"></div>
       </div>
     </div>`;
   T = {
-    toolbar: $('#t-toolbar'), team: $('#t-team'), scroll: $('#t-scroll'), rows: $('#t-rows'), jump: $('#t-jump'), banner: $('#t-banner'), queue: $('#t-queue'),
+    toolbar: $('#t-toolbar'), team: $('#t-team'), asks: $('#t-asks'), reply: $('#t-reply'), scroll: $('#t-scroll'), rows: $('#t-rows'), jump: $('#t-jump'), banner: $('#t-banner'), queue: $('#t-queue'),
     composer: $('#t-composer'), draft: $('#draft'), controls: $('#t-controls'), attachments: $('#t-attachments'), cache: new Map(), stick: true, sig: {},
   };
   const { hostId, threadId } = current();
@@ -361,6 +363,7 @@ function renderThread() {
   if (!summary && !thread) { render(); return; }
   renderToolbar();
   renderTeamBar();
+  renderAsks();
   renderTranscript();
   renderBanner();
   renderQueue();
@@ -476,7 +479,8 @@ function renderTeamBar() {
     const status = (team.status === 'paused' ? `<span class="team-status orange" title="${esc(why ? `En pausa ${why}` : 'En pausa')}">En pausa</span>` : '')
       + (team.held && has(hostId, 'teamHeld') ? `<button class="btn small held-btn" data-team-held title="Mensajes entre agentes retenidos durante la pausa: revísalos uno a uno">${icon('pause.circle', { size: 11 })} Retenidos · ${team.held}</button>`
         : team.held ? `<span class="team-status orange">${team.held} mensaje${team.held === 1 ? '' : 's'} esperando</span>` : '')
-      + (team.status === 'done' ? `<span class="team-status green">${icon('checkmark.circle.fill', { size: 11 })} Objetivo cumplido</span>` : '');
+      + (team.status === 'done' ? `<span class="team-status green">${icon('checkmark.circle.fill', { size: 11 })} Objetivo cumplido</span>` : '')
+      + (team.asks?.length && summary.team.role !== 'orchestrator' ? `<button class="btn small ask-btn" data-team-go="${esc(team.members.find((m) => m.role === 'orchestrator')?.threadId ?? '')}" title="${esc(team.asks.map((a) => `P${a.id}: ${previewLine(a.text)}`).join('\n'))}">${icon('pin.fill', { size: 10 })} Te pide · ${team.asks.length}</button>` : '');
     html = `<span class="team-label" title="${esc(team.goal)}">${icon('person.3.sequence', { size: 13 })}Equipo</span>${chips}<span class="grow"></span>${status}`
       + (team.status === 'paused' ? `<button class="btn small" data-team-act="resume">${icon('play.rectangle', { size: 11 })} Reanudar</button>`
         : team.status === 'active' ? `<button class="btn small" data-team-act="pause" title="Los mensajes entre agentes esperan; tú puedes seguir escribiendo">${icon('pause.circle', { size: 11 })} Pausar</button>` : '')
@@ -486,6 +490,31 @@ function renderTeamBar() {
       + `<button class="tb-btn" data-team-menu title="Más">${icon('chevron.down', { size: 10 })}</button>`;
   }
   if (T.sig.team !== html) { T.team.innerHTML = html; T.team.classList.toggle('hidden', !html); T.sig.team = html; }
+}
+
+// MARK: - What the orchestrator asks of you (P1, P2…), pinned on top of its chat
+
+/** The answer being written to one request, per thread («host/thread» → its number). */
+const replyingTo = new Map();
+
+function renderAsks() {
+  const { hostId, threadId, summary } = current();
+  const team = summary?.team && teamOf(hostId, summary.team.id);
+  const asks = summary?.team?.role === 'orchestrator' && has(hostId, 'teamAsks') ? team?.asks ?? [] : [];
+  const key = `${hostId}/${threadId}`;
+  if (replyingTo.has(key) && !asks.some((a) => a.id === replyingTo.get(key))) replyingTo.delete(key);
+  const html = asks.length ? `<div class="asks-head">${icon('pin.fill', { size: 11 })}<span>Te pide${asks.length > 1 ? ` · ${asks.length}` : ''}</span><span class="caption">Se quedan aquí hasta que las respondas, las des por hechas o las descartes</span></div>`
+    + asks.map((a) => `<div class="ask${replyingTo.get(key) === a.id ? ' on' : ''}"><span class="ask-n" title="${esc(fullDate(a.at))}">P${a.id}<span>${esc(clock(a.at))}</span></span>`
+      + `<div class="ask-tx md selectable">${markdown(a.text)}</div>`
+      + `<div class="ask-acts"><button class="btn small" data-ask-reply="${a.id}" title="Escribe la respuesta abajo: le llega con lo que pedía, y la petición se cierra">${icon('arrow.uturn.backward', { size: 11 })} Responder</button>`
+      + `<button class="btn small" data-ask-done="${a.id}" title="Darla por hecha sin escribir nada (el orquestador se entera)">${icon('checkmark', { size: 11 })} Hecho</button>`
+      + `<button class="icon-plain tert" data-ask-drop="${a.id}" title="Descartarla: no lo vas a hacer (el orquestador se entera)">${icon('xmark.circle.fill', { size: 13 })}</button></div></div>`).join('')
+    : '';
+  if (T.sig.asks !== html) { T.asks.innerHTML = html; T.asks.classList.toggle('hidden', !html); T.sig.asks = html; }
+  const id = replyingTo.get(key);
+  const ask = id && asks.find((a) => a.id === id);
+  const chip = ask ? `${icon('arrow.uturn.backward', { size: 11 })}<span>Respondiendo a <b>P${ask.id}</b> · ${esc(previewLine(ask.text))}</span><button class="icon-plain" data-ask-unreply title="Escribir sin responder a una petición">${icon('xmark', { size: 10 })}</button>` : '';
+  if (T.sig.reply !== chip) { T.reply.innerHTML = chip; T.reply.classList.toggle('hidden', !chip); T.sig.reply = chip; }
 }
 
 function teamMenu(anchor) {
@@ -688,6 +717,7 @@ function orderLabel(x) {
   if (x.type === 'hito' && x.tarea) return `T${x.tarea.replace(/^T/i, '')} pasa de hito`;
   if (x.type === 'hito' && x.padre) return `Subhito del #${x.padre}`;
   if (x.type === 'hecho' && x.quitar) return 'Hito de nuevo pendiente';
+  if (x.type === 'pedir' && x.quitar) return 'Ya no te pide';
   return `${label}${x.to ? ` → ${x.to}` : ''}${x.type === 'tarea' && x.hito ? ` · #${x.hito}` : ''}`;
 }
 /** The role of whoever an order goes to: from the team when the name is known, else from the name or the kind. */
@@ -1052,7 +1082,10 @@ function sendDraft(now) {
   if (!text) return;
   const runningNow = thread?.runtime?.isRunning;
   applySwitch(`${hostId}/${threadId}`); // a model change you just picked goes first
-  sendTo(hostId, now && runningNow ? Client.sendNow(threadId, text) : Client.send(threadId, text));
+  const ask = replyingTo.get(`${hostId}/${threadId}`) ?? null;
+  replyingTo.delete(`${hostId}/${threadId}`);
+  sendTo(hostId, now && runningNow ? Client.sendNow(threadId, text, ask) : Client.send(threadId, text, ask));
+  if (ask) renderAsks();
   T.draft.value = '';
   app.drafts.delete(`${hostId}/${threadId}`);
   saveDrafts();
@@ -1376,6 +1409,20 @@ document.addEventListener('click', (e) => {
   }
   if (d.teamMenu !== undefined) { teamMenu(el); return; }
   if (d.teamHeld !== undefined) { const id = summaryOf(hostId, threadId)?.team?.id; if (id) sheets.openHeldMessages(hostId, id); return; }
+  if (d.askReply) {
+    const key = `${hostId}/${threadId}`;
+    const id = Number(d.askReply);
+    if (replyingTo.get(key) === id) replyingTo.delete(key); else replyingTo.set(key, id);
+    renderAsks();
+    T.draft.focus();
+    return;
+  }
+  if (d.askUnreply !== undefined) { replyingTo.delete(`${hostId}/${threadId}`); renderAsks(); return; }
+  if (d.askDone || d.askDrop) {
+    const id = summaryOf(hostId, threadId)?.team?.id;
+    if (id) request(hostId, { teamAsk: { teamId: id, id: Number(d.askDone ?? d.askDrop), action: d.askDone ? 'hecha' : 'descartar' } }).then((r) => { if (!r.ok) toast(r.error); });
+    return;
+  }
   if (d.heldSend || d.heldDrop) {
     const id = summaryOf(hostId, threadId)?.team?.id;
     if (id) request(hostId, { teamHeld: { teamId: id, id: d.heldSend ?? d.heldDrop, action: d.heldSend ? 'send' : 'discard' } }).then((r) => { if (!r.ok) toast(r.error); });

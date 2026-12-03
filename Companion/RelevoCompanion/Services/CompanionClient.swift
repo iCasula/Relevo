@@ -418,14 +418,15 @@ final class CompanionClient {
 
     /// Sends a message and shows it straight away; it goes when the host shows it back (in the transcript or
     /// in the queue), or after a minute if it never does.
-    func sendMessage(threadId: UUID, text: String, now: Bool = false) {
+    /// `ask`: the orchestrator's request (P7) this message answers.
+    func sendMessage(threadId: UUID, text: String, now: Bool = false, ask: Int? = nil) {
         guard isConnected else {
             toast = "Sin conexión con el Mac"
             return
         }
         let mine = Outgoing(id: UUID(), text: text, date: Date(), known: shown(in: threadId))
         outgoing[threadId, default: []].append(mine)
-        channel?.send(now ? ClientMessage.sendNow(threadId: threadId, text: text) : ClientMessage.send(threadId: threadId, text: text))
+        channel?.send(now ? ClientMessage.sendNow(threadId: threadId, text: text, ask: ask) : ClientMessage.send(threadId: threadId, text: text, ask: ask))
         Task { [weak self] in
             try? await Task.sleep(for: .seconds(60))
             self?.outgoing[threadId]?.removeAll { $0.id == mine.id }
@@ -518,6 +519,8 @@ final class CompanionClient {
 
     /// The host keeps images for the agent (Relevo hosts; the Mac app doesn't).
     var acceptsImages: Bool { snapshot?.hostFeatures?.contains("attachments") == true }
+    /// The orchestrator's requests to you are pinned, and can be answered, done or dropped one by one.
+    var pinsAsks: Bool { snapshot?.hostFeatures?.contains("teamAsks") == true }
 
     struct UploadError: Error {
         let message: String

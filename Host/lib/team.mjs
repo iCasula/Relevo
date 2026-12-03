@@ -136,8 +136,19 @@ const MESSAGE_ORDERS = ['tarea', 'urgente', 'investigar', 'respuesta', 'integrar
 export const PERMIT_WAIT = Number(process.env.RELEVO_PERMIT_WAIT ?? 120);
 export const USER_PERMIT_WAIT = Number(process.env.RELEVO_USER_PERMIT_WAIT ?? 120);
 const mins = (s) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
-/** An orchestrator's turn with no output for this long (seconds), while someone waits for it, is cut (0: never). */
-export const LEAD_STALL = Number(process.env.RELEVO_LEAD_STALL ?? 600);
+/**
+ * An orchestrator's turn with no output for this long (seconds), while someone waits for it, is cut (0: never).
+ * Its turns take seconds; one that stays mute for minutes is far more often a reply lost on the model's side than a
+ * long think, and the same message sent again is usually answered at once.
+ */
+export const LEAD_STALL = Number(process.env.RELEVO_LEAD_STALL ?? 240);
+/** An auditor's turn that ends without a word: how long (seconds) Relevo waits for it to carry on before giving up. */
+const AUDIT_EMPTY_WAIT = Number(process.env.RELEVO_AUDIT_EMPTY_WAIT ?? 240);
+/** A request of the orchestrator's for you: at most this long; closed ones kept for the record. */
+const ASK_MAX = 2000;
+const ASKS_KEPT = 40;
+/** Empty orchestrator turns in a row Relevo answers by sending it the message again; past that, it tells you. */
+const EMPTY_RETRIES = 2;
 /** How long after its renewal an orchestrator with nothing on its way picks up by itself (ms). */
 const RENEW_RESUME_MS = Number(process.env.RELEVO_RENEW_RESUME_MS ?? 3000);
 
@@ -390,7 +401,7 @@ Para dar órdenes, escríbelas tal cual en tu respuesta (fuera de bloques de có
 ${taskEffortCap(team) !== 'off' ? `  Añade esfuerzo="bajo|medio|alto${EFFORT_ORDER.indexOf(taskEffortCap(team)) >= EFFORT_ORDER.indexOf('xhigh') ? '|muy alto' : ''}${taskEffortCap(team) === 'max' ? '|máximo' : ''}" para que el ejecutor haga esa tarea con ese razonamiento (el usuario permite hasta ${EFFORT_ES[taskEffortCap(team)]}); al terminarla vuelve al suyo (el de la lista del equipo). Más esfuerzo gasta bastante más cuota: bajo para lo mecánico (compilar, mover, renombrar, aplicar un cambio ya decidido), alto solo para diagnósticos o diseños difíciles. Sin esfuerzo=, usa el suyo.\n` : ''}${researcher ? `<relevo:investigar para="${executors[0]?.name ?? 'Ejecutor 1'}">qué averiguar y para qué</relevo:investigar>  (para= es opcional: a quién más le llega el informe)\n` : ''}<relevo:respuesta para="${executors[0]?.name ?? 'Ejecutor 1'}">respuesta a su duda o cómo desbloquearse</relevo:respuesta>
 <relevo:integrar tarea="12"/>  fusiona en la rama principal la rama de la tarea T12 y retira su rama y su worktree (lo hace Relevo, sin que tú toques git). Antes comprueba que el trabajo está bien.
 ${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:fin>resumen para el usuario</relevo:fin>  cuando el objetivo esté cumplido y revisado.
-<relevo:pedir>qué necesitas que haga el usuario y por qué, en una o dos frases</relevo:pedir>  la única forma de que al usuario le llegue un aviso: úsala solo cuando necesites que haga algo (decidir entre opciones, probar en la consola, darte un acceso o un archivo, desbloquear lo que el equipo no puede). No la uses para informar ni para resúmenes: lo que escribas sin ella lo lee cuando entre, sin aviso.
+<relevo:pedir>qué necesitas que haga el usuario y por qué, en una o dos frases</relevo:pedir>  la única forma de que al usuario le llegue un aviso: úsala para todo lo que necesites que haga él (decidir entre opciones, probar en la consola —di qué NRO y qué mirar—, darte un acceso o un archivo, desbloquear lo que el equipo no puede); una petición por etiqueta. Cada una queda numerada (P1, P2…) y fijada arriba de tu chat hasta que el usuario la responda («Sobre P7 …»), la dé por hecha o la descarte (te llega aviso), o tú la retires con <relevo:pedir quitar="7"/> cuando ya no haga falta (un NRO más nuevo sustituye la prueba, lo resolvisteis de otra forma). Lo que le pidas sin ella se pierde entre tus mensajes. No la uses para informar ni para resúmenes: lo que escribas sin ella lo lee cuando entre, sin aviso.
 <relevo:hito>un paso comprobable hacia el objetivo</relevo:hito>  añade un hito (en orden); <relevo:hito padre="2">un paso más pequeño</relevo:hito> añade un subhito del #2: el hito en curso debe tener siempre sus subhitos. <relevo:hecho>2</relevo:hecho> marca el #2 como conseguido cuando lo hayas comprobado; <relevo:hecho quitar="2"/> lo devuelve a pendiente si lo marcaste por error. <relevo:hito tarea="12">7</relevo:hito> pasa la tarea T12 al hito #7 si se dio al que no era. Relevo los muestra al usuario como progreso y te los recuerda siempre.
 <relevo:decision>una decisión firme, en una línea (qué y por qué)</relevo:decision>  Relevo la guarda y se la recuerda a todo el equipo, también a ti en tus sesiones nuevas. Solo para el rumbo, lo que no debe reabrirse: tecnologías y proyectos elegidos (p. ej. «usamos shadPS4 como referencia para GNM»), enfoques descartados y por qué, criterios y acuerdos con el usuario. La lista es corta (las más antiguas salen de ella) y la recibe todo el equipo en cada sesión: no la llenes de resultados. <relevo:descartar>3</relevo:descartar> retira la decisión #3 si deja de valer. <relevo:fijar>3</relevo:fijar> la fija para que no salga nunca de la lista (también una antigua que ya salió: así recuperas una decisión de rumbo); <relevo:soltar>3</relevo:soltar> la suelta.
 <relevo:registro>un hecho comprobado, en una línea, con fecha y su prueba (commit, fichero, SHA, log)</relevo:registro>  Para resultados, pruebas en la consola, despliegues, aceptaciones de commits y verificaciones: «24-nov: NRO 09 probado en la Switch 2 por el usuario: crashea tras la cinemática de Shepard». No va al contexto de nadie, pero queda guardado y se puede buscar (también en ${DECISIONS_DIR}/registro.md). Relevo guarda además cada informe de los agentes.
@@ -1212,6 +1223,31 @@ export class Teams {
     }
   }
 
+  /**
+   * The orchestrator's turn ended without a word, an order or a command, and nobody cut it: the model's reply got
+   * lost on the way (it happens with a service that hangs and gives up). Whoever waited for it would wait for good,
+   * so Relevo sends it the message again; after EMPTY_RETRIES empty turns in a row it stops and tells you.
+   */
+  _emptyLeadTurn(team, lead, t, input) {
+    const h = this.host;
+    const what = input?.text?.trim();
+    // A turn it started by itself (no message of anyone's): nobody waits for an answer to it.
+    if (!what) { h.log?.(`equipo: un turno de ${lead.name} sin mensaje de entrada terminó sin respuesta`); return; }
+    lead.emptyTurns = (lead.emptyTurns ?? 0) + 1;
+    if (lead.emptyTurns > EMPTY_RETRIES) {
+      const n = lead.emptyTurns;
+      h.log?.(`equipo: ${lead.name} lleva ${n} turno${n === 1 ? '' : 's'} sin respuesta; no se reintenta`);
+      h._append(t, { id: h._uuid(), kind: 'notice', text: `${n === 1 ? 'Este turno ha terminado' : `${n} turnos seguidos han terminado`} sin ninguna respuesta. Relevo no lo reintenta más: mira si el modelo de ${lead.name} funciona, o cámbialo o renueva su sesión.` });
+      h._push?.(t, `${lead.name} no responde`, `${n} turno${n === 1 ? '' : 's'} seguido${n === 1 ? '' : 's'} sin ninguna respuesta. Mira si su modelo funciona.`, `vacio-${lead.threadId}-${n}`);
+      h._changed(t);
+      return;
+    }
+    h.log?.(`equipo: el turno de ${lead.name} terminó sin respuesta; se le vuelve a pasar el mensaje`);
+    h._append(t, { id: h._uuid(), kind: 'notice', text: 'El turno ha terminado sin ninguna respuesta (ni texto, ni órdenes, ni comandos): Relevo le vuelve a pasar el mensaje' });
+    this._deliver(team, lead, `Tu turno anterior terminó sin ninguna respuesta: ni texto, ni órdenes, ni comandos (lo más probable, un fallo del servicio del modelo). Te vuelvo a pasar lo que estabas leyendo; respóndelo ahora:\n\n${clip(what, 8000)}`, { name: 'Relevo', role: 'relevo', label: 'reintento' });
+    h._changed(t);
+  }
+
   /** You turn on or off the orchestrator deciding the team's permissions (on unless you turn it off). */
   setLeadApproves(teamId, on) {
     const team = this.byId(teamId);
@@ -1223,7 +1259,7 @@ export class Teams {
   }
 
   /** A turn ended in a team thread: deliver what the orchestrator ordered, or report a member's work to it. */
-  onTurnFinished(thread, { items = null, text, messages, changes, errors, background = [], blank = 0 }) {
+  onTurnFinished(thread, { items = null, text, messages, changes, errors, background = [], blank = 0, silent = false, input = null }) {
     const team = this.of(thread);
     const member = this.memberOf(thread);
     if (!team || !member || team.status === 'done') return;
@@ -1244,6 +1280,8 @@ export class Teams {
     }
     this._checkBudget(team);
     if (member.role === 'orchestrator') {
+      if (silent) { this._emptyLeadTurn(team, member, thread, input); h._saveState(); return; }
+      member.emptyTurns = 0;
       const orders = parseOrders(text);
       const sent = this._dispatch(team, member, thread, orders, items);
       this._offerParked(team, sent);
@@ -1362,8 +1400,9 @@ export class Teams {
    * window shows what was decided next to the order, also once that decision is gone from the list.
    */
   _orderRefs(team, text, into = null) {
-    const d = { ...(into?.d ?? {}) }, m = { ...(into?.m ?? {}) }, t = { ...(into?.t ?? {}) };
-    const room = () => Object.keys(d).length + Object.keys(m).length + Object.keys(t).length < 40;
+    const d = { ...(into?.d ?? {}) }, m = { ...(into?.m ?? {}) }, t = { ...(into?.t ?? {}) }, p = { ...(into?.p ?? {}) };
+    const room = () => Object.keys(d).length + Object.keys(m).length + Object.keys(t).length + Object.keys(p).length < 40;
+    const ask = (id) => { const x = (team.asks ?? []).find((y) => y.id === id); if (x && !p[id] && room()) p[id] = clip(x.text, 240); };
     const nums = (x) => String(x ?? '').match(/\d+/g)?.map(Number) ?? [];
     const dec = (id) => { const x = (team.decisions ?? []).find((y) => y.id === id); if (x && !d[id] && room()) d[id] = clip(x.text, 400); };
     const mil = (id) => { const x = (team.milestones ?? []).find((y) => y.id === id); if (x && !m[id] && room()) m[id] = clip(x.text, 240); };
@@ -1373,11 +1412,13 @@ export class Teams {
       else if (o.type === 'hecho') nums(o.attrs?.quitar ?? (o.body || o.to)).forEach(mil);
       else if (o.type === 'hito' && o.attrs?.tarea) { nums(o.attrs.tarea).forEach(task); nums(o.body).slice(0, 1).forEach(mil); }
       else if (['cerrar', 'pausar', 'reanudar', 'integrar'].includes(o.type) && o.attrs?.tarea) nums(o.attrs.tarea).forEach(task);
+      else if (o.type === 'pedir' && o.attrs?.quitar != null) nums(o.attrs.quitar).forEach(ask);
     }
     const out = {};
     if (Object.keys(d).length) out.d = d;
     if (Object.keys(m).length) out.m = m;
     if (Object.keys(t).length) out.t = t;
+    if (Object.keys(p).length) out.p = p;
     return Object.keys(out).length ? out : null;
   }
 
@@ -1501,6 +1542,86 @@ export class Teams {
    * A long orchestrator session costs on every turn: past a size it starts a new one, with a brief of its
    * own thread (goal, what each turn did, the latest exchange) and the team instructions again.
    */
+  // MARK: - What the orchestrator asks of you (P1, P2…)
+
+  /**
+   * A request of the orchestrator's for you (<relevo:pedir>): numbered and kept on top of its chat until you answer
+   * it, mark it done or dismiss it, or it withdraws it. Closed ones are kept a while, for the record.
+   */
+  addAsk(team, text, by) {
+    team.asks ??= [];
+    team.nextAsk = (team.nextAsk ?? 0) + 1;
+    const ask = { id: team.nextAsk, text: clip(String(text).trim(), ASK_MAX), by, at: Date.now() / 1000, state: 'abierta' };
+    team.asks.push(ask);
+    const closed = team.asks.filter((a) => a.state !== 'abierta');
+    if (closed.length > ASKS_KEPT) { const drop = new Set(closed.slice(0, closed.length - ASKS_KEPT)); team.asks = team.asks.filter((a) => !drop.has(a)); }
+    this.host._saveState();
+    this.host._broadcastSnapshot();
+    return ask;
+  }
+
+  openAsks(team) { return (team.asks ?? []).filter((a) => a.state === 'abierta'); }
+
+  _closeAsk(a, state, by) { a.state = state; a.closedAt = Date.now() / 1000; a.closedBy = by; }
+
+  /** The orchestrator withdraws requests of its own that are still open. Returns them. */
+  withdrawAsks(team, ids) {
+    const gone = this.openAsks(team).filter((a) => ids.includes(a.id));
+    for (const a of gone) this._closeAsk(a, 'retirada', 'orquestador');
+    if (gone.length) { this._clearAttention(team); this.host._saveState(); this.host._broadcastSnapshot(); }
+    return gone;
+  }
+
+  /** You mark a request done («hecha») or dismiss it («descartada»): it leaves the top of the chat; the orchestrator is told. */
+  closeAsk(teamId, id, state) {
+    const team = this.byId(teamId);
+    if (!team) throw new Error('Equipo desconocido');
+    if (!['hecha', 'descartada'].includes(state)) throw new Error('Estado de petición no válido');
+    const a = (team.asks ?? []).find((x) => x.id === Number(id));
+    if (!a) throw new Error(`No hay ninguna petición P${id}`);
+    if (a.state !== 'abierta') throw new Error(`P${a.id} ya está ${a.state}`);
+    this._closeAsk(a, state, 'usuario');
+    const lead = team.members.find((m) => m.role === 'orchestrator');
+    if (lead) this._deliver(team, lead, state === 'hecha'
+      ? `El usuario ha dado por hecha P${a.id} («${clip(a.text.replace(/\s+/g, ' '), 300)}»). Si esperabas un resultado y no te ha llegado, búscalo donde quede (registros, FTP) antes de volver a pedírselo.`
+      : `El usuario ha descartado P${a.id} («${clip(a.text.replace(/\s+/g, ' '), 300)}»): no lo va a hacer. Sigue sin ello o busca otra forma; no se lo vuelvas a pedir igual.`, { name: 'Relevo', role: 'relevo', label: 'petición' });
+    this._clearAttention(team);
+    this.host._saveState();
+    this.host._broadcastSnapshot();
+    return {};
+  }
+
+  /**
+   * Your answer to one request, written in the orchestrator's chat: it closes the request («respondida») and goes
+   * with what was asked, so it knows what you answer however many messages came in between.
+   */
+  answerAsk(t, id, text) {
+    const team = this.of(t);
+    const member = this.memberOf(t);
+    const a = team && member?.role === 'orchestrator' ? (team.asks ?? []).find((x) => x.id === Number(id)) : null;
+    if (!a) return text;
+    if (a.state === 'abierta') this._closeAsk(a, 'respondida', 'usuario');
+    this._clearAttention(team);
+    this.host._saveState();
+    this.host._broadcastSnapshot();
+    return `Sobre P${a.id} (me pediste: «${clip(a.text.replace(/\s+/g, ' '), 300)}»):\n\n${text}`;
+  }
+
+  /** With nothing left open for you, the orchestrator's «te pide algo» mark goes. */
+  _clearAttention(team) {
+    if (this.openAsks(team).length) return;
+    const lead = team.members.find((m) => m.role === 'orchestrator');
+    const t = lead && this.host.threads.get(lead.threadId);
+    if (t?.attention?.kind === 'pedir') { t.attention = null; this.host._changed(t); }
+  }
+
+  /** For the orchestrator: what it asked of you and is still open, so it neither forgets nor asks twice. */
+  _asksLine(team) {
+    const open = this.openAsks(team);
+    if (!open.length) return '';
+    return `\nTus peticiones al usuario aún abiertas (las ve fijadas arriba del chat): ${open.map((a) => `P${a.id} (${new Date(a.at * 1000).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })}) «${clip(a.text.replace(/\s+/g, ' '), 140)}»`).join(' | ')}. Si alguna ya no hace falta, retírala con <relevo:pedir quitar="N"/>.`;
+  }
+
   /** Keeps a decision for the whole team (from the orchestrator or you). Returns it, or null if it was already there. */
   addDecision(team, text, by) {
     const whole = String(text ?? '').trim();
@@ -2779,6 +2900,7 @@ export class Teams {
     const t = this._auditThread(team);
     if (!t) throw new Error('No se ha podido crear el hilo del auditor');
     t.auditAsk = null;
+    t.auditWait = null;
     team.audit.lastAt = Date.now() / 1000;
     team.audit.lastTurns = team.leadTurns ?? 0;
     this.host._startTurn(t, manual ? 'Auditoría del equipo (pedida por el usuario)' : 'Auditoría periódica del equipo', false, {
@@ -2806,6 +2928,7 @@ export class Teams {
     const t = this._auditThread(team);
     if (!t) throw new Error('no se ha podido crear el hilo del auditor');
     t.auditAsk = { text: question, by };
+    t.auditWait = null;
     this.host._startTurn(t, `Consulta de ${by} al auditor`, false, {
       from: { name: by, role: 'orchestrator', label: 'consulta' },
       prompt: this._auditPrompt(team, t.auditAsk),
@@ -2941,11 +3064,26 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
   }
 
   /** The audit is in: to the ledger, to a file in the project, to the orchestrator, and a notice for you. */
-  onAuditFinished(t, { messages = [], errors = [] } = {}) {
+  onAuditFinished(t, { messages = [], errors = [] } = {}, late = false) {
     const team = this.byId(t.auditFor);
     if (!team) return;
     const h = this.host;
     const ask = t.auditAsk;
+    // A turn that ends with nothing to say and no error may carry on by itself (some agents end a turn between
+    // two steps, and pick up again): what it still owes is waited for, not given up on, and stays an answer to
+    // the orchestrator's question if it was one (not a periodic audit that would reach you).
+    const said = withoutOrders(researchReport(messages)).trim() || String(t.auditPlan ?? '').trim();
+    if (!said && !errors.length && !late) {
+      const wait = t.auditWait = {};
+      const timer = setTimeout(() => {
+        if (t.auditWait !== wait) return;
+        t.auditWait = null;
+        if (!h._rt(t)?.isRunning) this.onAuditFinished(t, {}, true);
+      }, AUDIT_EMPTY_WAIT * 1000);
+      timer.unref?.();
+      return;
+    }
+    t.auditWait = null;
     t.auditAsk = null;
     // The next one counts from now: an audit that ran late doesn't make another one due at once (an answer to
     // the orchestrator's question doesn't move the periodic audits).
@@ -2955,7 +3093,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       const q = team.audit?.asks?.shift();
       if (q) setTimeout(() => { try { this.askAuditor(team, q.text, q.by); } catch (e) { h.log?.(`consulta al auditor: ${e.message}`); } }, 0);
     };
-    const report = withoutOrders(researchReport(messages)).trim() || String(t.auditPlan ?? '').trim();
+    const report = said;
     t.auditPlan = null;
     const lead = team.members.find((m) => m.role === 'orchestrator');
     const leadThread = this._lead(team);
@@ -3230,7 +3368,19 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         return;
       }
       case 'pedir': {
-        if (o.body) this._attention(leadThread, 'pedir', o.body);
+        // <relevo:pedir quitar="7"/>: a request of its own that no longer stands (a newer NRO replaced the test…).
+        if (o.attrs?.quitar != null) {
+          const ids = [...new Set(String(o.attrs.quitar).match(/\d+/g)?.map(Number) ?? [])];
+          const gone = this.withdrawAsks(team, ids);
+          if (gone.length) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${gone.map((a) => `P${a.id}`).join(', ')} retirada${gone.length > 1 ? 's' : ''}: ya no se le pide al usuario` }); h._changed(leadThread); }
+          const missing = ids.filter((id) => !gone.some((a) => a.id === id));
+          if (missing.length) complain(missing.map((id) => { const a = (team.asks ?? []).find((x) => x.id === id); return !a ? `No hay ninguna petición P${id}.` : `P${id} ya está ${a.state}.`; }).join(' '));
+          return;
+        }
+        if (!o.body) return;
+        const ask = this.addAsk(team, o.body, lead.name);
+        h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `P${ask.id} fijada para el usuario hasta que la responda, la dé por hecha o la retires` });
+        this._attention(leadThread, 'pedir', `P${ask.id} · ${o.body}`);
         return;
       }
       case 'cerrar': {
@@ -3620,7 +3770,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     const paused = team.status === 'paused' ? (lead ? `EQUIPO EN PAUSA: tus órdenes se retienen sin entregar hasta que el usuario las revise (${team.held.length} retenidas). ` : 'EQUIPO EN PAUSA. ') : '';
     const news = lead ? this._outboxNews(team) : [];
     const out = news.length ? `\nQué ha sido de tus mensajes: ${news.join(' | ')}` : '';
-    return `${paused}Estado del equipo: ${parts.join(' | ')}${lead && board ? this._boardLine(team) : ''}${out}`;
+    return `${paused}Estado del equipo: ${parts.join(' | ')}${lead && board ? this._boardLine(team) : ''}${lead ? this._asksLine(team) : ''}${out}`;
   }
 }
 

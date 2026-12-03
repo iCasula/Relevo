@@ -170,6 +170,18 @@ struct TeamStrip: View {
                     .foregroundStyle(team.isPaused ? .orange : .secondary)
                 }
                 .buttonStyle(.plain)
+                // The orchestrator's open requests to you, from any other thread of the team.
+                if client.pinsAsks, let asks = team.asks, !asks.isEmpty, let lead = team.lead, lead.threadId != currentThread {
+                    NavigationLink(value: lead.threadId) {
+                        Label("Te pide · \(asks.count)", systemImage: "pin.fill")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.orange)
+                            .padding(.horizontal, 9)
+                            .padding(.vertical, 5)
+                            .background(.orange.opacity(0.16), in: Capsule())
+                    }
+                    .buttonStyle(.plain)
+                }
                 ForEach(team.members) { member in
                     let thread = client.snapshot?.threads.first { $0.id == member.threadId }
                     let chip = HStack(spacing: 4) {

@@ -103,6 +103,8 @@ const PIPED_TO_CODE = new RegExp(String.raw`^[ \t]*\|[ \t]*(?:wsl(?:\.exe)?[ \t]
 const FEEDS_CODE = new RegExp(String.raw`(?:^|[\s;&|(])${INTERPRETER}(?:[ \t]+-[\w.-]*)*[ \t]*$`, 'i');
 const FEEDS_SHELL = /(?:^|[\s;&|(])(?:bash|sh|zsh|dash|ksh)(?:[ \t]+-[\w-]+)*[ \t]*$/;
 const ONE_LINER = new RegExp(String.raw`(?:^|[\s;&|(])${INTERPRETER}\b[^\n]*?[ \t]-(?:c|e|r)[ \t]+([^\n]+)`, 'gi');
+// «python -c "…"» (also through «wsl … --»): the program in the quotes, up to where the command ends.
+const INLINE_CODE = new RegExp(String.raw`(?:^|[\s;&|(])${INTERPRETER}(?:[ \t]+-[\w.]*)*?[ \t]+-c[ \t]+(["'])([\s\S]*?)\1(?=[ \t]*(?:$|[;&|)\r\n]))`, 'gi');
 const HEREDOC = /<<-?[ \t]*(["']?)([A-Za-z_]\w*)\1([^\n]*)\n([\s\S]*?)\n[ \t]*\2[ \t]*(?=\n|$)/g;
 const codeFormats = (code) => CODE_LAUNCH.test(code) && DISK_ANY.test(code);
 
@@ -240,12 +242,64 @@ function deletesOnlyTemp(part, platform) {
   return targets.length > 0 && targets.every((p) => inTemp(p, platform));
 }
 const CODE_DELETE_CALL = /(?:shutil\.rmtree|\brimraf|fs\.rm(?:Sync)?|Directory\.Delete)\s*\(/g;
-/** Code whose every recursive deletion names, as a literal, a folder inside a temp folder: «shutil.rmtree('/tmp/x')». */
+const PATH_LITERAL = /(?:(?:pathlib\.)?Path\(\s*)?[rRbBuU]?(["'`])([^"'`\n]+)\1\s*\)?(?:\.resolve\(\s*\))?/g;
+/** A list (or one value) made only of spelled-out paths inside a temp folder: «[Path('/tmp/a').resolve(), '/tmp/b']». */
+function tempLiterals(text, platform) {
+  const paths = [...text.matchAll(PATH_LITERAL)].map((m) => m[2]);
+  const rest = text.replace(PATH_LITERAL, '').replace(/[\s,]/g, '');
+  return paths.length > 0 && rest === '' && paths.every((p) => inTemp(p, platform));
+}
+/** The text of the list that starts at `at` (its brackets balanced), or null. */
+function listAt(body, at) {
+  if (body[at] !== '[' && body[at] !== '(') return null;
+  const close = body[at] === '[' ? ']' : ')';
+  let depth = 0;
+  for (let i = at; i < body.length; i++) {
+    if (body[i] === body[at]) depth++;
+    else if (body[i] === close && --depth === 0) return body.slice(at + 1, i);
+  }
+  return null;
+}
+/**
+ * The loop variable of «for p in roots» (or «for p in [...]»), where the list holds only temp folders spelled out
+ * and neither the list nor the variable is changed anywhere else (assigned, added to, unpacked into, «as p»…).
+ * Any other name may hold anything.
+ */
+function loopOverTemp(body, name, platform) {
+  const esc = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  // Given a value other than by our loop: «p = …», «p += …», «a, p = …», «with … as p», «p := …», or by a
+  // function's own scope rules.
+  const ASSIGN = (n) => new RegExp(`(?<![\\w.])${esc(n)}\\s*(?:\\*\\*|//|>>|<<|[-+*/%|&^@:])?=(?!=)|(?:^|[;\\n])[ \\t]*(?:[\\w.]+[ \\t]*,[ \\t]*)+${esc(n)}\\b[^\\n=]*=(?!=)|(?:^|[;\\n])[ \\t]*${esc(n)}[ \\t]*,[^\\n=]*=(?!=)|\\bas\\s+${esc(n)}\\b|\\bglobal\\b|\\bnonlocal\\b|\\bdef\\b|\\blambda\\b`, 'g');
+  // Every loop that binds the name binds only it, over the same list.
+  const binds = [...body.matchAll(/\bfor\s+([^\n:]*?)\s+in\s+/g)].filter((m) => new RegExp(`(?<![\\w.])${esc(name)}\\b`).test(m[1]));
+  if (!binds.length || binds.some((m) => m[1].trim() !== name) || ASSIGN(name).test(body)) return false;
+  const sources = binds.map((m) => body.slice(m.index + m[0].length));
+  let list = listAt(sources[0], 0);
+  if (list != null) { if (binds.length > 1) return false; }
+  else {
+    const src = /^[A-Za-z_]\w*/.exec(sources[0])?.[0];
+    if (!src || sources.some((x) => /^[A-Za-z_]\w*/.exec(x)?.[0] !== src)) return false;
+    const defs = [...body.matchAll(new RegExp(`(?<![\\w.])${esc(src)}\\s*=(?!=)\\s*`, 'g'))];
+    // Defined once, and never added to or changed in place afterwards.
+    if (defs.length !== 1 || [...body.matchAll(ASSIGN(src))].length !== 1) return false;
+    if (new RegExp(`(?<![\\w.])${esc(src)}\\s*(?:\\.\\s*(?:append|extend|insert|__\\w+__)\\b|\\[[^\\]]*\\]\\s*=(?!=))`).test(body)) return false;
+    list = listAt(body, defs[0].index + defs[0][0].length);
+  }
+  return list != null && tempLiterals(list, platform);
+}
+
+/**
+ * Code whose every recursive deletion is of a folder inside a temp folder, spelled out: «shutil.rmtree('/tmp/x')»,
+ * or through the variable of a loop over a list of such folders («for p in roots: shutil.rmtree(p)»).
+ */
 function codeDeletesOnlyTemp(body, platform) {
   const calls = [...String(body).matchAll(CODE_DELETE_CALL)];
   return calls.length > 0 && calls.every((m) => {
-    const arg = /^\s*(?:(?:pathlib\.)?Path\(\s*)?[rRbBuU]?(["'`])([^"'`\n]+)\1/.exec(body.slice(m.index + m[0].length));
-    return !!arg && inTemp(arg[2], platform);
+    const after = body.slice(m.index + m[0].length);
+    const arg = /^\s*(?:(?:pathlib\.)?Path\(\s*)?[rRbBuU]?(["'`])([^"'`\n]+)\1/.exec(after);
+    if (arg) return inTemp(arg[2], platform);
+    const name = /^\s*([A-Za-z_]\w*)\s*[,)]/.exec(after)?.[1];
+    return !!name && loopOverTemp(body, name, platform);
   });
 }
 
@@ -285,6 +339,12 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
     if (!PIPED_TO_CODE.test(tail)) return all;
     asCode(body);
     return STARTS_PROCESS.test(body) ? all : `@'\n'@${tail}`;
+  });
+  // A one-liner whose recursive deletions only ever reach temp folders it spells out (and that starts no process
+  // of its own): allowed, as the same deletion with rm would be. Any other keeps being read as before.
+  flat = flat.replace(INLINE_CODE, (all, q, body) => {
+    if (!CODE_DELETE.test(body) || STARTS_PROCESS.test(body) || !codeDeletesOnlyTemp(body, platform)) return all;
+    return all.replace(/shutil\.rmtree|\brimraf\b|fs\.rm(?:Sync)?|Directory\.Delete/g, (w) => `x_${w.replace(/\./g, '_')}`);
   });
   for (const m of whole.matchAll(/@(['"])[ \t]*\r?\n([\s\S]*?)\r?\n\1@/g)) formats ||= codeFormats(m[2]);
   for (const m of whole.matchAll(ONE_LINER)) formats ||= codeFormats(m[1]);

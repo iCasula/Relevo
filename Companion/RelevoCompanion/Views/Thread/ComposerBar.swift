@@ -23,6 +23,7 @@ struct ComposerBar: View {
                 .padding(.bottom, 10)
                 .frame(maxWidth: .infinity, minHeight: 56, alignment: .topLeading)
                 .background { Color.clear.contentShape(.rect).onTapGesture { focused = true } }
+                .onChange(of: viewModel.focusRequest) { focused = true }
             HStack(spacing: 0) {
                 ModelButton(viewModel: viewModel)
                 // These menus only take values: an agent streaming output redraws the bar several times a second,

@@ -26,7 +26,11 @@ struct ThreadDetailView: View {
             }
             .safeAreaInset(edge: .top, spacing: 0) {
                 if let team = viewModel.team {
-                    TeamStrip(team: team, currentThread: viewModel.threadId, client: viewModel.client) { showingTeam = true }
+                    VStack(spacing: 0) {
+                        TeamStrip(team: team, currentThread: viewModel.threadId, client: viewModel.client) { showingTeam = true }
+                        if !viewModel.asks.isEmpty { AsksPanel(viewModel: viewModel) }
+                    }
+                    .animation(.snappy, value: viewModel.asks)
                 }
             }
             .sheet(isPresented: Binding(get: { selecting != nil }, set: { if !$0 { selecting = nil } })) {
@@ -256,6 +260,9 @@ private struct ComposerArea: View {
             if !viewModel.queued.isEmpty {
                 QueueCard(viewModel: viewModel)
             }
+            if let ask = viewModel.replyingAsk {
+                ReplyingChip(ask: ask) { viewModel.replyingTo = nil }
+            }
             ComposerBar(viewModel: viewModel)
         }
         .padding(.horizontal, 12)
@@ -264,5 +271,6 @@ private struct ComposerArea: View {
         .animation(.snappy, value: viewModel.runtime?.suggestion)
         .animation(.snappy, value: viewModel.runtime?.limit)
         .animation(.snappy, value: viewModel.queued)
+        .animation(.snappy, value: viewModel.replyingTo)
     }
 }

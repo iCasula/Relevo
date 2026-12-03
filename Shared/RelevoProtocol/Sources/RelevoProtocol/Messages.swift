@@ -8,10 +8,12 @@ public enum ClientMessage: Codable, Sendable {
     /// `limit`: how many of its newest items to send at first (Relevo hosts with «subscribeLimit»; others send theirs).
     case subscribe(threadId: UUID?, limit: Int? = nil)
     /// Sent while the agent works, it is queued on the Mac and goes out when the turn ends.
-    case send(threadId: UUID, text: String)
+    /// `ask`: the number of the orchestrator's request to you (P7) this message answers (Relevo hosts that list
+    /// "teamAsks"): the host says so in the message and takes the request down.
+    case send(threadId: UUID, text: String, ask: Int? = nil)
     case dequeue(threadId: UUID, messageId: UUID)
     /// Interrupt the agent and send this now, in the same conversation (to redirect it).
-    case sendNow(threadId: UUID, text: String)
+    case sendNow(threadId: UUID, text: String, ask: Int? = nil)
     case sendQueuedNow(threadId: UUID, messageId: UUID)
     case resumeQueue(threadId: UUID)
     case stop(threadId: UUID)
@@ -45,6 +47,9 @@ public enum ClientMessage: Codable, Sendable {
     case teamMemory(teamId: String, kind: String, add: String?, remove: String?, toggle: String?)
     /// A message held while the team was paused: action "send" or "discard" (id "*" for all).
     case teamHeld(teamId: String, id: String, action: String)
+    /// A request the orchestrator pinned for you (Relevo hosts that list "teamAsks"): action "hecha" (done)
+    /// or "descartar" (you won't do it); the orchestrator is told either way.
+    case teamAsk(teamId: String, id: Int, action: String)
     /// A fresh session for this agent now, whatever the size of its context (Relevo hosts that list "renewNow"):
     /// it writes its handoff note first; mid-turn, when the turn ends. `on: false` takes back one still waiting.
     case renewNow(threadId: UUID, on: Bool)

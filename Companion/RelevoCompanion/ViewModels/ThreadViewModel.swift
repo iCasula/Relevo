@@ -72,6 +72,29 @@ final class ThreadViewModel {
         guard let id = summary?.team?.id else { return nil }
         return client.snapshot?.hostTeams?.first { $0.id == id }
     }
+    /// What the orchestrator asked you to do and is still open: pinned above its chat (Relevo hosts with "teamAsks").
+    var asks: [RemoteTeamAsk] {
+        guard client.pinsAsks, summary?.team?.role == .orchestrator else { return [] }
+        return team?.asks ?? []
+    }
+    /// The request your next message answers (P7); nil once it's gone (answered, done, dropped or withdrawn).
+    var replyingTo: Int?
+    var replyingAsk: RemoteTeamAsk? { replyingTo.flatMap { id in asks.first { $0.id == id } } }
+    /// Bumped to put the cursor in the composer (on «Responder»).
+    var focusRequest = 0
+
+    func reply(to ask: RemoteTeamAsk) {
+        replyingTo = ask.id
+        focusRequest += 1
+    }
+
+    /// Done ("hecha") or dropped ("descartar"): the orchestrator is told and it leaves the pinned list.
+    func close(_ ask: RemoteTeamAsk, done: Bool) {
+        guard let team else { return }
+        client.send(.teamAsk(teamId: team.id, id: ask.id, action: done ? "hecha" : "descartar"))
+        if replyingTo == ask.id { replyingTo = nil }
+    }
+
     /// The team's members by lowercased name, to colour the orders by who gets them.
     var teamRoles: [String: RemoteTeamRole] {
         Dictionary((team?.members ?? []).map { ($0.name.lowercased(), $0.role) }, uniquingKeysWith: { a, _ in a })
@@ -242,7 +265,8 @@ final class ThreadViewModel {
         guard canSend, !text.isEmpty else { return }
         draftTask?.cancel()
         sentCount += 1
-        client.sendMessage(threadId: threadId, text: text)
+        client.sendMessage(threadId: threadId, text: text, ask: replyingAsk?.id)
+        replyingTo = nil
         draft = ""
         attachments = []
         draftTask?.cancel()   // the Mac clears its draft when it sends
@@ -309,7 +333,8 @@ final class ThreadViewModel {
         guard canSend, !text.isEmpty else { return }
         draftTask?.cancel()
         sentCount += 1
-        client.sendMessage(threadId: threadId, text: text, now: true)
+        client.sendMessage(threadId: threadId, text: text, now: true, ask: replyingAsk?.id)
+        replyingTo = nil
         draft = ""
         attachments = []
         draftTask?.cancel()

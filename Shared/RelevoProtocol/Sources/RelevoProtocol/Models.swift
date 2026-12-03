@@ -247,6 +247,16 @@ public struct RemoteTeamDecision: Codable, Hashable, Identifiable, Sendable {
     public var at: Date?
 }
 
+/// Something the orchestrator asked you to do (P7), pinned until you answer it, mark it done or drop it,
+/// or it withdraws it.
+public struct RemoteTeamAsk: Codable, Hashable, Identifiable, Sendable {
+    public var id: Int
+    public var text: String
+    /// The orchestrator's name.
+    public var by: String?
+    public var at: Date?
+}
+
 public struct RemoteTeamMilestone: Codable, Hashable, Identifiable, Sendable {
     public var id: Int
     public var text: String
@@ -296,6 +306,8 @@ public struct RemoteTeam: Codable, Hashable, Identifiable, Sendable {
     public var findings: [RemoteTeamFinding]?
     /// Messages between agents held while the team was paused, for you to send or drop.
     public var heldList: [RemoteHeldMessage]?
+    /// The orchestrator's requests to you still open (Relevo hosts that list "teamAsks").
+    public var asks: [RemoteTeamAsk]?
 
     public var milestonesDone: Int { milestones?.filter(\.done).count ?? 0 }
     public var currentMilestone: RemoteTeamMilestone? { milestones?.first { !$0.done } }

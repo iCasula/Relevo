@@ -209,14 +209,14 @@ final class CompanionPeer {
             sentRuntime = nil
             sentTitle = nil
             if id != nil { observeThread(generation: threadGeneration) }
-        case .send(let id, let text):
+        case .send(let id, let text, _):
             guard let t = thread(id) else { return }
             t.draft = ""
             store.runtime(for: t).send(text)
         case .dequeue(let id, let messageId):
             guard let t = thread(id) else { return }
             store.runtime(for: t).removeQueued(messageId)
-        case .sendNow(let id, let text):
+        case .sendNow(let id, let text, _):
             guard let t = thread(id) else { return }
             t.draft = ""
             store.runtime(for: t).sendNow(text)
@@ -281,7 +281,7 @@ final class CompanionPeer {
             case .cancelResume: rt.cancelResume()
             case .wait: break // Relevo hosts only
             }
-        case .teamAction, .teamDecisions, .teamMemory, .teamHeld:
+        case .teamAction, .teamDecisions, .teamMemory, .teamHeld, .teamAsk:
             break // teams live on Relevo hosts
         case .newThread(let projectId, let requestId):
             guard let project = store.project(projectId), let t = store.newThread(in: project, select: false) else {

@@ -127,8 +127,9 @@ export const Client = {
   // `snapshotPatch`: after the first snapshot the host may send only what changed (see diffSnapshot).
   hello: (device) => ({ hello: { device, version: PROTOCOL_VERSION, features: ['snapshotPatch'] } }),
   subscribe: (threadId) => ({ subscribe: threadId ? { threadId } : {} }),
-  send: (threadId, text) => ({ send: { threadId, text } }),
-  sendNow: (threadId, text) => ({ sendNow: { threadId, text } }),
+  // `ask`: the orchestrator's request (P7) this message answers (hosts with «teamAsks»).
+  send: (threadId, text, ask = null) => ({ send: { threadId, text, ...(ask ? { ask } : {}) } }),
+  sendNow: (threadId, text, ask = null) => ({ sendNow: { threadId, text, ...(ask ? { ask } : {}) } }),
   dequeue: (threadId, messageId) => ({ dequeue: { threadId, messageId } }),
   sendQueuedNow: (threadId, messageId) => ({ sendQueuedNow: { threadId, messageId } }),
   resumeQueue: (threadId) => ({ resumeQueue: { threadId } }),
@@ -168,6 +169,7 @@ export function orderRefLines(x, refs, team) {
   if (x.type === 'hecho') return nums(x.quitar ?? (x.body || x.to)).flatMap((id) => line(`#${id}`, mil(id)));
   if (x.type === 'hito' && x.tarea) return [...nums(x.tarea).flatMap((id) => line(`T${id}`, task(id))), ...nums(x.body).slice(0, 1).flatMap((id) => line(`→ #${id}`, mil(id)))];
   if (['cerrar', 'pausar', 'reanudar', 'integrar'].includes(x.type) && x.tarea) return nums(x.tarea).flatMap((id) => line(`T${id}`, task(id)));
+  if (x.type === 'pedir' && x.quitar) return nums(x.quitar).flatMap((id) => line(`P${id}`, refs?.p?.[id] ?? team?.asks?.find((a) => a.id === id)?.text));
   return [];
 }
 

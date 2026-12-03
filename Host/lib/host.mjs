@@ -81,7 +81,7 @@ export function modelScore(m, tier) {
  */
 export const IDLE_RENEW = { after: 210, until: 290, share: 0.5, minContext: 60_000 };
 export const HOST_FEATURES = ['hostUpdate', 'teamChores', 'steer', 'renewIdle', 'askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
-  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow'];
+  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
  * the agent writes a handoff note and goes on in a fresh session. 0: only when it's nearly full (REFRESH.cap).
@@ -472,8 +472,9 @@ export class Host {
         peer.subscribed = a.threadId ? String(a.threadId).toUpperCase() : null;
         if (t) peer.send({ thread: { _0: this._remoteThread(t, a.limit) } });
         break;
-      case 'send': if (t) this.send(t, a.text); break;
-      case 'sendNow': if (t) this.sendNow(t, a.text); break;
+      // «ask»: your answer to one of the orchestrator's requests (P7): it closes it and goes with what was asked.
+      case 'send': if (t) this.send(t, a.ask != null && t.team ? this.teams.answerAsk(t, a.ask, a.text) : a.text); break;
+      case 'sendNow': if (t) this.sendNow(t, a.ask != null && t.team ? this.teams.answerAsk(t, a.ask, a.text) : a.text); break;
       case 'dequeue': if (t) { t.queued = t.queued.filter((q) => q.id !== String(a.messageId).toUpperCase()); this._changed(t); } break;
       case 'sendQueuedNow': if (t) {
         const q = t.queued.find((x) => x.id === String(a.messageId).toUpperCase());
@@ -577,6 +578,7 @@ export class Host {
       case 'updateTeam': run(() => this.teams.update(String(a.teamId).toUpperCase(), a.changes ?? {})); break;
       case 'teamChores': run(() => ({ said: this.teams.editChores(String(a.teamId).toUpperCase(), { add: a.add, every: a.every, remove: a.remove }) })); break;
       case 'teamDecisions': run(() => this.teams.editDecisions(String(a.teamId).toUpperCase(), { add: a.add, remove: a.remove })); break;
+      case 'teamAsk': run(() => this.teams.closeAsk(String(a.teamId).toUpperCase(), Number(a.id), a.action === 'descartar' ? 'descartada' : 'hecha')); break;
       case 'setRenewAt': if (t) run(() => {
         const at = a.at == null ? null : Number(a.at);
         if (at != null && !RENEW_CHOICES.includes(at)) throw new Error('Umbral de renovación no válido');
@@ -1934,6 +1936,9 @@ export class Host {
             // Only what this turn left running means «it's waiting»: a job from before (maybe the very one whose end
             // woke it up, still listed for a moment) doesn't hold back what it says now.
             background: (r.backgroundTasks ?? []).filter((b) => (b.startedAt ?? 0) >= (r.turnStartedAt ?? 0) - 2),
+            // Not a word, an order, a command or an error, and not cut by Relevo: the model's reply got lost.
+            silent: !turn.some((i) => (i.kind === 'assistant' && i.text?.trim()) || i.kind === 'tool' || i.kind === 'error') && r.stallCutFor !== r.turnStartedAt,
+            input: userItem ?? null,
           });
           t.teamReportedUpTo = t.items.length;
         } catch (e) {
@@ -2477,6 +2482,7 @@ export class Host {
         guard: x.members.every((m) => { const t = this.threads.get(m.threadId); return !t || this._guarded(t); }),
         leadApproves: x.leadApproves !== false,
         leadForcePush: x.leadForcePush === true || undefined,
+        asks: this.teams.openAsks(x).length ? this.teams.openAsks(x).map((q) => ({ id: q.id, text: q.text, by: q.by, at: q.at })) : undefined,
         heldList: this.teams.heldList(x), pausedBy: x.pausedBy ?? undefined, workDirs: x.workDirs ?? [],
         members: x.members.map((m) => { const t = this.threads.get(m.threadId); return clean({ threadId: m.threadId, role: m.role, name: m.name, notes: m.notes, accountId: t?.accountId, model: t?.model ?? 'default', effort: (m.taskEffort ? m.taskEffort.base : t?.effort) ?? undefined, taskEffort: m.taskEffort?.effort ?? undefined, daybreak: t?.daybreak || undefined, task: m.task ?? undefined, stash: m.stash?.length || undefined, fallback: t ? fallbackOf(t.limitPlan) : undefined, home: t?.home && this.accountsById.has(t.home.accountId) ? { accountId: t.home.accountId, model: t.home.model || 'default' } : undefined, today: t ? this._spendToday(t) : undefined }); }) })),
       hostSettings: { ...settings, limitPlanSummary: this._planSummary(settings.limitPlan), accounts: this._accountDefs() },

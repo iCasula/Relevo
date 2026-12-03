@@ -317,3 +317,37 @@ test('deleting inside /tmp is allowed by itself; /tmp itself, a wildcard right u
   assert.equal(checkCommand("@'\nimport shutil\nw='/tmp/x'\nshutil.rmtree(w)\n'@ | python -", W)?.reason, 'borrado recursivo desde código');
   assert.equal(checkCommand("@'\nimport shutil\nshutil.rmtree('/tmp/x')\nshutil.rmtree('/home/icasula/y')\n'@ | python -", W)?.reason, 'borrado recursivo desde código');
 });
+
+test('code that archives its temp folders and deletes them in a loop over a list it spells out is allowed, also as python -c', () => {
+  // As E3 sent it (T2350): archive two /tmp folders of its own, then delete them, from a one-liner through WSL.
+  const real = `wsl -d Ubuntu -- python3 -c "from pathlib import Path;import tarfile,shutil,json; roots=[Path('/tmp/me1-build/t2350-bank').resolve(),Path('/tmp/me1-build/t2350-observer').resolve()];assert all(str(p) in ['/tmp/me1-build/t2350-bank','/tmp/me1-build/t2350-observer'] for p in roots); o=Path('/mnt/v/masseffect/me1-sw2/out/t2350-call-observers'); rows=[]
+with tarfile.open(o/'bank-artifacts.tar.gz','w:gz') as t:
+ for p in roots:
+  fs=[x for x in p.rglob('*') if x.is_file()];rows.append(dict(path=str(p),files=len(fs),bytes=sum(x.stat().st_size for x in fs)));t.add(p,arcname=p.name)
+(o/'temp-retirement.json').write_text(json.dumps(rows,indent=2))
+for p in roots:shutil.rmtree(p)
+print(rows)"
+wsl -d Ubuntu -- df -h /`;
+  assert.equal(checkCommand(real, W), null);
+  for (const cmd of [
+    `python3 -c "import shutil; shutil.rmtree('/tmp/x')"`,
+    `python3 -c "import shutil\nfor d in ['/tmp/a', '/tmp/b']: shutil.rmtree(d)"`,
+    "python3 - <<'EOF'\nimport shutil\nroots=['/tmp/a','/tmp/b']\nfor d in roots: shutil.rmtree(d)\nEOF",
+  ]) assert.equal(checkCommand(cmd, U), null, cmd);
+  // Anything the list or the variable could become, or a list not all in /tmp: the orchestrator decides, as before.
+  for (const cmd of [
+    `python3 -c "import shutil\nfor d in ['/tmp/a', '/home/x']: shutil.rmtree(d)"`,
+    `python3 -c "import shutil\nfor d in ['/tmp/a']:\n d+='/../../home'\n shutil.rmtree(d)"`,
+    `python3 -c "import shutil\nr=['/tmp/a']\nr.append('/home')\nfor d in r: shutil.rmtree(d)"`,
+    `python3 -c "import shutil\nr=['/tmp/a']\nr+=['/home']\nfor d in r: shutil.rmtree(d)"`,
+    `python3 -c "import shutil\nr=['/tmp/a']\nr[0]='/home'\nfor d in r: shutil.rmtree(d)"`,
+    `python3 -c "import shutil\nfor d in ['/tmp/a']: pass\nfor d in ['/home']: shutil.rmtree(d)"`,
+    `python3 -c "import shutil\nfor d in ['/tmp/a'+x]: shutil.rmtree(d)"`,
+    `python3 -c "import shutil\nfor d in ['/tmp']: shutil.rmtree(d)"`,
+    `python3 -c "import shutil,subprocess\nfor d in ['/tmp/a']: shutil.rmtree(d)"`,
+    `python3 -c "import shutil,sys\nd=sys.argv[1]\nshutil.rmtree(d)"`,
+  ]) assert.match(checkCommand(cmd, U)?.reason ?? '', /^borrado recursivo desde código/, cmd);
+  // What comes after it on the line is still read.
+  assert.ok(checkCommand(`python3 -c "import shutil; shutil.rmtree('/tmp/x')"; rm -rf /home/x`, U)?.critical);
+  assert.equal(checkCommand(`python3 -c "import shutil; shutil.rmtree('/')"`, U)?.userOnly, true);
+});

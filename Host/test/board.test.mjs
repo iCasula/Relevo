@@ -416,6 +416,12 @@ test('the orchestrator asks the auditor: a read-only session with the question, 
   teams._order(team, lead, { type: 'auditor', to: null, body: 'Y otra cosa' });
   assert.equal(started.length, 1);
   busy = false;
+  // Its agent ends a turn between two steps, with nothing said, and then carries on: the answer that comes is still
+  // the answer to the question (to the orchestrator, not a periodic audit for you), and nothing is given up on.
+  const before = delivered.length;
+  teams.onAuditFinished(A, { messages: [] });
+  assert.equal(delivered.length, before);
+  assert.doesNotMatch(notices.at(-1), /no ha terminado bien/);
   teams.onAuditFinished(A, { messages: ['Respuesta: desglosad antes.\nEvidencia: …'] });
   assert.equal(delivered.at(-1).from.label, 'respuesta');
   assert.match(delivered.at(-1).text, /^Respuesta: desglosad antes/);
@@ -423,6 +429,11 @@ test('the orchestrator asks the auditor: a read-only session with the question, 
   await new Promise((r) => setTimeout(r, 5));
   assert.equal(started.length, 2, 'the waiting question goes next');
   assert.match(started[1].prompt, /«Y otra cosa»/);
+  // One that really ends with nothing: given up on once it has been quiet a while, and the orchestrator is told.
+  teams.host._rt = () => ({ isRunning: false, approvals: new Map(), backgroundTasks: [] });
+  teams.onAuditFinished(A, { messages: [] }, true);
+  assert.match(notices.at(-1), /La consulta al auditor no ha terminado bien/);
+  assert.equal(A.auditAsk, null);
 });
 
 test('fixing one already fixed says nothing; only a decision that doesn\'t exist is reported; in one message the last word counts', () => {
@@ -800,7 +811,7 @@ test('up to 24 decisions can be pinned', () => {
   assert.equal(team.decisions.filter((d) => d.pinned).length, 24);
 });
 
-test("an orchestrator's turn that says and does nothing for ten minutes while an agent is free is cut, once, and both are told", async () => {
+test("an orchestrator's turn that says and does nothing for four minutes while an agent is free is cut, once, and both are told", async () => {
   const { LEAD_STALL } = await import('../lib/team.mjs');
   const { teams, team, lead, delivered, notices } = stand();
   const rts = new Map();
@@ -818,10 +829,11 @@ test("an orchestrator's turn that says and does nothing for ten minutes while an
   L.items[0].toolState = 'done';
   teams.watchStalled(at);
   assert.deepEqual(cut, ['L']);
-  assert.match(notices.at(-1), /Relevo ha cortado el turno de Orquestador: llevaba 11 min sin decir ni hacer nada y Ejecutor 1 está libre\. Lo que ya había ordenado ha salido/);
-  assert.match(delivered.at(-1).text, /Relevo ha cortado tu turno anterior: llevabas 11 min[\s\S]*primero reparte lo pendiente/);
+  assert.equal(LEAD_STALL, 240, 'four minutes: its turns take seconds');
+  assert.match(notices.at(-1), /Relevo ha cortado el turno de Orquestador: llevaba 5 min sin decir ni hacer nada y Ejecutor 1 está libre\. Lo que ya había ordenado ha salido/);
+  assert.match(delivered.at(-1).text, /Relevo ha cortado tu turno anterior: llevabas 5 min[\s\S]*primero reparte lo pendiente/);
   assert.equal(delivered.at(-1).to, 'Orquestador');
-  assert.match(pushed[0], /Orquestador estaba parado: Llevaba 11 min/);
+  assert.match(pushed[0], /Orquestador estaba parado: Llevaba 5 min/);
   teams.watchStalled(at + 60);
   assert.equal(cut.length, 1, 'once per turn');
   // Another turn: with everyone at work and nothing waiting for it, a long think holds nobody.
@@ -845,6 +857,81 @@ test("an orchestrator's turn that says and does nothing for ten minutes while an
   rt(L).lastOutputAt = at + 5000 + LEAD_STALL;
   teams.watchStalled(at + 5000 + LEAD_STALL + 5);
   assert.equal(cut.length, 2);
+});
+
+test("an orchestrator's turn that ends without a word gets its message again, twice at most, then you are told", () => {
+  const { teams, team, lead, delivered, notices } = stand();
+  const pushed = [];
+  teams.host._push = (t, title, body) => pushed.push(`${title}: ${body}`);
+  teams._checkBudget = () => {};
+  const L = teams.host.threads.get('L');
+  L.team = { id: 'T1', role: 'orchestrator', name: 'Orquestador' };
+  const input = { id: 'i1', kind: 'user', text: 'ESTADO: hecho (T2375)\nLa corrección está en 1013e330.', from: { name: 'Ejecutor 4', label: 'informe' } };
+  teams.onTurnFinished(L, { items: [], text: '', messages: [], errors: [], silent: true, input });
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].to, 'Orquestador');
+  assert.equal(delivered[0].from.label, 'reintento');
+  assert.match(delivered[0].text, /terminó sin ninguna respuesta[\s\S]*respóndelo ahora:\n\nESTADO: hecho \(T2375\)\nLa corrección está en 1013e330\./);
+  assert.match(notices.at(-1), /Relevo le vuelve a pasar el mensaje/);
+  teams.onTurnFinished(L, { items: [], text: '', messages: [], errors: [], silent: true, input: { id: 'i2', text: delivered[0].text } });
+  assert.equal(delivered.length, 2, 'a second empty turn: once more');
+  teams.onTurnFinished(L, { items: [], text: '', messages: [], errors: [], silent: true, input: { id: 'i3', text: delivered[1].text } });
+  assert.equal(delivered.length, 2, 'a third: no more retries');
+  assert.match(notices.at(-1), /3 turnos seguidos han terminado sin ninguna respuesta\. Relevo no lo reintenta más/);
+  assert.match(pushed[0], /Orquestador no responde: 3 turnos seguidos sin ninguna respuesta/);
+  assert.equal(lead.emptyTurns, 3);
+  // A turn that says something resets the count; an empty one after it is retried again.
+  teams._dispatch = () => []; teams._offerParked = () => {}; teams._receipt = () => {}; teams._maybeRefreshLead = () => {};
+  teams.onTurnFinished(L, { items: [], text: 'Sin cambios.', messages: ['Sin cambios.'], errors: [] });
+  assert.equal(lead.emptyTurns, 0);
+  teams.onTurnFinished(L, { items: [], text: '', messages: [], errors: [], silent: true, input });
+  assert.equal(delivered.length, 3);
+  // A turn it started by itself, with no message in: nothing to send again, nobody to tell.
+  const before = [delivered.length, pushed.length, lead.emptyTurns];
+  teams.onTurnFinished(L, { items: [], text: '', messages: [], errors: [], silent: true, input: null });
+  assert.deepEqual([delivered.length, pushed.length, lead.emptyTurns], before);
+  assert.ok(team);
+});
+
+test("the orchestrator's requests for you are numbered and kept until you answer, close or dismiss them, or it withdraws them", () => {
+  const { teams, team, lead, delivered, notices } = stand();
+  const pushed = [];
+  const L = teams.host.threads.get('L');
+  L.team = { id: 'T1', role: 'orchestrator', name: 'Orquestador' };
+  Object.assign(teams.host, { _push: (t, title, body) => pushed.push(`${title}: ${body}`) });
+  teams._order(team, lead, parseOrders('<relevo:pedir>Prueba F3-AF-ME1.nro en Normandy: FPS y estabilidad 3 min.</relevo:pedir>')[0]);
+  teams._order(team, lead, parseOrders('<relevo:pedir>¿Subo el NRO de diagnóstico o esperamos a F4?</relevo:pedir>')[0]);
+  assert.deepEqual(teams.openAsks(team).map((a) => [a.id, a.state, a.by]), [[1, 'abierta', 'Orquestador'], [2, 'abierta', 'Orquestador']]);
+  assert.match(notices.at(-1), /P2 fijada para el usuario/);
+  assert.match(pushed.at(-1), /Orquestador te pide algo: P2 · ¿Subo el NRO/);
+  assert.equal(L.attention.kind, 'pedir');
+  // It reminds itself of what is still open.
+  assert.match(teams._asksLine(team), /P1 \(\d\d:\d\d\) «Prueba F3-AF-ME1\.nro[^»]*» \| P2/);
+  // It withdraws one: a newer NRO replaces the test. Withdrawing it again, or one that never was, is explained.
+  const complaints = [];
+  teams._complain = (tm, m, text) => complaints.push(text);
+  teams._order(team, lead, parseOrders('<relevo:pedir quitar="1"/>')[0]);
+  assert.equal(team.asks[0].state, 'retirada');
+  assert.match(notices.at(-1), /P1 retirada: ya no se le pide al usuario/);
+  assert.deepEqual(teams._orderRefs(team, '<relevo:pedir quitar="1"/>'), { p: { 1: 'Prueba F3-AF-ME1.nro en Normandy: FPS y estabilidad 3 min.' } });
+  // You answer P2 from its chat: the answer goes with what was asked, and P2 closes.
+  const text = teams.answerAsk(L, 2, 'Espera a F4.');
+  assert.equal(text, 'Sobre P2 (me pediste: «¿Subo el NRO de diagnóstico o esperamos a F4?»):\n\nEspera a F4.');
+  assert.equal(team.asks[1].state, 'respondida');
+  assert.equal(L.attention, null, 'nothing open: the mark goes');
+  assert.equal(teams.answerAsk(L, 99, 'hola'), 'hola', 'an unknown request: the text as it was');
+  // Done or dismissed by you: it's told.
+  teams._order(team, lead, parseOrders('<relevo:pedir>Prueba el bindings.</relevo:pedir>')[0]);
+  teams.byId = () => team;
+  teams.closeAsk('T1', 3, 'descartada');
+  assert.equal(team.asks[2].state, 'descartada');
+  assert.match(delivered.at(-1).text, /El usuario ha descartado P3 \(«Prueba el bindings\.»\): no lo va a hacer/);
+  assert.equal(delivered.at(-1).to, 'Orquestador');
+  assert.throws(() => teams.closeAsk('T1', 3, 'hecha'), /P3 ya está descartada/);
+  assert.throws(() => teams.closeAsk('T1', 7, 'hecha'), /No hay ninguna petición P7/);
+  assert.deepEqual(teams.openAsks(team), []);
+  assert.equal(teams._asksLine(team), '');
+  assert.ok(complaints.length === 0 || complaints.every((c) => /P\d/.test(c)));
 });
 
 test('after its session is renewed, an orchestrator with nothing on its way picks up by itself', () => {
