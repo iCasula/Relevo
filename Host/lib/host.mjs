@@ -1209,7 +1209,6 @@ export class Host {
     const pem = key ? String(key).trim() : this.state.push.apns?.key;
     if (!pem || !validKey(pem)) throw new Error('La clave no es un .p8 de APNs válido');
     this.state.push.apns = { teamId: team, keyId: kid, key: pem };
-    this.apns.jwt = null;
     this._saveState();
     this._broadcastSnapshot();
     return {};

@@ -20,6 +20,9 @@ export function validKey(key) {
   try { return crypto.createPrivateKey(String(key ?? '')).asymmetricKeyType === 'ec'; } catch { return false; }
 }
 
+const TOKEN_MIN_AGE = 20 * 60_000;
+const TOKEN_TTL = 40 * 60_000;
+
 export class APNs {
   constructor(getConfig, log = () => {}) {
     this.getConfig = getConfig; // () => { teamId, keyId, key } or null
@@ -28,9 +31,22 @@ export class APNs {
     this.sessions = new Map();
   }
 
-  _token(config) {
-    if (this.jwt && this.jwt.keyId === config.keyId && Date.now() - this.jwt.at < 40 * 60_000) return this.jwt.token;
-    this.jwt = { token: providerToken(config), at: Date.now(), keyId: config.keyId };
+  /**
+   * APNs refuses a provider token renewed more than once every 20 minutes (429 TooManyProviderTokenUpdates), and
+   * then stops sending for a while. So the token is kept 40 minutes, and only a new key (or Team / Key ID) makes
+   * another sooner; one APNs rejects as invalid is kept too, since signing again with the same key won't fix it.
+   * A new key also starts new connections, so the old token isn't swapped on them.
+   */
+  _token(config, now = Date.now()) {
+    const id = `${config.teamId}/${config.keyId}/${crypto.createHash('sha256').update(String(config.key)).digest('hex')}`;
+    const j = this.jwt;
+    if (j && j.id === id) {
+      const age = now - j.at;
+      if (age < (j.expired ? TOKEN_MIN_AGE : TOKEN_TTL)) return j.token;
+    } else if (j) {
+      this.close();
+    }
+    this.jwt = { token: providerToken(config, now), at: now, id };
     return this.jwt.token;
   }
 
@@ -75,7 +91,7 @@ export class APNs {
       req.on('end', () => {
         let reason = null;
         try { reason = JSON.parse(data || '{}').reason ?? null; } catch {}
-        if (['InvalidProviderToken', 'ExpiredProviderToken'].includes(reason)) this.jwt = null;
+        if (reason === 'ExpiredProviderToken' && this.jwt?.token === token) this.jwt.expired = true;
         resolve({ ok: status === 200, status, reason, gone: status === 410 || ['BadDeviceToken', 'Unregistered', 'DeviceTokenNotForTopic'].includes(reason) });
       });
       req.end(payload);
