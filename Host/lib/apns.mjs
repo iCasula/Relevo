@@ -66,21 +66,40 @@ export class APNs {
    * with gone: true so the host forgets it.
    */
   send(device, { title, body, threadId, serverId, kind }) {
+    const payload = {
+      aps: { alert: { title: String(title).slice(0, 120), body: String(body ?? '').slice(0, 400) }, sound: 'default', 'thread-id': threadId ?? 'relevo', 'interruption-level': 'time-sensitive' },
+      threadId, serverId, kind,
+    };
+    return this._post(device.token, device.environment, { topic: device.bundleId, type: 'alert', priority: 10 }, payload);
+  }
+
+  /**
+   * An ActivityKit push to the iPhone's Live Activity: event "update" or "end" to the activity's own token,
+   * "start" to the app's push-to-start token (with `attributes`). `state` is its content-state.
+   */
+  sendActivity(reg, { event, token, state, priority = 5, alert = null, attributes = null, now = Date.now() }) {
+    const t = Math.floor(now / 1000);
+    const aps = { timestamp: t, event, 'content-state': state };
+    if (state.phase === 'working') aps['stale-date'] = t + 30 * 60;
+    if (event === 'end') aps['dismissal-date'] = t + 10 * 60;
+    if (event === 'start') { aps['attributes-type'] = 'RelevoActivityAttributes'; aps.attributes = attributes ?? {}; }
+    if (alert) aps.alert = { title: String(alert.title).slice(0, 120), body: String(alert.body ?? '').slice(0, 300), ...(alert.sound ? { sound: 'default' } : {}) };
+    return this._post(token, reg.environment, { topic: `${reg.bundleId}.push-type.liveactivity`, type: 'liveactivity', priority }, { aps });
+  }
+
+  _post(deviceToken, environment, { topic, type, priority }, body) {
     const config = this.getConfig();
     if (!config) return Promise.resolve({ ok: false, reason: 'Falta la clave APNs' });
     let token;
     try { token = this._token(config); } catch (e) { return Promise.resolve({ ok: false, reason: `Clave APNs no válida: ${e.message}` }); }
-    const host = device.environment === 'production' ? 'api.push.apple.com' : 'api.sandbox.push.apple.com';
-    const payload = JSON.stringify({
-      aps: { alert: { title: String(title).slice(0, 120), body: String(body ?? '').slice(0, 400) }, sound: 'default', 'thread-id': threadId ?? 'relevo', 'interruption-level': 'time-sensitive' },
-      threadId, serverId, kind,
-    });
+    const host = environment === 'production' ? 'api.push.apple.com' : 'api.sandbox.push.apple.com';
+    const payload = JSON.stringify(body);
     return new Promise((resolve) => {
       let req;
       try {
         req = this._session(host).request({
-          ':method': 'POST', ':path': `/3/device/${device.token}`, authorization: `bearer ${token}`,
-          'apns-topic': device.bundleId, 'apns-push-type': 'alert', 'apns-priority': '10', 'content-type': 'application/json',
+          ':method': 'POST', ':path': `/3/device/${deviceToken}`, authorization: `bearer ${token}`,
+          'apns-topic': topic, 'apns-push-type': type, 'apns-priority': String(priority), 'content-type': 'application/json',
         });
       } catch (e) { resolve({ ok: false, reason: e.message }); return; }
       let status = 0, data = '';
@@ -92,7 +111,7 @@ export class APNs {
         let reason = null;
         try { reason = JSON.parse(data || '{}').reason ?? null; } catch {}
         if (reason === 'ExpiredProviderToken' && this.jwt?.token === token) this.jwt.expired = true;
-        resolve({ ok: status === 200, status, reason, gone: status === 410 || ['BadDeviceToken', 'Unregistered', 'DeviceTokenNotForTopic'].includes(reason) });
+        resolve({ ok: status === 200, status, reason, gone: status === 410 || ['BadDeviceToken', 'Unregistered', 'DeviceTokenNotForTopic', 'ExpiredToken'].includes(reason) });
       });
       req.end(payload);
     });

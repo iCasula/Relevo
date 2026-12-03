@@ -742,3 +742,11 @@ textarea.field.te-notes { min-height: 64px; font-family: var(--font); font-size:
 .kb-gits > summary { cursor: pointer; font-size: 12.5px; display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
 
 .acct-item.hidden-acc .nm, .acct-item.hidden-acc .em { opacity: .55; }
+
+/* Messages waiting for the host (no connection, or not confirmed yet) */
+.outbox { display: flex; flex-direction: column; gap: 4px; padding: 8px 12px 0; }
+.outbox.hidden { display: none; }
+.outbox-row { display: flex; align-items: center; gap: 6px; font-size: 12px; color: var(--secondary); min-width: 0; }
+.outbox-state { color: var(--orange); font-weight: 600; white-space: nowrap; }
+.outbox-tx { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.edit-text { width: 100%; min-height: 120px; resize: vertical; font: inherit; line-height: 1.4; margin: 8px 0; box-sizing: border-box; }

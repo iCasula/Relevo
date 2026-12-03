@@ -36,6 +36,9 @@ struct ThreadDetailView: View {
             .sheet(isPresented: Binding(get: { selecting != nil }, set: { if !$0 { selecting = nil } })) {
                 if let text = selecting { SelectableTranscriptSheet(text: text) }
             }
+            .sheet(item: $viewModel.editing) { editing in
+                EditMessageSheet(editing: editing) { viewModel.save(editing, text: $0) }
+            }
             .sheet(isPresented: $showingTeam) {
                 if let id = viewModel.team?.id {
                     TeamSheet(teamId: id, client: viewModel.client) { router.open(thread: $0) }

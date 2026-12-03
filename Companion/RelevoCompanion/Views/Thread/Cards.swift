@@ -141,6 +141,13 @@ struct QueueCard: View {
                         .font(.subheadline)
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
+                    if viewModel.canEdit(message) {
+                        Button("Editar", systemImage: "pencil") { viewModel.edit(message) }
+                            .labelStyle(.iconOnly)
+                            .buttonStyle(.plain)
+                            .foregroundStyle(.secondary)
+                            .accessibilityHint("Lo reescribes antes de que se envíe; conserva su sitio en la cola")
+                    }
                     Button("Enviar ya", systemImage: "bolt.fill") { viewModel.sendQueuedNow(message) }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.plain)

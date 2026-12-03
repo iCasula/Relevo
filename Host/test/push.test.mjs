@@ -48,3 +48,30 @@ test('the host keeps your key and the iPhones that register, and only pushes to 
   h._push(t, 'otra vez', '', 'orquestador2');
   assert.equal(saved.length, 1, 'once a minute per thread and kind');
 });
+
+test('a message with an id is acknowledged and a repeat of it (after a dead connection) arrives once', () => {
+  const sent = [], replies = [];
+  const t = { id: 'T1' };
+  const h = { threads: new Map([['T1', t]]), send: (th, text) => sent.push(text), sendNow: () => {}, teams: {} };
+  h._repeatedMessage = Host.prototype._repeatedMessage;
+  const peer = { greeted: true, send: (m) => replies.push(m.reply) };
+  const handle = (a) => Host.prototype._handle.call(h, peer, 'send', a);
+  handle({ threadId: 't1', text: 'hola', id: 'M1' });
+  handle({ threadId: 't1', text: 'hola', id: 'M1' });
+  handle({ threadId: 't1', text: 'sin id' });
+  assert.deepEqual(sent, ['hola', 'sin id']);
+  assert.deepEqual(replies, [{ requestId: 'M1', ok: true }, { requestId: 'M1', ok: true }]);
+  handle({ threadId: 'otro', text: 'x', id: 'M2' });
+  assert.equal(replies.at(-1).ok, false);
+});
+
+test('your message in the queue can be rewritten before it goes, keeping its place; an agent\'s cannot', () => {
+  const t = { queued: [{ id: 'A', text: 'uno' }, { id: 'B', text: 'dos' }, { id: 'C', text: 'del orquestador', from: { name: 'Orquestador' } }] };
+  const h = { _changed() {} };
+  const edit = (id, text) => Host.prototype.editQueued.call(h, t, id, text);
+  edit('A', '  uno, mejor dicho  ');
+  assert.deepEqual(t.queued.map((q) => q.text), ['uno, mejor dicho', 'dos', 'del orquestador']);
+  assert.throws(() => edit('Z', 'x'), /ya no está en la cola/);
+  assert.throws(() => edit('C', 'x'), /otro agente/);
+  assert.throws(() => edit('B', '   '), /vacío/);
+});

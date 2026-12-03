@@ -105,6 +105,65 @@ export function post(event) {
 }
 export const sendTo = (hostId, message) => post({ type: 'client', host: hostId, message });
 
+// Messages you sent that haven't reached their host yet: written without a connection (they go as soon as it's
+// back, even after closing the window), or sent on one that may have died. Hosts that list "sendAck" confirm each
+// message by its id and take a repeat once, so an unconfirmed one goes again; with others it goes once, as before.
+app.outbox = load('outbox', []).filter((m) => Date.now() - m.at < 2 * 86_400_000);
+const saveOutbox = () => save('outbox', app.outbox);
+const linkUp = (hostId) => app.ws?.readyState === WebSocket.OPEN && host(hostId)?.info.state === 'connected';
+
+/** Sends your message, or keeps it until the host is back. */
+export function sendMessage(hostId, { threadId, text, ask = null, now = false }) {
+  const m = { id: uuid(), hostId, threadId, text, ask, now, at: Date.now(), sentAt: null, tries: 0 };
+  const up = linkUp(hostId);
+  if (!up || has(hostId, 'sendAck')) app.outbox.push(m);
+  if (up) transmit(m);
+  else toast(`Sin conexión con ${host(hostId)?.info.name ?? 'el host'}: el mensaje se enviará en cuanto vuelva`);
+  saveOutbox();
+}
+
+function transmit(m) {
+  sendTo(m.hostId, { [m.now ? 'sendNow' : 'send']: { threadId: m.threadId, text: m.text, ...(m.ask != null ? { ask: m.ask } : {}), id: m.id } });
+  m.sentAt = Date.now();
+  m.tries += 1;
+  if (!has(m.hostId, 'sendAck')) { dropOutgoing(m.id); return; } // an older host can't confirm it: sent once, as before
+  setTimeout(() => {
+    const x = app.outbox.find((o) => o.id === m.id);
+    if (x && linkUp(x.hostId) && x.tries < 4) { transmit(x); saveOutbox(); }
+  }, 20_000);
+}
+
+/** The host is back: what never went goes now, what went unconfirmed goes again. */
+export function flushOutbox(hostId) {
+  const mine = app.outbox.filter((m) => m.hostId === hostId && (m.sentAt == null || has(hostId, 'sendAck')));
+  if (!mine.length || !linkUp(hostId)) return;
+  for (const m of mine) { m.tries = 0; transmit(m); }
+  saveOutbox();
+  hooks.render();
+}
+
+export function dropOutgoing(id) {
+  const before = app.outbox.length;
+  app.outbox = app.outbox.filter((m) => m.id !== id);
+  if (app.outbox.length !== before) saveOutbox();
+}
+
+/** Rewrites one still waiting for its connection (once sent, the host has it: edit it in the queue). */
+export function editOutgoing(id, text) {
+  const m = app.outbox.find((o) => o.id === id);
+  if (!m || m.sentAt != null) return false;
+  m.text = text;
+  saveOutbox();
+  return true;
+}
+
+export const outgoingFor = (hostId, threadId) => app.outbox.filter((m) => m.hostId === hostId && m.threadId === threadId);
+
+// Also every few seconds, for a host that came back while this window wasn't told (the service restarted…).
+setInterval(() => {
+  for (const id of new Set(app.outbox.filter((m) => m.sentAt == null).map((m) => m.hostId))) flushOutbox(id);
+}, 5000);
+
 /** A request with a fresh requestId; resolves the host's reply ({ ok, error, … }). */
 export function request(hostId, message, timeout = 90_000) {
   const [name] = Object.keys(message);
@@ -155,6 +214,7 @@ function onEvent(ev) {
       const was = h.info.state;
       h.info = ev.host;
       if (was !== 'connected' && ev.host.state === 'connected' && app.sel?.host === ev.host.id) sendTo(ev.host.id, Client.subscribe(app.sel.thread));
+      if (was !== 'connected' && ev.host.state === 'connected') setTimeout(() => flushOutbox(ev.host.id), 1500); // after its snapshot (what it can do)
       hooks.render();
       break;
     }
@@ -169,7 +229,11 @@ function onEvent(ev) {
       const name = applyServerMessage(h.data, msg);
       const a = msg[name] ?? {};
       if (name === 'created') { const resolve = app.pendingCreate.get(a.requestId); if (resolve) { app.pendingCreate.delete(a.requestId); resolve(a.threadId); } }
-      else if (name === 'reply' || name === 'image') app.requests.get(a.requestId)?.(a);
+      else if (name === 'reply' && !app.requests.has(a.requestId) && app.outbox.some((m) => m.id === a.requestId)) {
+        dropOutgoing(a.requestId);
+        if (!a.ok && a.error) toast(a.error);
+        hooks.render();
+      } else if (name === 'reply' || name === 'image') app.requests.get(a.requestId)?.(a);
       else if (name === 'loginOutput') app.logins.get(a.requestId)?.(a);
       else if (name === 'toast') toast(a._0);
       hooks.onServer(ev.host, name, a);

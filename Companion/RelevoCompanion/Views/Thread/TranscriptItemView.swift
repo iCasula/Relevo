@@ -260,7 +260,15 @@ private struct UserBubble: View {
                     ImageStrip(paths: images, key: id, load: { await viewModel.thumbnail($0) }, open: { viewModel.open(path: $0) })
                 }
                 Group {
-                    if viewModel.isSending(id) {
+                    if viewModel.isWaiting(id) {
+                        Menu {
+                            Button("Editar", systemImage: "pencil") { viewModel.editWaiting(id) }
+                            Button("No enviarlo", systemImage: "trash", role: .destructive) { viewModel.discardWaiting(id) }
+                        } label: {
+                            Label("Sin conexión: se enviará al volver", systemImage: "wifi.slash")
+                        }
+                        .foregroundStyle(.orange)
+                    } else if viewModel.isSending(id) {
                         Label("Enviando…", systemImage: "clock")
                     } else {
                         Text(date, format: Calendar.current.isDateInToday(date) ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated).hour().minute())

@@ -10,11 +10,15 @@ public enum ClientMessage: Codable, Sendable {
     /// Sent while the agent works, it is queued on the Mac and goes out when the turn ends.
     /// `ask`: the number of the orchestrator's request to you (P7) this message answers (Relevo hosts that list
     /// "teamAsks"): the host says so in the message and takes the request down.
-    case send(threadId: UUID, text: String, ask: Int? = nil)
+    /// `id`: this message's own id (hosts that list "sendAck" answer `reply` with it as `requestId`, and take a
+    /// repeat of it only once, so a message whose connection died can be sent again).
+    case send(threadId: UUID, text: String, ask: Int? = nil, id: UUID? = nil)
     case dequeue(threadId: UUID, messageId: UUID)
     /// Interrupt the agent and send this now, in the same conversation (to redirect it).
-    case sendNow(threadId: UUID, text: String, ask: Int? = nil)
+    case sendNow(threadId: UUID, text: String, ask: Int? = nil, id: UUID? = nil)
     case sendQueuedNow(threadId: UUID, messageId: UUID)
+    /// Rewrites your message waiting in the queue; it keeps its place (Relevo hosts that list "editQueued").
+    case editQueued(threadId: UUID, messageId: UUID, text: String)
     case resumeQueue(threadId: UUID)
     case stop(threadId: UUID)
     case approve(threadId: UUID, itemId: String, optionId: String)

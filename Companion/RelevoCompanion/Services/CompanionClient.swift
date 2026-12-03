@@ -55,6 +55,7 @@ final class CompanionClient {
     @ObservationIgnored private var inBackground = false
     @ObservationIgnored private var lingerTask: Task<Void, Never>?
     @ObservationIgnored private var lastSnapshotAt = Date.distantPast
+    @ObservationIgnored private var flushPending = false
     static let checkTask = "app.relevo.companion.check"
 
     init() {
@@ -62,6 +63,7 @@ final class CompanionClient {
         hosts = stored.hosts
         pairing = hosts.first { $0.serverId == stored.active } ?? hosts.first
         state = pairing == nil ? .unpaired : .offline("Sin conectar")
+        loadOutbox()
         liveActivities.onRegistration = { [weak self] registration in
             guard let self, self.isConnected else { return }
             self.channel?.send(ClientMessage.registerLiveActivity(registration))
@@ -95,12 +97,14 @@ final class CompanionClient {
 
     private func use(_ info: PairingInfo) {
         if pairing?.serverId != info.serverId { liveActivities.endAll() }
+        let changed = pairing?.serverId != info.serverId
         pairing = info
         snapshot = nil
         threads = [:]
         activityState = nil
         subscribed = nil
         persist()
+        if changed { loadOutbox() }
         reconnect()
     }
 
@@ -365,10 +369,13 @@ final class CompanionClient {
             state = .connected
             failures = 0
             channel?.send(ClientMessage.registerLiveActivity(liveActivities.registration))
+            flushPending = true
         case .addresses(let hosts, let port):
             learn(addresses: hosts, port: port)
         case .snapshot(let snapshot):
             self.snapshot = snapshot
+            // What waited for the connection goes once the host says what it can do (acknowledging, or not).
+            if flushPending { flushPending = false; flushOutbox() }
             lastSnapshotAt = Date()
             if let serverId = pairing?.serverId { LocalAlerts.shared.check(snapshot, serverId: serverId, open: isActive ? subscribed : nil) }
         case .thread(let thread):
@@ -384,6 +391,8 @@ final class CompanionClient {
         case .image(let requestId, let data, let error):
             if data == nil, let error { toast = error }
             pendingImages.removeValue(forKey: requestId)?.resume(returning: data)
+        case .reply(let requestId, _, _, _) where pendingUploads[requestId] == nil && acknowledged(requestId):
+            break
         case .reply(let requestId, let ok, let path, let error):
             let result: Result<String, UploadError> = ok ? path.map { .success($0) } ?? .failure(UploadError("El host no dio la ruta")) : .failure(UploadError(error ?? "No se pudo subir"))
             pendingUploads.removeValue(forKey: requestId)?.resume(returning: result)
@@ -408,28 +417,139 @@ final class CompanionClient {
 
     // MARK: - Your messages, before the host shows them
 
-    struct Outgoing: Identifiable, Hashable {
+    struct Outgoing: Identifiable, Hashable, Codable {
         let id: UUID
-        let text: String
+        let threadId: UUID
+        var text: String
         let date: Date
         /// Your messages and the queued ones already in the thread when you sent it: a new one is this one.
-        let known: Set<String>
+        var known: Set<String>
+        var ask: Int?
+        var now: Bool
+        /// When it went out on a connection (nil: no connection yet, it goes when there is one).
+        var sentAt: Date?
+        /// The host said it has it (hosts that list "sendAck").
+        var acked = false
+        var tries = 0
     }
 
-    /// Sends a message and shows it straight away; it goes when the host shows it back (in the transcript or
-    /// in the queue), or after a minute if it never does.
-    /// `ask`: the orchestrator's request (P7) this message answers.
+    /// Hosts that acknowledge each message by its id and take a repeated one only once: an unacknowledged
+    /// message can then be sent again safely (the connection may have died under it).
+    var acksMessages: Bool { snapshot?.hostFeatures?.contains("sendAck") == true }
+
+    /// Sends a message and shows it straight away. Without a connection it waits, saved on this iPhone, and goes
+    /// as soon as the host is back; it leaves the screen when the host shows it back (in the transcript or in the queue).
     func sendMessage(threadId: UUID, text: String, now: Bool = false, ask: Int? = nil) {
-        guard isConnected else {
-            toast = "Sin conexión con el Mac"
+        guard pairing != nil else {
+            toast = "No hay ningún host emparejado"
             return
         }
-        let mine = Outgoing(id: UUID(), text: text, date: Date(), known: shown(in: threadId))
+        var mine = Outgoing(id: UUID(), threadId: threadId, text: text, date: Date(), known: shown(in: threadId), ask: ask, now: now)
+        if isConnected { transmit(&mine) } else { toast = "Sin conexión: se enviará en cuanto vuelva" }
         outgoing[threadId, default: []].append(mine)
-        channel?.send(now ? ClientMessage.sendNow(threadId: threadId, text: text, ask: ask) : ClientMessage.send(threadId: threadId, text: text, ask: ask))
+        saveOutbox()
+    }
+
+    /// Puts it on the connection and looks again in a while: unacknowledged, it goes again (once the host
+    /// takes repeats only once); with an older host, it leaves the screen after a minute as before.
+    private func transmit(_ message: inout Outgoing) {
+        guard let channel else { return }
+        // Written offline: what the thread holds now is what it held "before" it.
+        if message.sentAt == nil { message.known = shown(in: message.threadId) }
+        channel.send(message.now
+            ? ClientMessage.sendNow(threadId: message.threadId, text: message.text, ask: message.ask, id: message.id)
+            : ClientMessage.send(threadId: message.threadId, text: message.text, ask: message.ask, id: message.id))
+        message.sentAt = Date()
+        message.tries += 1
+        let id = message.id, threadId = message.threadId
         Task { [weak self] in
-            try? await Task.sleep(for: .seconds(60))
-            self?.outgoing[threadId]?.removeAll { $0.id == mine.id }
+            try? await Task.sleep(for: .seconds(20))
+            self?.recheck(id, in: threadId)
+        }
+    }
+
+    private func recheck(_ id: UUID, in threadId: UUID) {
+        guard let i = outgoing[threadId]?.firstIndex(where: { $0.id == id }), var message = outgoing[threadId]?[i] else { return }
+        if message.acked { return }
+        if !acksMessages {
+            // A host that doesn't acknowledge: as before, gone after a minute (it can't be sent twice safely).
+            if let sent = message.sentAt, Date().timeIntervalSince(sent) >= 55 { dropOutgoing(id, in: threadId) }
+            else { Task { [weak self] in try? await Task.sleep(for: .seconds(40)); self?.recheck(id, in: threadId) } }
+            return
+        }
+        // No answer: the connection may be dead. Again (the host ignores a repeat), a few times; then it waits for the next connection.
+        guard isConnected, message.tries < 4 else { return }
+        transmit(&message)
+        outgoing[threadId]?[i] = message
+        saveOutbox()
+    }
+
+    /// The host has it: it stays as «Enviando…» until the transcript shows it, at most a minute.
+    private func acknowledged(_ id: UUID) -> Bool {
+        for (threadId, list) in outgoing {
+            guard let i = list.firstIndex(where: { $0.id == id }) else { continue }
+            outgoing[threadId]?[i].acked = true
+            saveOutbox()
+            Task { [weak self] in
+                try? await Task.sleep(for: .seconds(60))
+                self?.dropOutgoing(id, in: threadId)
+            }
+            return true
+        }
+        return false
+    }
+
+    /// On each new connection: what never went goes now; what went unacknowledged goes again if the host takes repeats once.
+    private func flushOutbox() {
+        for (threadId, list) in outgoing {
+            for i in list.indices {
+                var message = list[i]
+                guard !message.acked, message.sentAt == nil || acksMessages else { continue }
+                message.tries = 0
+                transmit(&message)
+                outgoing[threadId]?[i] = message
+            }
+        }
+        saveOutbox()
+    }
+
+    /// Rewrites one still waiting for its connection (false: it has gone meanwhile).
+    func editOutgoing(_ id: UUID, in threadId: UUID, text: String) -> Bool {
+        guard let i = outgoing[threadId]?.firstIndex(where: { $0.id == id }), outgoing[threadId]?[i].sentAt == nil else { return false }
+        outgoing[threadId]?[i].text = text
+        saveOutbox()
+        return true
+    }
+
+    /// Takes back a message still waiting for a connection.
+    func discardOutgoing(_ id: UUID, in threadId: UUID) { dropOutgoing(id, in: threadId) }
+
+    func outgoingMessage(_ id: UUID, in threadId: UUID) -> Outgoing? { outgoing[threadId]?.first { $0.id == id } }
+
+    private func dropOutgoing(_ id: UUID, in threadId: UUID) {
+        guard outgoing[threadId]?.contains(where: { $0.id == id }) == true else { return }
+        outgoing[threadId]?.removeAll { $0.id == id }
+        if outgoing[threadId]?.isEmpty == true { outgoing[threadId] = nil }
+        saveOutbox()
+    }
+
+    /// Saved per host, so a message written without connection survives closing the app (for two days).
+    private func saveOutbox() {
+        guard let serverId = pairing?.serverId else { return }
+        let all = outgoing.values.flatMap { $0 }
+        if all.isEmpty { UserDefaults.standard.removeObject(forKey: "outbox.\(serverId)"); return }
+        if let data = try? JSONEncoder().encode(all) { UserDefaults.standard.set(data, forKey: "outbox.\(serverId)") }
+    }
+
+    private func loadOutbox() {
+        outgoing = [:]
+        guard let serverId = pairing?.serverId, let data = UserDefaults.standard.data(forKey: "outbox.\(serverId)"),
+              let all = try? JSONDecoder().decode([Outgoing].self, from: data) else { return }
+        for var message in all where Date().timeIntervalSince(message.date) < 2 * 86_400 {
+            // Acknowledged ones were already in the host; the rest wait for the connection.
+            if message.acked { continue }
+            message.tries = 0
+            outgoing[message.threadId, default: []].append(message)
         }
     }
 
@@ -447,11 +567,15 @@ final class CompanionClient {
         let now = shown(in: threadId)
         var used = Set<String>()
         let still = waiting.filter { mine in
-            guard let echo = now.subtracting(mine.known).subtracting(used).first else { return true }
+            // One still waiting for a connection can't be in the thread yet.
+            guard mine.sentAt != nil, let echo = now.subtracting(mine.known).subtracting(used).first else { return true }
             used.insert(echo)
             return false
         }
-        if still.count != waiting.count { outgoing[threadId] = still }
+        if still.count != waiting.count {
+            outgoing[threadId] = still.isEmpty ? nil : still
+            saveOutbox()
+        }
     }
 
     /// Streams this thread's transcript while it is on screen.
@@ -519,6 +643,8 @@ final class CompanionClient {
 
     /// The host keeps images for the agent (Relevo hosts; the Mac app doesn't).
     var acceptsImages: Bool { snapshot?.hostFeatures?.contains("attachments") == true }
+    /// Your messages waiting in the queue can be rewritten.
+    var editsQueue: Bool { snapshot?.hostFeatures?.contains("editQueued") == true }
     /// The orchestrator's requests to you are pinned, and can be answered, done or dropped one by one.
     var pinsAsks: Bool { snapshot?.hostFeatures?.contains("teamAsks") == true }
 

@@ -3,11 +3,12 @@
 
 import { esc, markdown, inline } from './markdown.mjs';
 import { icon, badge, toolSymbol } from './icons.mjs';
-import { showMenu, closeMenus, openPopover, alertSheet, promptSheet, toast } from './kit.mjs';
+import { showMenu, closeMenus, openPopover, alertSheet, promptSheet, editSheet, toast } from './kit.mjs';
 import {
   app, hooks, save, host, snap, nameOf, has, accountOf, modelOf, modelName, visibleModels, maxPercent, usageText, threadOf, summaryOf, projectOf,
   connect, post, sendTo, request, createThread, Client, uuid, shortTokens, usd, pct, reset, relative, clock, fullDate, usageColor, effortName, MODES,
   PLAN_SUMMARY, copyText,
+  sendMessage, outgoingFor, dropOutgoing, editOutgoing,
 } from './core.mjs';
 import { orderRefLines } from './state.mjs';
 import * as sheets from './sheets.mjs';
@@ -296,6 +297,7 @@ function buildThread(detail) {
     <div class="dock" id="t-dock">
       <div id="t-banner"></div><div id="t-queue"></div>
       <div class="composer" id="t-composer">
+        <div class="outbox hidden" id="t-outbox"></div>
         <div class="replying hidden" id="t-reply"></div>
         <div class="attachments" id="t-attachments"></div>
         <textarea id="draft" rows="1"></textarea>
@@ -303,7 +305,7 @@ function buildThread(detail) {
       </div>
     </div>`;
   T = {
-    toolbar: $('#t-toolbar'), team: $('#t-team'), asks: $('#t-asks'), reply: $('#t-reply'), scroll: $('#t-scroll'), rows: $('#t-rows'), jump: $('#t-jump'), banner: $('#t-banner'), queue: $('#t-queue'),
+    toolbar: $('#t-toolbar'), team: $('#t-team'), asks: $('#t-asks'), reply: $('#t-reply'), outbox: $('#t-outbox'), scroll: $('#t-scroll'), rows: $('#t-rows'), jump: $('#t-jump'), banner: $('#t-banner'), queue: $('#t-queue'),
     composer: $('#t-composer'), draft: $('#draft'), controls: $('#t-controls'), attachments: $('#t-attachments'), cache: new Map(), stick: true, sig: {},
   };
   const { hostId, threadId } = current();
@@ -515,6 +517,16 @@ function renderAsks() {
   const ask = id && asks.find((a) => a.id === id);
   const chip = ask ? `${icon('arrow.uturn.backward', { size: 11 })}<span>Respondiendo a <b>P${ask.id}</b> · ${esc(previewLine(ask.text))}</span><button class="icon-plain" data-ask-unreply title="Escribir sin responder a una petición">${icon('xmark', { size: 10 })}</button>` : '';
   if (T.sig.reply !== chip) { T.reply.innerHTML = chip; T.reply.classList.toggle('hidden', !chip); T.sig.reply = chip; }
+  renderOutbox();
+}
+
+/** Your messages that haven't reached the host: waiting for the connection, or sent and not confirmed yet. */
+function renderOutbox() {
+  const { hostId, threadId } = current();
+  const list = hostId ? outgoingFor(hostId, threadId) : [];
+  const html = list.map((m) => `<div class="outbox-row">${icon('clock', { size: 11 })}<span class="outbox-state">${m.sentAt == null ? 'Sin conexión: se enviará al volver' : 'Enviando…'}</span>`
+    + `<span class="outbox-tx">${esc(previewLine(m.text))}</span>${m.sentAt == null ? `<button class="icon-plain tert" data-outbox-edit="${esc(m.id)}" title="Editarlo antes de que se envíe">${icon('pencil', { size: 12 })}</button>` : ''}<button class="icon-plain tert" data-outbox-drop="${esc(m.id)}" title="No enviarlo">${icon('xmark.circle.fill', { size: 13 })}</button></div>`).join('');
+  if (T.sig.outbox !== html) { T.outbox.innerHTML = html; T.outbox.classList.toggle('hidden', !html); T.sig.outbox = html; }
 }
 
 function teamMenu(anchor) {
@@ -1031,7 +1043,7 @@ function renderQueue() {
   }
   if (q.length) {
     html += `<div class="card queue-card"><div class="qh${rt.queuePaused ? ' paused' : ''}">${icon(rt.queuePaused ? 'pause.circle' : 'text.append', { size: 11 })}<span class="grow">${rt.queuePaused ? 'Cola en pausa' : 'En cola · se envían al terminar cada turno'}</span>${rt.queuePaused ? `<button class="btn small" data-cmd="resumeQueue"${rt.isRunning ? ' disabled' : ''} title="Enviar el siguiente mensaje de la cola">Reanudar</button>` : ''}</div>`
-      + q.map((m, i) => `<div class="qr"><span class="n">${i + 1}</span><span class="tx">${esc(m.text)}</span><button class="icon-plain orange" data-queued-now="${esc(m.id)}" title="Enviar ya: interrumpe al agente y le manda este mensaje ahora">${icon('bolt.fill', { size: 12 })}</button><button class="icon-plain tert" data-dequeue="${esc(m.id)}" title="Quitar de la cola">${icon('xmark.circle.fill', { size: 13 })}</button></div>`).join('')
+      + q.map((m, i) => `<div class="qr"><span class="n">${i + 1}</span><span class="tx">${esc(m.text)}</span>${!m.agent && has(hostId, 'editQueued') ? `<button class="icon-plain tert" data-queued-edit="${esc(m.id)}" title="Editarlo antes de que se envíe (conserva su sitio en la cola)">${icon('pencil', { size: 12 })}</button>` : ''}<button class="icon-plain orange" data-queued-now="${esc(m.id)}" title="Enviar ya: interrumpe al agente y le manda este mensaje ahora">${icon('bolt.fill', { size: 12 })}</button><button class="icon-plain tert" data-dequeue="${esc(m.id)}" title="Quitar de la cola">${icon('xmark.circle.fill', { size: 13 })}</button></div>`).join('')
       + (rt.queuePaused ? '<div class="caption">El último turno no terminó bien (error, límite o detenido). Revisa y reanuda cuando quieras.</div>' : '') + '</div>';
   }
   if (T.sig.queue !== html) { T.queue.innerHTML = html; T.sig.queue = html; }
@@ -1064,7 +1076,7 @@ function renderControls() {
   } else if (runningNow) {
     buttons = `<button class="circle-btn" data-cmd="stop" title="Detener (Ctrl+.)">${icon('stop.fill', { size: 11 })}</button>`;
   } else {
-    buttons = `<button class="circle-btn" data-cmd="send" title="Enviar (Intro) · nueva línea con Mayús+Intro"${draft && connected ? '' : ' disabled'}>${icon('arrow.up', { size: 14 })}</button>`;
+    buttons = `<button class="circle-btn" data-cmd="send" title="${connected ? 'Enviar (Intro) · nueva línea con Mayús+Intro' : 'Sin conexión: se enviará en cuanto vuelva (Intro)'}"${draft ? '' : ' disabled'}>${icon('arrow.up', { size: 14 })}</button>`;
   }
   const html = `<button class="pick model" data-cmd="modelMenu" title="${esc(pickTip)}"${rt ? '' : ' disabled'}>${acc ? `${badge(acc, 15)}<span class="acc">${esc(acc.name)}</span><span class="mdl">${esc(modelName(acc, rt?.selectedModel))}</span>${homeAcc ? `<span class="back-home">${icon('arrow.triangle.2.circlepath', { size: 10 })}${esc(homeAcc.name)}</span>` : ''}` : '<span>Elige una suscripción</span>'}${icon('chevron.up.chevron.down', { size: 9, cls: 'ud' })}</button>`
     + (efforts.length ? `<button class="pick${rt?.selectedEffort ? ' set' : ''}" data-cmd="effortMenu" title="Nivel de razonamiento: cuánto «piensa» el modelo antes de responder (más alto = mejor en tareas difíciles, más lento y gasta más cuota)">${icon('brain', { size: 13 })}${esc(effortLabel)}</button>` : '')
@@ -1075,7 +1087,6 @@ function renderControls() {
 
 function sendDraft(now) {
   const { hostId, threadId, thread, h } = current();
-  if (h?.info.state !== 'connected') { toast(`Sin conexión con ${nameOf(h)}`); return; }
   const files = attachments.filter((a) => a.path).map((a) => `[Imagen adjunta: ${a.path}]`);
   if (attachments.some((a) => !a.path && !a.error)) { toast('Espera a que se suban las imágenes'); return; }
   const text = [T.draft.value.trim(), ...files].filter(Boolean).join('\n\n');
@@ -1084,7 +1095,7 @@ function sendDraft(now) {
   applySwitch(`${hostId}/${threadId}`); // a model change you just picked goes first
   const ask = replyingTo.get(`${hostId}/${threadId}`) ?? null;
   replyingTo.delete(`${hostId}/${threadId}`);
-  sendTo(hostId, now && runningNow ? Client.sendNow(threadId, text, ask) : Client.send(threadId, text, ask));
+  sendMessage(hostId, { threadId, text, ask, now: !!(now && runningNow) });
   if (ask) renderAsks();
   T.draft.value = '';
   app.drafts.delete(`${hostId}/${threadId}`);
@@ -1418,6 +1429,22 @@ document.addEventListener('click', (e) => {
     return;
   }
   if (d.askUnreply !== undefined) { replyingTo.delete(`${hostId}/${threadId}`); renderAsks(); return; }
+  if (d.outboxDrop) { dropOutgoing(d.outboxDrop); renderOutbox(); return; }
+  if (d.outboxEdit) {
+    const m = app.outbox.find((o) => o.id === d.outboxEdit);
+    if (m) editSheet({ title: 'Editar el mensaje', note: 'Aún no se ha enviado: se enviará así en cuanto vuelva la conexión.', value: m.text }).then((text) => {
+      if (text && !editOutgoing(m.id, text)) toast('Ya se ha enviado: si sigue en la cola, edítalo allí');
+      renderOutbox();
+    });
+    return;
+  }
+  if (d.queuedEdit) {
+    const m = threadOf(hostId, threadId)?.runtime?.queued?.find((q) => q.id === d.queuedEdit);
+    if (m) editSheet({ title: 'Editar el mensaje en cola', note: 'Conserva su sitio: se envía así cuando le toque.', value: m.text }).then((text) => {
+      if (text && text !== m.text) request(hostId, { editQueued: { threadId, messageId: m.id, text } }).then((r) => { if (!r.ok) toast(r.error); });
+    });
+    return;
+  }
   if (d.askDone || d.askDrop) {
     const id = summaryOf(hostId, threadId)?.team?.id;
     if (id) request(hostId, { teamAsk: { teamId: id, id: Number(d.askDone ?? d.askDrop), action: d.askDone ? 'hecha' : 'descartar' } }).then((r) => { if (!r.ok) toast(r.error); });

@@ -161,6 +161,24 @@ export function promptSheet({ title, placeholder = '', value = '', confirm = 'Gu
   });
 }
 
+/** A message to rewrite before it goes: a text box (Intro saves, Mayús+Intro is a new line); resolves the text or null. */
+export function editSheet({ title, value = '', note = '', confirm = 'Guardar' }) {
+  return new Promise((resolve) => {
+    let answered = false;
+    const s = openSheet({ width: 520, onClose: () => { if (!answered) resolve(null); }, body: `
+      <div class="alert-title">${esc(title)}</div>
+      ${note ? `<div class="caption">${esc(note)}</div>` : ''}
+      <textarea class="field-input edit-text" rows="6">${esc(value)}</textarea>
+      <div class="alert-buttons"><button class="btn" data-no>Cancelar</button><button class="btn primary" data-yes>${esc(confirm)}</button></div>` });
+    const input = s.el.querySelector('textarea');
+    const done = (v) => { answered = true; resolve(v); s.close(); };
+    s.el.querySelector('[data-no]').onclick = () => done(null);
+    s.el.querySelector('[data-yes]').onclick = () => done(input.value.trim() || null);
+    input.onkeydown = (e) => { if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) { e.preventDefault(); done(input.value.trim() || null); } };
+    setTimeout(() => { input.focus(); input.setSelectionRange(input.value.length, input.value.length); }, 0);
+  });
+}
+
 // MARK: - Toast
 
 let toastTimer = 0;

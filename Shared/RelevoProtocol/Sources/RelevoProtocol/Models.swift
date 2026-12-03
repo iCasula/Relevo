@@ -561,10 +561,13 @@ public struct RemoteCandidate: Codable, Hashable, Sendable {
 public struct RemoteQueuedMessage: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var text: String
+    /// (Relevo hosts) From another agent of the team, not you: it can be sent now or dropped, not edited.
+    public var agent: Bool?
 
-    public init(id: UUID, text: String) {
+    public init(id: UUID, text: String, agent: Bool? = nil) {
         self.id = id
         self.text = text
+        self.agent = agent
     }
 }
 

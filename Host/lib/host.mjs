@@ -22,6 +22,7 @@ import { buildAccount, API_PRESETS, ACP_PRESETS, TYPES } from './accounts.mjs';
 import { Teams, fallbackOf, REFRESH, orderFlood, taskEffortFor, blankCommands } from './team.mjs';
 import { checkRequest, guardRoots } from './guard.mjs';
 import { APNs, validKey } from './apns.mjs';
+import { ActivityPusher } from './liveactivity.mjs';
 import { diffSnapshot } from '../ui/state.mjs';
 
 const PROTOCOL_VERSION = 1;
@@ -81,7 +82,7 @@ export function modelScore(m, tier) {
  */
 export const IDLE_RENEW = { after: 210, until: 290, share: 0.5, minContext: 60_000 };
 export const HOST_FEATURES = ['hostUpdate', 'teamChores', 'steer', 'renewIdle', 'askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
-  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks'];
+  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks', 'sendAck', 'editQueued'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
  * the agent writes a handoff note and goes on in a fresh session. 0: only when it's nearly full (REFRESH.cap).
@@ -175,6 +176,16 @@ export class Host {
     // Push notifications to paired iPhones through APNs (with the user's own key), when an agent needs them.
     this.apns = new APNs(() => this._apnsConfig(), (m) => this.log(m));
     this.pushSent = new Map(); // "thread|kind" → when, so one event doesn't notify twice
+    // And the Live Activity, kept current through APNs while the app is closed.
+    this.activityPush = new ActivityPusher({
+      apns: this.apns,
+      regs: () => { this.state.push ??= { devices: {} }; return (this.state.push.activities ??= {}); },
+      save: () => this._saveState(),
+      connected: () => new Set([...this.peers].map((p) => p.deviceId).filter(Boolean)),
+      getState: () => this._activity(),
+      hostName: () => this.config.name,
+      log: (m) => this.log(m),
+    });
     this.threads = new Map();
     this.agents = new Map(); // threadId -> session
     this.runtime = new Map(); // threadId -> live state
@@ -473,8 +484,16 @@ export class Host {
         if (t) peer.send({ thread: { _0: this._remoteThread(t, a.limit) } });
         break;
       // «ask»: your answer to one of the orchestrator's requests (P7): it closes it and goes with what was asked.
-      case 'send': if (t) this.send(t, a.ask != null && t.team ? this.teams.answerAsk(t, a.ask, a.text) : a.text); break;
-      case 'sendNow': if (t) this.sendNow(t, a.ask != null && t.team ? this.teams.answerAsk(t, a.ask, a.text) : a.text); break;
+      case 'send': case 'sendNow': {
+        // A message with its own id is acknowledged, and a repeat of it (sent again after a connection died) taken once.
+        if (a.id && this._repeatedMessage(String(a.id))) { peer.send({ reply: { requestId: a.id, ok: true } }); break; }
+        if (t) {
+          const text = a.ask != null && t.team ? this.teams.answerAsk(t, a.ask, a.text) : a.text;
+          if (name === 'send') this.send(t, text); else this.sendNow(t, text);
+        }
+        if (a.id) peer.send({ reply: { requestId: a.id, ok: !!t, ...(t ? {} : { error: 'Ese hilo ya no existe en el host' }) } });
+        break;
+      }
       case 'dequeue': if (t) { t.queued = t.queued.filter((q) => q.id !== String(a.messageId).toUpperCase()); this._changed(t); } break;
       case 'sendQueuedNow': if (t) {
         const q = t.queued.find((x) => x.id === String(a.messageId).toUpperCase());
@@ -538,6 +557,7 @@ export class Host {
       case 'removeProject': run(() => this.removeProject(String(a.projectId).toUpperCase(), !!a.deleteThreads)); break;
       case 'setSettings': run(() => this.setSettings(a.settings ?? {})); break;
       case 'hostUpdate': run(() => this.hostUpdate(String(a.action ?? ''))); break;
+      case 'editQueued': run(() => this.editQueued(t, String(a.messageId ?? '').toUpperCase(), a.text)); break;
       case 'renameThread': if (t) run(() => { t.title = String(a.title ?? '').trim().slice(0, 120) || t.title; t.aiTitled = true; this._changed(t); }); break;
       case 'deleteThread': if (t) run(() => this.deleteThread(t)); break;
       case 'regenerateTitle': if (t) run(() => this._aiTitle(t, true)); break;
@@ -627,7 +647,7 @@ export class Host {
       case 'registerLiveActivity': this._registerDevice(peer, a?._0 ?? a); break; // Swift sends it as { _0: registration }
       case 'setPushKey': run(() => this.setPushKey(a)); break;
       case 'testPush': run(() => this.testPush()); break;
-      case 'forgetPushDevice': run(() => { delete this.state.push?.devices?.[a.deviceId]; this._saveState(); this._broadcastSnapshot(); return {}; }); break;
+      case 'forgetPushDevice': run(() => { delete this.state.push?.devices?.[a.deviceId]; this.activityPush.forget(a.deviceId); this._saveState(); this._broadcastSnapshot(); return {}; }); break;
       default: break;
     }
   }
@@ -1184,10 +1204,34 @@ export class Host {
     return p?.teamId && p?.keyId && p?.key ? p : null;
   }
 
+  /** Your message waiting in the queue, rewritten before it goes (it keeps its place). */
+  editQueued(t, messageId, text) {
+    if (!t) throw new Error('Ese hilo ya no existe en el host');
+    const q = t.queued.find((x) => x.id === messageId);
+    if (!q) throw new Error('Ese mensaje ya no está en la cola: se ha enviado o lo has quitado');
+    if (q.from) throw new Error('Es un mensaje de otro agente: puedes enviarlo ya o quitarlo, no editarlo');
+    const next = String(text ?? '').trim();
+    if (!next) throw new Error('El mensaje no puede quedar vacío: quítalo de la cola');
+    q.text = next;
+    this._changed(t);
+    return {};
+  }
+
+  /** Whether a message with this id already arrived (the last 500 ids are kept). */
+  _repeatedMessage(id) {
+    this.messageIds ??= new Map();
+    if (this.messageIds.has(id)) return true;
+    this.messageIds.set(id, Date.now());
+    if (this.messageIds.size > 500) this.messageIds.delete(this.messageIds.keys().next().value);
+    return false;
+  }
+
   /** An iPhone says how to reach it; while connected (app open) it isn't pushed to. */
   _registerDevice(peer, reg) {
     if (!reg?.deviceId) return;
     peer.deviceId = reg.deviceId;
+    this.activityPush?.register(reg);
+    this._broadcastSnapshot();
     if (!reg.alertToken || !reg.bundleId) return;
     this.state.push ??= { devices: {} };
     this.state.push.devices ??= {};
@@ -1224,6 +1268,8 @@ export class Host {
       if (r.gone) delete this.state.push.devices[id];
       results.push(`${d.name}: ${r.ok ? 'enviada' : `APNs dice ${r.status || ''} ${r.reason ?? ''}`.trim()}`);
     }
+    const activity = this.activityPush.deliver(undefined, { force: true });
+    if (activity.length) results.push(`Live Activity: ${activity.length === 1 ? 'enviada' : `enviada a ${activity.length} iPhone`} la situación actual`);
     this._saveState();
     return { results };
   }
@@ -2467,7 +2513,7 @@ export class Host {
     const settings = this.settings;
     return {
       macName: this.config.name, accounts: this.accounts.map((a) => this._remoteAccount(a)), projects, threads,
-      autoRelay: settings.limitPlan.mode !== 'ask', pushReady: false,
+      autoRelay: settings.limitPlan.mode !== 'ask', pushReady: this.activityPush.ready,
       // Beyond the shared protocol (the Mac and the iPhone ignore unknown fields).
       hostFeatures: HOST_FEATURES, hostVersion: this.config.version ?? 'dev', hostUpdate: this.update ?? undefined, hostPlatform: process.platform, hostCLIs: this.config.bins ?? {},
       hostTeams: this.teams.list.map((x) => ({ id: x.id, projectId: x.projectId, goal: x.goal, status: x.status, auto: x.auto, held: x.held.length, decisions: (x.decisions ?? []).map((d) => clean({ id: d.id, text: d.text, by: d.by, at: d.at, pinned: d.pinned || undefined })),
@@ -2486,7 +2532,7 @@ export class Host {
         members: x.members.map((m) => { const t = this.threads.get(m.threadId); return clean({ threadId: m.threadId, role: m.role, name: m.name, notes: m.notes, accountId: t?.accountId, model: t?.model ?? 'default', effort: (m.taskEffort ? m.taskEffort.base : t?.effort) ?? undefined, taskEffort: m.taskEffort?.effort ?? undefined, daybreak: t?.daybreak || undefined, task: m.task ?? undefined, stash: m.stash?.length || undefined, fallback: t ? fallbackOf(t.limitPlan) : undefined, home: t?.home && this.accountsById.has(t.home.accountId) ? { accountId: t.home.accountId, model: t.home.model || 'default' } : undefined, today: t ? this._spendToday(t) : undefined }); }) })),
       hostSettings: { ...settings, limitPlanSummary: this._planSummary(settings.limitPlan), accounts: this._accountDefs() },
       hostPush: { configured: !!this._apnsConfig(), teamId: this.state.push?.apns?.teamId ?? null, keyId: this.state.push?.apns?.keyId ?? null,
-        devices: Object.entries(this.state.push?.devices ?? {}).map(([id, d]) => ({ id, name: d.name, environment: d.environment, at: d.at })) },
+        devices: Object.entries(this.state.push?.devices ?? {}).map(([id, d]) => { const la = this.state.push?.activities?.[id]; return { id, name: d.name, environment: d.environment, at: d.at, liveActivity: !!(la?.activityToken || la?.pushToStartToken) }; }) },
       hostProviders: {
         api: Object.entries(API_PRESETS).map(([id, p]) => ({ id, name: p.name, keyURL: p.keyURL ?? null })),
         acp: Object.entries(ACP_PRESETS).map(([id, p]) => ({ id, name: p.name, login: !!p.login })),
@@ -2523,7 +2569,7 @@ export class Host {
     return clean({
       isRunning: r.isRunning, statusLine: r.statusLine, limit: r.limit ? clean(r.limit) : null, mode: t.mode, guard: this._guarded(t),
       selectedAccountId: account?.id, selectedModel: t.model, selectedEffort: t.effort, relayCandidates: candidates,
-      queued: t.queued.map((q) => ({ id: q.id, text: q.text })), queuePaused: t.queuePaused,
+      queued: t.queued.map((q) => clean({ id: q.id, text: q.text, agent: q.from ? true : undefined })), queuePaused: t.queuePaused,
       parked: (() => { const p = t.team && this.teams.memberOf(t)?.parked; return p ? { text: p.text, from: p.from?.name ?? 'Orquestador', at: p.at } : null; })(),
       usage: windowsFor(account, t.model).map(remoteWindow), backgroundTasks: (r.backgroundTasks ?? []).map((b) => ({ id: b.id, description: b.description, startedAt: b.startedAt })),
       limitPlan: t.limitPlan ? { ...t.limitPlan, summary: this._planSummary(t.limitPlan) } : null,
@@ -2686,12 +2732,13 @@ export class Host {
     if (this.activityTimer) return;
     this.activityTimer = setTimeout(() => {
       this.activityTimer = null;
-      for (const peer of this.peers) if (peer.greeted) this._sendActivity(peer);
+      const state = this._activity();
+      for (const peer of this.peers) if (peer.greeted) this._sendActivity(peer, false, state);
+      this.activityPush.deliver(state);
     }, 500);
   }
 
-  _sendActivity(peer, force = false) {
-    const state = this._activity();
+  _sendActivity(peer, force = false, state = this._activity()) {
     const key = JSON.stringify({ ...state, updatedAt: 0 });
     if (!force && key === peer.lastActivity) return;
     peer.lastActivity = key;

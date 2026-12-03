@@ -117,6 +117,45 @@ final class ThreadViewModel {
     }
     static let sendingPrefix = "sending:"
     func isSending(_ id: String) -> Bool { id.hasPrefix(Self.sendingPrefix) }
+    /// One of yours still waiting for a connection (not sent yet).
+    func isWaiting(_ id: String) -> Bool {
+        guard isSending(id), let uuid = UUID(uuidString: String(id.dropFirst(Self.sendingPrefix.count))) else { return false }
+        return client.outgoingMessage(uuid, in: threadId)?.sentAt == nil
+    }
+    /// A message of yours being rewritten before it goes: one in the host's queue, or one waiting for the connection.
+    struct Editing: Identifiable {
+        enum Target { case queued(UUID), waiting(UUID) }
+        let id = UUID()
+        let target: Target
+        let text: String
+    }
+    var editing: Editing?
+
+    func canEdit(_ message: RemoteQueuedMessage) -> Bool { client.editsQueue && message.agent != true }
+    func edit(_ message: RemoteQueuedMessage) { editing = Editing(target: .queued(message.id), text: message.text) }
+    func editWaiting(_ id: String) {
+        guard let uuid = UUID(uuidString: String(id.dropFirst(Self.sendingPrefix.count))),
+              let message = client.outgoingMessage(uuid, in: threadId) else { return }
+        editing = Editing(target: .waiting(uuid), text: message.text)
+    }
+
+    func save(_ editing: Editing, text: String) {
+        let text = text.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !text.isEmpty, text != editing.text else { return }
+        switch editing.target {
+        case .queued(let id):
+            client.send(.editQueued(threadId: threadId, messageId: id, text: text))
+        case .waiting(let id):
+            if !client.editOutgoing(id, in: threadId, text: text) {
+                client.toast = "Ya se ha enviado: si sigue en la cola, edítalo allí"
+            }
+        }
+    }
+
+    func discardWaiting(_ id: String) {
+        guard let uuid = UUID(uuidString: String(id.dropFirst(Self.sendingPrefix.count))) else { return }
+        client.discardOutgoing(uuid, in: threadId)
+    }
     var runtime: RemoteRuntime? { thread?.runtime }
     var isLoading: Bool { thread == nil }
     var isRunning: Bool { runtime?.isRunning ?? false }
@@ -148,7 +187,8 @@ final class ThreadViewModel {
     /// While the agent works, sending queues the message on the Mac for when the turn ends —
     /// only if that Mac version has a queue (older ones would drop the message).
     var canSend: Bool {
-        guard isConnected, !uploading else { return false }
+        // Without a connection it still goes: it waits on this iPhone until the host is back.
+        guard client.pairing != nil, !uploading else { return false }
         guard !draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || attachments.contains(where: { $0.path != nil }) else { return false }
         return !isRunning || macSupportsQueue
     }
