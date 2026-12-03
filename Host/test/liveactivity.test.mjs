@@ -13,24 +13,31 @@ function rig({ connected = [] } = {}) {
 }
 const state = (phase, extra = {}) => ({ phase, threadTitle: 'Equipo · ME1', statusLine: 'E1: compilando', running: 1, waiting: 0, updatedAt: 1, ...extra });
 
-test('the Live Activity is updated through APNs: phase changes at once, small ones every 10 s, same content never', async () => {
+test('with the app closed the Live Activity only changes for what you should know, not for agents at work', async () => {
   const { pusher, sent, regs, tick } = rig();
   pusher.register({ deviceId: 'A', deviceName: 'iPhone', environment: 'development', bundleId: 'app.relevo.companion', activityToken: 'tok', pushToStartToken: 'start' });
   assert.equal(regs.A.activityToken, 'tok');
-  assert.deepEqual(pusher.deliver(state('working')), [{ id: 'A', event: 'update' }]);
-  assert.equal(sent[0].priority, 5);
-  assert.deepEqual(pusher.deliver(state('working', { updatedAt: 9 })), [], 'only the time changed');
-  tick(2000);
-  assert.deepEqual(pusher.deliver(state('working', { statusLine: 'E2: probando' })), [], 'a small change waits');
-  tick(ACTIVITY_GAP);
-  assert.deepEqual(pusher.deliver(state('working', { statusLine: 'E2: probando' })), [{ id: 'A', event: 'update' }]);
-  tick(1000);
-  assert.deepEqual(pusher.deliver(state('needsYou')), [{ id: 'A', event: 'update' }], 'a new phase goes at once');
+  assert.deepEqual(pusher.deliver(state('working')), [], 'agents working: nothing pushed');
+  tick(60_000);
+  assert.deepEqual(pusher.deliver(state('working', { statusLine: 'E2: probando', agents: [{ name: 'E2', role: 'executor', state: 'working' }] })), [], 'nor what they run');
+  assert.deepEqual(pusher.deliver(state('needsYou', { statusLine: 'E1 necesita tu permiso', approval: { itemId: 'i1', title: 'git push --force', options: [] } })), [{ id: 'A', event: 'update' }], 'a permission goes at once');
   assert.equal(sent.at(-1).priority, 10);
   assert.equal(sent.at(-1).alert, undefined, 'the alert push already sounds');
+  tick(2000);
+  assert.deepEqual(pusher.deliver(state('needsYou', { statusLine: 'E1 necesita tu permiso', approval: { itemId: 'i1', title: 'git push --force', options: [] }, running: 3 })), [], 'counters alone: no');
+  assert.deepEqual(pusher.deliver(state('needsYou', { statusLine: 'E3 necesita tu permiso', approval: { itemId: 'i2', title: 'rm', options: [] } })), [], 'another permission waits 10 s');
+  tick(10_000);
+  assert.deepEqual(pusher.deliver(state('needsYou', { statusLine: 'E3 necesita tu permiso', approval: { itemId: 'i2', title: 'rm', options: [] } })), [{ id: 'A', event: 'update' }]);
+  tick(1000);
+  assert.deepEqual(pusher.deliver(state('working')), [{ id: 'A', event: 'update' }], 'answered: the Lock Screen stops saying you are needed');
+  assert.equal(sent.at(-1).priority, 5);
+  tick(1000);
+  assert.deepEqual(pusher.deliver(state('finished', { ready: true, statusLine: 'P1 · Prueba F4 en consola' })), [{ id: 'A', event: 'update' }], 'the orchestrator asks you something');
+  tick(1000);
+  assert.deepEqual(pusher.deliver(state('limit', { statusLine: 'Sin cuota' })), [{ id: 'A', event: 'update' }], 'an agent stopped');
   pusher.deliver(state('idle'));
   assert.equal(sent.at(-1).event, 'end');
-  assert.equal(sent.at(-1).state.phase, 'needsYou', 'it ends showing the last thing it showed');
+  assert.equal(sent.at(-1).state.phase, 'limit', 'it ends showing the last thing it showed');
   await new Promise((r) => setImmediate(r));
   assert.equal(regs.A.activityToken, null, 'an ended activity takes no more updates');
 });
@@ -55,7 +62,7 @@ test('a token APNs no longer accepts is dropped, and a long permission detail is
   const { pusher, regs } = rig();
   pusher.apns.sendActivity = () => Promise.resolve({ ok: false, status: 410, reason: 'Unregistered', gone: true });
   pusher.register({ deviceId: 'A', environment: 'production', bundleId: 'b', activityToken: 'tok' });
-  pusher.deliver(state('working'));
+  pusher.deliver(state('needsYou'));
   await new Promise((r) => setImmediate(r));
   assert.equal(regs.A.activityToken, null);
   const big = fitState(state('needsYou', { approval: { itemId: '1', title: 't', detail: 'x'.repeat(9000), options: [] }, agents: Array.from({ length: 40 }, (_, i) => ({ name: `A${i}`.repeat(20), role: 'executor', state: 'working' })) }));

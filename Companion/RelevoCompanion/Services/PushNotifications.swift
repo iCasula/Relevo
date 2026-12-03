@@ -12,13 +12,26 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
     private(set) var token: String? = UserDefaults.standard.string(forKey: "apnsAlertToken")
     /// Called when the token arrives or changes, to tell the connected host.
     var onToken: (() -> Void)?
-    /// A notification was tapped: the host (serverId) and the thread to open.
-    var onOpen: ((String?, UUID) -> Void)?
+    /// A notification was tapped: the host (serverId) and the thread to open. A tap that launched the app arrives
+    /// before the screen sets this: it waits here and goes as soon as it's set.
+    var onOpen: ((String?, UUID) -> Void)? {
+        didSet {
+            guard let onOpen, let tap = pendingOpen else { return }
+            pendingOpen = nil
+            onOpen(tap.server, tap.thread)
+        }
+    }
+    private var pendingOpen: (server: String?, thread: UUID)?
+
+    /// iOS hands a launching tap only to a delegate set before the app finishes launching (the app delegate does it).
+    func becomeDelegate() {
+        UNUserNotificationCenter.current().delegate = self
+    }
 
     /// Asks once for permission and registers with APNs (each launch: the token can change).
     func start() {
         let center = UNUserNotificationCenter.current()
-        center.delegate = self
+        if center.delegate !== self { center.delegate = self }
         center.requestAuthorization(options: [.alert, .sound, .badge]) { granted, _ in
             guard granted else { return }
             Task { @MainActor in UIApplication.shared.registerForRemoteNotifications() }
@@ -34,20 +47,43 @@ final class PushNotifications: NSObject, UNUserNotificationCenterDelegate {
     }
 
     // Shown while the app is open too (it may come from another host than the one on screen).
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification) async -> UNNotificationPresentationOptions {
-        [.banner, .sound, .list]
+    // The completion-handler forms, answered on the main thread: with the async ones iOS completes the tap from a
+    // background thread, and UIKit aborts the app (it snapshots the screen there, which only the main thread may do).
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification,
+                                            withCompletionHandler completionHandler: @escaping (UNNotificationPresentationOptions) -> Void) {
+        nonisolated(unsafe) let done = completionHandler
+        DispatchQueue.main.async { done([.banner, .sound, .list]) }
     }
 
-    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
+    nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse,
+                                            withCompletionHandler completionHandler: @escaping () -> Void) {
         let info = response.notification.request.content.userInfo
-        guard let raw = info["threadId"] as? String, let id = UUID(uuidString: raw) else { return }
+        let thread = (info["threadId"] as? String).flatMap(UUID.init(uuidString:))
         let server = info["serverId"] as? String
-        await MainActor.run { self.onOpen?(server, id) }
+        nonisolated(unsafe) let done = completionHandler
+        DispatchQueue.main.async {
+            MainActor.assumeIsolated {
+                if let thread { self.open(server, thread) }
+            }
+            done()
+        }
     }
 }
 
-/// Receives the APNs token (SwiftUI apps get it through an app delegate).
+extension PushNotifications {
+    fileprivate func open(_ server: String?, _ thread: UUID) {
+        if let onOpen { onOpen(server, thread) } else { pendingOpen = (server, thread) }
+    }
+}
+
+/// Receives the APNs token (SwiftUI apps get it through an app delegate), and becomes the notifications' delegate
+/// while launching, so a tap that opened the app isn't lost.
 final class AppDelegate: NSObject, UIApplicationDelegate {
+    func application(_ application: UIApplication, didFinishLaunchingWithOptions launchOptions: [UIApplication.LaunchOptionsKey: Any]? = nil) -> Bool {
+        PushNotifications.shared.becomeDelegate()
+        return true
+    }
+
     func application(_ application: UIApplication, didRegisterForRemoteNotificationsWithDeviceToken deviceToken: Data) {
         Task { @MainActor in PushNotifications.shared.didRegister(deviceToken) }
     }

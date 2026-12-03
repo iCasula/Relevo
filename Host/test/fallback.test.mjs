@@ -642,7 +642,7 @@ test('the Live Activity: a team is one, seen from its orchestrator, with a line 
   assert.equal(a.phase, 'working');
   assert.equal(a.threadTitle, 'Equipo · masseffect');
   assert.equal(a.threadId, 'L', 'tapping it opens the orchestrator');
-  assert.equal(a.statusLine, 'Ejecutor 1: make -j8');
+  assert.equal(a.statusLine, 'Ejecutor 1: Ejecutando make');
   assert.equal(a.detail, 'Hitos 1/2 · Mass Effect en Switch 2');
   assert.deepEqual(a.agents, [{ name: 'Orquestador', role: 'orchestrator', state: 'free' }, { name: 'Ejecutor 1', role: 'executor', state: 'working' }]);
   // A permission the orchestrator is deciding is not for you yet.

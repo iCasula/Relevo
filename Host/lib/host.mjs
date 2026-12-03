@@ -23,6 +23,7 @@ import { Teams, fallbackOf, REFRESH, orderFlood, taskEffortFor, blankCommands } 
 import { checkRequest, guardRoots } from './guard.mjs';
 import { APNs, validKey } from './apns.mjs';
 import { ActivityPusher } from './liveactivity.mjs';
+import { readableStatus } from './statusline.mjs';
 import { diffSnapshot } from '../ui/state.mjs';
 
 const PROTOCOL_VERSION = 1;
@@ -1793,7 +1794,7 @@ export class Host {
       if (name === 'TodoWrite' && Array.isArray(input?.todos)) {
         it.plan = input.todos.map((x) => `${x.status === 'completed' ? '[x]' : x.status === 'in_progress' ? '[~]' : '[ ]'} ${x.content ?? x.activeForm ?? ''}`).join('\n');
       }
-      r.statusLine = title; this._touch(t, it); this._changed(t, false);
+      r.statusLine = title; r.statusCommand = input?.command ? title : null; this._touch(t, it); this._changed(t, false);
     });
     s.on('toolOutput', (key, text) => {
       r.lastOutputAt = now();
@@ -2633,7 +2634,7 @@ export class Host {
       } else if (phase === 'working') {
         const r = this._rt(focus);
         const who = team.members.find((m) => m.threadId === focus.id)?.name;
-        const doing = r.isRunning ? plain(r.statusLine, 140) : r.backgroundTasks?.length ? `esperando ${plain(r.backgroundTasks[0].description, 100) ?? 'un trabajo en segundo plano'}`
+        const doing = r.isRunning ? plain(readableStatus(r.statusLine, r.statusLine === r.statusCommand), 140) : r.backgroundTasks?.length ? `esperando ${plain(r.backgroundTasks[0].description, 100) ?? 'un trabajo en segundo plano'}`
           : `esperando que ${lead.m.name} decida un permiso`;
         headline = `${who}: ${doing || 'trabajando'}`;
       } else if (talking) headline = plain(talking.text, 160);
@@ -2656,7 +2657,7 @@ export class Host {
         : state === 'limit' ? 'limit' : recent(t) ? 'finished' : 'idle';
       if (phase === 'idle') continue;
       const r = this._rt(t);
-      const headline = phase === 'working' ? (r.isRunning ? plain(r.statusLine, 140) : `Esperando ${plain(r.backgroundTasks?.[0]?.description, 100) ?? 'un trabajo en segundo plano'}`)
+      const headline = phase === 'working' ? (r.isRunning ? plain(readableStatus(r.statusLine, r.statusLine === r.statusCommand), 140) : `Esperando ${plain(r.backgroundTasks?.[0]?.description, 100) ?? 'un trabajo en segundo plano'}`)
         : phase === 'finished' ? plain(lastSaid(t)?.text, 160) : plain(r.statusLine, 140);
       units.push({ phase, focus: t, lead: t, headline, title: t.title, at: t.updatedAt ?? 0 });
     }

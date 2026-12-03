@@ -2,7 +2,7 @@
 // itself, as the Mac app does. The app hands over two tokens when it connects: its current activity's
 // (to update or end it) and its push-to-start one (to open a new activity when you're needed).
 
-/** Small changes (an agent's status line) at most this often: iOS budgets Live Activity updates. */
+/** Changes within something you should know (another permission, a new line from the orchestrator) at most this often. */
 export const ACTIVITY_GAP = 10_000;
 /** Push-to-start only to an iPhone that used this host lately (it may have moved to another one since). */
 const START_SEEN = 3 * 86_400_000;
@@ -11,8 +11,16 @@ const START_GAP = 30 * 60_000;
 /** APNs takes up to 4 KB; the content-state is trimmed to fit with room to spare. */
 const MAX_STATE = 3200;
 
-const sameContent = (a, b) => JSON.stringify({ ...a, updatedAt: 0 }) === JSON.stringify({ ...b, updatedAt: 0 });
-const phaseOf = (s) => `${s.phase}${s.ready ? '+' : ''}`;
+/**
+ * With the app closed the activity only changes for what you should know: a permission or a question waits for you,
+ * the orchestrator talks to you or asks you something (a test, a decision), an agent stopped at its limit. What the
+ * agents are doing meanwhile (who works, which command) isn't pushed: open the app to see it. Leaving one of those
+ * states is pushed too, so the Lock Screen doesn't keep saying you're needed.
+ */
+export const matters = (s) => !!s && (s.phase === 'needsYou' || s.phase === 'limit' || s.ready === true);
+/** What of a state you need to see: not the line of agents, the counters or what command runs. */
+const keyOf = (s) => JSON.stringify({ phase: s.phase, ready: !!s.ready, threadId: s.threadId ?? null,
+  statusLine: matters(s) ? s.statusLine ?? null : null, approval: s.approval?.itemId ?? null });
 
 /** The state as small as APNs needs: the permission's detail goes first, then the line of agents. */
 export function fitState(state) {
@@ -63,7 +71,10 @@ export class ActivityPusher {
     this.lastSent.delete(deviceId);
   }
 
-  /** Sends the state to each iPhone that hasn't seen it: a change of phase at once, small ones every 10 s. */
+  /**
+   * Sends the state to each iPhone when it brings something you should know (see `matters`), or ends what it
+   * showed: at once when it starts or stops mattering, changes within it every 10 s at most.
+   */
   deliver(state = this.getState(), { force = false } = {}) {
     if (!this.apns.getConfig()) return [];
     const now = this.now();
@@ -73,14 +84,18 @@ export class ActivityPusher {
       if (!reg.bundleId) continue;
       const last = this.lastSent.get(id);
       const seen = last?.state;
-      if (!force && seen && sameContent(seen, state)) continue;
-      const phaseChanged = !seen || phaseOf(seen) !== phaseOf(state);
-      if (!force && !phaseChanged && now - last.at < ACTIVITY_GAP) { this._later(ACTIVITY_GAP - (now - last.at)); continue; }
+      const ending = state.phase === 'idle' && reg.activityToken && seen && seen.phase !== 'idle';
+      if (!force && !ending) {
+        if (seen && keyOf(seen) === keyOf(state)) continue;
+        if (!matters(state) && !matters(seen)) continue; // agents at work: nothing for you
+      }
+      const turned = matters(state) !== matters(seen) || !seen || seen.phase !== state.phase || !!seen.ready !== !!state.ready;
+      if (!force && !turned && !ending && now - last.at < ACTIVITY_GAP) { this._later(ACTIVITY_GAP - (now - last.at)); continue; }
       let push;
       if (reg.activityToken) {
         if (state.phase === 'idle') push = { event: 'end', token: reg.activityToken, state: fitState(seen ?? state), priority: 5 };
-        else push = { event: 'update', token: reg.activityToken, state: fitState(state), priority: phaseChanged && ['needsYou', 'limit'].includes(state.phase) ? 10 : 5 };
-      } else if (reg.pushToStartToken && (state.phase === 'needsYou' || state.ready) && phaseChanged && !connected.has(id)
+        else push = { event: 'update', token: reg.activityToken, state: fitState(state), priority: turned && matters(state) ? 10 : 5 };
+      } else if (reg.pushToStartToken && matters(state) && turned && !connected.has(id)
                  && now - (reg.seenAt ?? 0) < START_SEEN && now - (last?.started ?? 0) > START_GAP) {
         // The alert push already sounds: this one only puts the activity on the Lock Screen.
         push = { event: 'start', token: reg.pushToStartToken, state: fitState(state), priority: 10,
