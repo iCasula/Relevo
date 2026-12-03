@@ -519,6 +519,9 @@ test('a message stuck in a loop: the repeated order goes nowhere, the rest does,
   assert.equal(flood.n, 61);
   assert.ok(flood.at > head.indexOf('</relevo:tarea>'), 'the loop starts after the task');
   assert.equal(orderFlood(Array.from({ length: ORDER_FLOOD }, (_, i) => `<relevo:cerrar tarea="${i}">ok</relevo:cerrar>`).join('')).length, 0, 'closing 20 tasks is not a loop');
+  const cleanup = [630, 771, 1122, 1125, 1338, 1345, 1397, 1543, 1662, 1715, 1745, 1836, 1900, 1902, 1966, 1984, 1994, 2005, 2007, 2008, 2012, 2013, 2015, 2017, 2018, 2020, 2023, 2026, 2030];
+  assert.deepEqual(orderFlood(cleanup.map((n) => `<relevo:cerrar tarea="${n}" estado="descartada">Línea antigua inactiva; conservar evidencias.</relevo:cerrar>`).join(' ')), [], 'closing 29 old tasks for the same reason is a clean-up');
+  assert.equal(orderFlood(Array.from({ length: 25 }, () => '<relevo:cerrar tarea="5">ok</relevo:cerrar>').join(' '))[0]?.type, 'cerrar', 'the same task over and over is a loop');
   const item = { id: 'm', kind: 'assistant', text: head + loop };
   teams._dispatch(team, lead, teams.host.threads.get('L'), parseOrders(item.text), [item]);
   const toExec = delivered.filter((d) => d.to === 'Ejecutor 1');

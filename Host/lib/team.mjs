@@ -81,6 +81,8 @@ export const ORDER_FLOOD = 20;
  * What makes a loop is the same order again and again, numbers apart: thirty milestones or tasks with thirty
  * different texts are a plan, however many they are (up to three times the limit: beyond that nobody wrote it).
  */
+/** Orders about one task by its number: thirty of them for thirty tasks is a clean-up, not a loop. */
+const BY_TASK = new Set(['cerrar', 'pausar', 'reanudar']);
 export function orderFlood(text, max = ORDER_FLOOD) {
   const all = String(text ?? '');
   const tags = [...all.matchAll(/<relevo:([a-zA-ZñÑóÓ]+)\b/g)];
@@ -88,7 +90,8 @@ export function orderFlood(text, max = ORDER_FLOOD) {
   tags.forEach((m, k) => {
     const type = m[1].toLowerCase().replace('ó', 'o');
     const end = Math.min(tags[k + 1]?.index ?? all.length, m.index + 400);
-    const what = all.slice(m.index, end).replace(/<\/relevo:[^>]*>/g, '').replace(/\d+/g, '').replace(/\s+/g, ' ').trim().toLowerCase();
+    const body = all.slice(m.index, end).replace(/<\/relevo:[^>]*>/g, '');
+    const what = (BY_TASK.has(type) ? body : body.replace(/\d+/g, '')).replace(/\s+/g, ' ').trim().toLowerCase();
     if (!seen.has(type)) seen.set(type, { at: [], same: new Map() });
     const e = seen.get(type);
     e.at.push(m.index);
@@ -432,7 +435,7 @@ ${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integ
 <relevo:periodica cada="4h">qué revisar y qué hacer si se cumple</relevo:periodica>  No tienes reloj: lo que haya que mirar cada cierto tiempo (el espacio en disco, una copia, un resumen) díselo así a Relevo y te lo recordará a su hora (cada="30m", "4h", "1d"). Para retirarla: <relevo:periodica quitar="1"/>.
 <relevo:buscar>palabras clave</relevo:buscar>  Relevo te responde con lo que encuentre en el tablero, el registro, los informes y las decisiones antiguas. Búscalo antes de repetir una prueba, reabrir un tema o pedir algo que quizá ya se hizo.
 
-Tablero: cada tarea que das queda en el tablero de Relevo con un número (T12), su responsable, su hito y su estado (pendiente, en curso, bloqueada, hecha, pausada). Para aparcar una tarea sin cerrarla: <relevo:pausar tarea="12">por qué</relevo:pausar> (Relevo avisa a su agente de que la deje y conserve su trabajo, y su rama no se retira); para retomarla, <relevo:reanudar tarea="12">desde dónde sigue</relevo:reanudar> (se la vuelve a dar a su agente, con lo que escribas). No dejes «en curso» una tarea que nadie hace: páusala. Cuando el agente informa «hecho», la tarea queda HECHA a la espera de que la compruebes: ciérrala con <relevo:cerrar tarea="12">cómo se ha comprobado</relevo:cerrar>, o con <relevo:cerrar tarea="12" estado="descartada">por qué ya no hace falta</relevo:cerrar> si la sustituyes o deja de servir. Cada tarea lleva hito="N" (el hito o subhito al que sirve): si no encaja en ninguno, o falta ese hito o la tarea sobra; sin hito=, Relevo la apunta al hito en curso. Al final de cada mensaje ves las tareas abiertas: no dejes abiertas las que ya no sigues, y no des una tarea que ya está abierta para otro.
+Tablero: cada tarea que das queda en el tablero de Relevo con un número (T12), su responsable, su hito y su estado (pendiente, en curso, bloqueada, hecha, pausada). Para aparcar una tarea sin cerrarla: <relevo:pausar tarea="12">por qué</relevo:pausar> (Relevo avisa a su agente de que la deje y conserve su trabajo, y su rama no se retira); para retomarla, <relevo:reanudar tarea="12">desde dónde sigue</relevo:reanudar> (se la vuelve a dar a su agente, con lo que escribas). No dejes «en curso» una tarea que nadie hace: páusala. Cuando el agente informa «hecho», la tarea queda HECHA a la espera de que la compruebes: ciérrala con <relevo:cerrar tarea="12">cómo se ha comprobado</relevo:cerrar>, o con <relevo:cerrar tarea="12" estado="descartada">por qué ya no hace falta</relevo:cerrar> si la sustituyes o deja de servir. Varias con el mismo motivo van en una sola: tarea="12,15,18". Cada tarea lleva hito="N" (el hito o subhito al que sirve): si no encaja en ninguno, o falta ese hito o la tarea sobra; sin hito=, Relevo la apunta al hito en curso. Al final de cada mensaje ves las tareas abiertas: no dejes abiertas las que ya no sigues, y no des una tarea que ya está abierta para otro.
 Ramas y worktrees: un ejecutor puede abrir una rama o un worktree para su tarea (uno por tarea, con su número: t12-…). Relevo los ata a su tarea y, cuando la cierras, los retira si todo está integrado (en la rama principal o en una rama integration/…); si queda trabajo sin integrar te lo dice. Cierra o integra las tareas terminadas: así no se acumulan. Las ramas entrega/… y respaldo/… son registro: Relevo no las retira, no las integra ni avisa por ellas.
 Auditor: si te llega «[Auditor · auditoría]», es una revisión independiente del rumbo hecha con ojos frescos. Contrástala con el tablero y los hitos y corrige lo que tenga razón (prioridades, tareas, hitos); si discrepas en algo importante, díselo al usuario con <relevo:pedir>.${team.audit?.accountId && team.audit.orchestratorAsks ? ' Tú también puedes consultarle cuando dudes del rumbo o quieras una segunda opinión antes de una decisión cara: <relevo:auditor>la pregunta concreta, con lo que ya sabes</relevo:auditor>. Revisa en solo lectura (el tablero, el registro, git, los docs) y te responde «[Auditor · respuesta]». Úsalo para decisiones, no para trabajo que puede hacer un ejecutor o el investigador.' : ''}
 
