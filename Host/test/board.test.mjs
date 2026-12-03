@@ -103,6 +103,7 @@ test('a research order is a task too, closed by its own report; a blocked task g
   assert.equal(teams.ledger.task('T1', 2).state, 'bloqueada');
   teams._order(team, lead, { type: 'respuesta', to: 'Ejecutor 1', body: 'la 3.1' });
   assert.equal(teams.ledger.task('T1', 2).state, 'en curso');
+  assert.deepEqual([exec.task.state, exec.task.text], ['en curso', 'integra VMA'], 'the apps stop showing it blocked');
 });
 
 test('results go to the log, not the decisions; «buscar» finds them; the decisions the goal names are pinned', () => {
@@ -167,6 +168,49 @@ test('sub-milestones: the one in progress, its siblings shown, and a reminder to
   const { lead } = { lead: team.members[0] };
   teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'mueve' });
   assert.equal(teams.ledger.tasks('T1')[0].milestone, b.id);
+});
+
+test('milestones nest three levels, show where there is work, and the orchestrator learns their numbers', () => {
+  const { teams, team, lead } = stand();
+  const old = Date.now() / 1000 - 5 * 86_400;
+  // An old plan (#3) with many steps, four of them reached; the one in progress is elsewhere (#2).
+  team.milestones.push({ id: 3, text: 'Plan de rendimiento', done: false, at: old });
+  for (let i = 4; i <= 9; i++) team.milestones.push({ id: i, text: `Paso ${i}`, done: i < 8, at: old, parent: 3 });
+  team.milestones.find((m) => m.id === 2).at = old;
+  team.nextMilestone = 9;
+  assert.match(milestonesBlock(team, true, { now: Date.now() / 1000 }), /○ #3 Plan de rendimiento\n   \(4\/6 subhitos\)/, 'no work on it: folded');
+
+  teams._order(team, lead, { type: 'hito', body: 'G — GPU: fixed720', attrs: { padre: '3' } });
+  teams._order(team, lead, { type: 'hito', body: 'G1 — candidato fixed720', attrs: { padre: '10' } });
+  teams._order(team, lead, { type: 'hito', body: 'G1a — demasiado hondo', attrs: { padre: '11' } });
+  const [g, g1, deep] = team.milestones.filter((m) => m.id >= 10).sort((a, b) => a.id - b.id);
+  assert.equal(g.parent, 3);
+  assert.equal(g1.parent, g.id, 'a sub-milestone has its own');
+  assert.equal(deep.parent, g.id, 'no fourth level: it hangs from the deepest allowed');
+  assert.deepEqual(team.milestones.slice(-3).map((m) => m.id), [g.id, g1.id, deep.id], 'right after their parent');
+  assert.match(team.notes.join('\n'), /Creado el subhito #10 \(del #3\): G — GPU/);
+  assert.match(team.notes.join('\n'), /Creado el subhito #12 \(del #10\).*no hay más de 3 niveles: cuelga del #10 en vez del #11/);
+  teams._order(team, lead, { type: 'hito', body: 'G — GPU:  fixed720', attrs: { padre: '3' } });
+  assert.match(team.notes.at(-1), /Ese hito ya existía: #10 \(subhito del #3\)/);
+
+  // Just written: open, with the reached ones in one line.
+  const block = milestonesBlock(team, true);
+  assert.match(block, /○ #3 Plan de rendimiento\n   ✓ 4 conseguidos: #4, #5, #6, #7\n   ○ #8 Paso 8\n   ○ #9 Paso 9\n   ○ #10 G — GPU: fixed720\n      ○ #11 G1 — candidato fixed720\n      ○ #12 G1a/);
+  // Days later, open only while it has tasks on the board.
+  const later = Date.now() / 1000 + 5 * 86_400;
+  assert.match(milestonesBlock(team, true, { now: later }), /○ #3 Plan de rendimiento\n   \(4\/7 subhitos\)/);
+  assert.match(milestonesBlock(team, true, { now: later, active: new Set([11]) }), /   ○ #10 G — GPU: fixed720\n      ○ #11 G1/);
+  assert.match(milestonesBlock(team, false, { now: later, all: true }), /○ #11 G1/, 'the board file opens them all');
+
+  // Searching finds them by their words.
+  assert.match(teams.searchText(team, 'G — GPU'), /subhito #10 \(del #3\) · pendiente: G — GPU/);
+  // The one in progress goes down the levels.
+  team.milestones.find((m) => m.id === 2).done = true;
+  for (const m of team.milestones.filter((x) => x.parent === 3 && x.id < 10)) m.done = true;
+  assert.equal(currentMilestone(team).id, g1.id);
+  // Removing a milestone takes its whole branch.
+  teams.editMemory('T1', { kind: 'milestone', remove: String(g.id) });
+  assert.equal(team.milestones.some((m) => m.id >= 10), false);
 });
 
 test('the auditor: set up, due only after the team worked, its review goes to the orchestrator and to the log', () => {
