@@ -1969,6 +1969,8 @@ export class Host {
         // Stopped by you or out of quota: deliberately not reported (nor its orders sent). The others carry on.
         for (const i of turn) if (i.kind === 'assistant') i.teamSkip = true;
         if (r.stopRequested || r.limitHit) t.teamReportedUpTo = t.items.length;
+        // Why its orchestrator heard nothing: if it then sits idle with its task open, the watchdog says so.
+        t.teamSkipped = { why: skip, at: now() };
       } else if (t.team) {
         r.reportedUpTo = new Map([[userItem?.id, t.items.length]]);
         try {

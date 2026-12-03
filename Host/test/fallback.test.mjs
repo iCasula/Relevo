@@ -371,6 +371,49 @@ test('the watchdog: a team idle for a while wakes the orchestrator once, then te
   assert.equal(delivered.length, 2);
 });
 
+test('the watchdog: an agent idle with its task «en curso» after a turn nobody heard is pointed out, once per stretch', () => {
+  const delivered = [];
+  const L = { id: 'L', title: 'Orquestador', queued: [], items: [{ kind: 'assistant', text: 'sigo', date: 700 }] };
+  // TORRE, 3-dic: E3 got V1 at 100, worked, and its turn was stopped at 150 (the update); nothing since.
+  const E = { id: 'E', title: 'Ejecutor 3', queued: [], items: [{ kind: 'user', text: 'V1', date: 101 }, { kind: 'assistant', text: 'Compilo las cuatro.', date: 150, teamSkip: true }], teamSkipped: { why: 'detenido', at: 151 } };
+  const rts = { L: { isRunning: false, approvals: new Map(), backgroundTasks: [] }, E: { isRunning: false, approvals: new Map(), backgroundTasks: [] } };
+  const teams = Object.create(Teams.prototype);
+  teams.host = { threads: new Map([['L', L], ['E', E]]), _rt: (t) => rts[t.id], _append() {}, _changed() {}, _uuid: () => 'u', log() {}, _broadcastSnapshot() {} };
+  teams._attention = () => {};
+  const ex = { threadId: 'E', role: 'executor', name: 'Ejecutor 3', task: { text: 'V1: dc cvac en sync_to_gpu', state: 'en curso', since: 100 } };
+  const team = { status: 'active', auto: 0, held: [], members: [{ threadId: 'L', role: 'orchestrator', name: 'Orquestador' }, ex] };
+  teams._deliver = (tm, m, text) => { delivered.push([m.name, text]); return 'sent'; };
+  Object.defineProperty(teams, 'list', { value: [team] });
+  teams.watchIdle(150 + 300);
+  assert.equal(delivered.length, 0, 'not idle long enough');
+  rts.E.isRunning = true;
+  teams.watchIdle(150 + 700);
+  assert.equal(delivered.length, 0, 'working: not stuck');
+  rts.E.isRunning = false;
+  teams.watchIdle(150 + 700);
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0][0], 'Orquestador');
+  assert.match(delivered[0][1], /Ejecutor 3 tiene la tarea «V1: dc cvac en sync_to_gpu» en curso, pero lleva parado desde las .*: su último turno se detuvo a medias desde una app[\s\S]*Dile que siga donde lo dejó/);
+  teams.watchIdle(150 + 800);
+  assert.equal(delivered.length, 1, 'once per stretch');
+  // Told to go on, it worked and went quiet again without a report: said again, as a turn that got lost.
+  E.items.push({ kind: 'user', text: 'Sigue', date: 900 }, { kind: 'tool', text: 'make', date: 950 });
+  teams.watchIdle(950 + 700);
+  assert.equal(delivered.length, 2);
+  assert.match(delivered[1][1], /terminó sin informe/);
+  // A report moves its task out of «en curso»: nothing to say.
+  ex.task.state = 'hecha';
+  E.items.push({ kind: 'assistant', text: 'ESTADO: hecho', date: 2000 });
+  teams.watchIdle(2000 + 700);
+  assert.equal(delivered.length, 2);
+  // An order it never got is still said as such.
+  ex.task = { text: 'R1', state: 'en curso', since: 3000 };
+  L.items.push({ kind: 'assistant', text: '<relevo:tarea para="Ejecutor 3">R1</relevo:tarea>', date: 3000 });
+  teams.watchIdle(3000 + 700);
+  assert.equal(delivered.length, 3);
+  assert.match(delivered[2][1], /no le ha llegado ni ha hecho nada/);
+});
+
 test('the orchestrator gets the final report, plain and short, not the progress chatter', async () => {
   const { finalMessage, compactReport } = await import('../lib/team.mjs');
   const msgs = ['Voy a revisar el árbol.', 'Ahora compilo.', '**ESTADO: hecho**\n## Qué he hecho\n| Fichero | Cambio |\n|---|---|\n| a.c | +3 |\nTodo **verificado**.'];

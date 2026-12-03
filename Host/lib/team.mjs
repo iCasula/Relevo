@@ -2125,7 +2125,8 @@ export class Teams {
    * The watchdog, without an AI: a team where nobody works, waits on a job or has a message on its way gets its
    * orchestrator woken once that lasts IDLE_NUDGE (with what each agent said last). Twice in a row with no order
    * coming out of it, and it's you who gets told instead. Also: a pending order for an agent that's now free
-   * goes, and an order that's «en curso» on the board but never reached its agent is pointed out.
+   * goes, and an order that's «en curso» but never reached its agent, or whose agent sits idle after a turn that
+   * ended without a report, is pointed out to the orchestrator (once per stretch, after STUCK_AFTER).
    */
   watchIdle(nowS = Date.now() / 1000) {
     const h = this.host;
@@ -2144,15 +2145,28 @@ export class Teams {
       for (const { m, t } of members) {
         if (m.parked && m.role !== 'orchestrator' && !busy(t) && !busy(leadThread) && nowS - m.parked.at > QUIET * 3) this._deliverParked(team, m);
       }
-      // An order on the board that its agent never got (it said nothing and was never asked since).
+      // An order on the board that its agent never got (it said nothing and was never asked since), or that it
+      // dropped: its last turn ended without a report (stopped from an app, cut by a restart, a reply that got
+      // lost) and it has sat idle since, while everyone counts on it.
       for (const { m, t } of members) {
-        if (m.role === 'orchestrator' || m.task?.state !== 'en curso' || busy(t) || m.stuckWarned === m.task.since) continue;
+        if (m.role === 'orchestrator' || m.task?.state !== 'en curso' || m.parked || busy(t)) continue;
         if (nowS - m.task.since < STUCK_AFTER) continue;
         const got = t.items.some((i) => (i.kind === 'user' || i.kind === 'assistant') && (i.date ?? 0) >= m.task.since - 5);
-        if (got) continue;
-        m.stuckWarned = m.task.since;
-        h.log?.(`equipo: ${m.name} tiene una tarea en curso desde las ${hhmm(m.task.since)} que nunca le llegó`);
-        this._deliver(team, lead, `${m.name} figura con la tarea «${clip(m.task.text ?? '', 140)}» en curso desde las ${hhmm(m.task.since)}, pero no le ha llegado ni ha hecho nada desde entonces: está libre. Dásela otra vez si sigue valiendo.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
+        const task = clip(m.task.text ?? '', 140);
+        if (!got) {
+          if (m.stuckWarned === m.task.since) continue;
+          m.stuckWarned = m.task.since;
+          h.log?.(`equipo: ${m.name} tiene una tarea en curso desde las ${hhmm(m.task.since)} que nunca le llegó`);
+          this._deliver(team, lead, `${m.name} figura con la tarea «${task}» en curso desde las ${hhmm(m.task.since)}, pero no le ha llegado ni ha hecho nada desde entonces: está libre. Dásela otra vez si sigue valiendo.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
+          continue;
+        }
+        const lastAt = t.items[t.items.length - 1]?.date ?? 0;
+        if (nowS - lastAt < STUCK_AFTER || m.stalledWarned === lastAt) continue;
+        m.stalledWarned = lastAt;
+        const stopped = t.teamSkipped?.why === 'detenido' && t.teamSkipped.at >= lastAt - 5;
+        const why = stopped ? 'su último turno se detuvo a medias desde una app' : 'su último turno terminó sin informe (se cortó o se perdió su respuesta)';
+        h.log?.(`equipo: ${m.name} lleva parado desde las ${hhmm(lastAt)} con su tarea en curso`);
+        this._deliver(team, lead, `${m.name} tiene la tarea «${task}» en curso, pero lleva parado desde las ${hhmm(lastAt)}: ${why} y no te ha llegado nada suyo. Dile que siga donde lo dejó, sin repetir lo hecho; si ya no vale, ciérrala o dásela a otro.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
       }
       if (members.some(({ t }) => busy(t))) continue;
       const lastActivity = Math.max(...members.map(({ t }) => t.items[t.items.length - 1]?.date ?? 0));
