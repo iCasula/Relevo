@@ -306,7 +306,12 @@ export class CodexSession extends EventEmitter {
         break;
       }
       case 'error':
-        if (p.willRetry) this.emit('status', `Codex reintenta: ${p.error?.message ?? ''}`);
+        if (p.willRetry) {
+          const why = String(p.error?.message ?? '').trim();
+          this.emit('status', `Codex reintenta: ${why}`);
+          // In the thread too, once per turn: a turn that hangs on a model that doesn't answer leaves a trace.
+          if (this.retryNoted !== this.turnId) { this.retryNoted = this.turnId; this.emit('notice', `Codex reintenta la conexión con el modelo${why ? `: ${why.slice(0, 200)}` : ''}`); }
+        }
         else this._turnError(p.error);
         break;
       case 'account/rateLimits/updated': {

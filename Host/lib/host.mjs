@@ -1433,6 +1433,25 @@ export class Host {
     Promise.resolve().then(() => agent.steer(meta?.prompt ?? text)).then((ok) => settle(!!ok), () => settle(false));
   }
 
+  /**
+   * A message for the turn that is running, only if the agent can take it without the turn being cut (Codex's
+   * turn/steer): false at once if it can't. If it refuses after all, or the turn ended meanwhile, `otherwise` runs.
+   */
+  steer(t, text, meta = null, otherwise = () => {}) {
+    const r = this._rt(t);
+    const agent = this.agents.get(t.id);
+    if (!text?.trim() || !r.isRunning || typeof agent?.steer !== 'function' || r.steering || r.sendNow) return false;
+    r.steering = true;
+    const settle = (ok) => {
+      r.steering = false;
+      if (!ok || !r.isRunning) { otherwise(); return; }
+      this._append(t, { id: uuid(), kind: 'user', text, from: meta?.from, started: true, steered: true });
+      this._changed(t);
+    };
+    Promise.resolve().then(() => agent.steer(meta?.prompt ?? text)).then((ok) => settle(!!ok), () => settle(false));
+    return true;
+  }
+
   stop(t) {
     const r = this._rt(t);
     if (!r.isRunning) return;
@@ -1769,7 +1788,10 @@ export class Host {
     s.on('status', (text) => { r.statusLine = text; this._changed(t, false); });
     const read = () => { r.carry = null; }; // the agent is answering: it got what this turn carried
     s.on('textDelta', (key, text) => { read(); r.lastOutputAt = now(); r.waitingTimer = false; const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text += text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false); });
-    s.on('textFinal', (key, text) => { read(); r.lastOutputAt = now(); const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text = text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false); });
+    s.on('textFinal', (key, text) => {
+      read(); r.lastOutputAt = now(); const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text = text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false);
+      if (t.team && !it.loopCut) { try { this.teams.onAssistantText(t, it); } catch (e) { this.log(`equipo: ${e.message}`); } }
+    });
     s.on('reasoningDelta', (key, text) => {
       read();
       const it = item(`r:${key}`, () => ({ id: uuid(), kind: 'reasoning', text: '' }));
@@ -1963,9 +1985,15 @@ export class Host {
           this.teams.onAuditFinished(t, { messages: turn.filter((i) => i.kind === 'assistant' && i.text).map((i) => i.text), errors: turn.filter((i) => i.kind === 'error').map((i) => i.text) });
         } catch (e) { this.log(`auditoría: ${e.message}`); }
       }
-      const skip = !t.team ? null : r.limitHit ? 'límite de cuota' : r.sendNow ? 'mensaje urgente' : r.stopRequested ? 'detenido' : null;
+      const member = t.team ? this.teams.memberOf(t) : null;
+      // Relevo closing a handoff note's turn that had nothing left to give (Teams._closeNoteTurn), even if it had
+      // to stop it: the note counts and the session renews.
+      const noteCut = !!member?.noteRequested && r.stallCutFor != null && r.stallCutFor === r.turnStartedAt && !r.limitHit && !r.sendNow;
+      const skip = !t.team || noteCut ? null : r.limitHit ? 'límite de cuota' : r.sendNow ? 'mensaje urgente' : r.stopRequested ? 'detenido' : null;
       if (t.team && skip) {
         this.log(`equipo: el turno de «${t.title}» no se informa (${skip})`);
+        // Its handoff note was cut short: no renewal now (the next long turn asks again), and never «renewing» for good.
+        if (member?.noteRequested) member.noteRequested = false;
         // Stopped by you or out of quota: deliberately not reported (nor its orders sent). The others carry on.
         for (const i of turn) if (i.kind === 'assistant') i.teamSkip = true;
         if (r.stopRequested || r.limitHit) t.teamReportedUpTo = t.items.length;

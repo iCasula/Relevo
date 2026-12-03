@@ -906,6 +906,99 @@ test("an orchestrator's turn that says and does nothing for four minutes while a
   assert.equal(cut.length, 2);
 });
 
+test("a handoff note's turn that stays open once the note is written is closed, so the session renews (the orchestrator's six minutes on 3-dic)", async () => {
+  const { NOTE_STALL, NOTE_SILENT } = await import('../lib/team.mjs');
+  assert.equal(NOTE_STALL, 60);
+  assert.equal(NOTE_SILENT, 300);
+  const { teams, lead, exec, notices } = stand();
+  const rts = new Map();
+  const rt = (t) => { if (!rts.has(t)) rts.set(t, { isRunning: false, approvals: new Map(), backgroundTasks: [] }); return rts.get(t); };
+  const cut = [];
+  Object.assign(teams.host, { _rt: rt, cutStalled: (t) => { cut.push(t.id); return true; }, _push() {} });
+  const L = teams.host.threads.get('L'), E = teams.host.threads.get('E');
+  const at = 3_000_000;
+  // The orchestrator wrote its note at once; then its turn stayed open with nothing more coming.
+  lead.noteRequested = true;
+  L.items.push({ id: 'u', kind: 'user', from: { label: 'traspaso' } }, { id: 'n', kind: 'assistant', text: `Traspaso 03-dic≈19:00. ${'Comprobado: R3 y T2592 sin mejora en FPS; E4 recoge los runs. '.repeat(5)}` });
+  Object.assign(rt(L), { isRunning: true, turnStartedAt: at - 100, lastOutputAt: at - NOTE_STALL + 1 });
+  teams.watchStalled(at);
+  assert.deepEqual(cut, [], 'not while the note may still be coming');
+  teams.watchStalled(at + 1);
+  assert.deepEqual(cut, ['L']);
+  assert.match(notices.at(-1), /Relevo cierra el turno de la nota de traspaso: la nota ya estaba escrita y en 60 s no ha llegado nada más/);
+  teams.watchStalled(at + 200);
+  assert.equal(cut.length, 1, 'once per turn');
+  // An executor that hasn't written a word: given NOTE_SILENT, and not while a command of its own runs.
+  exec.noteRequested = true;
+  E.items.push({ id: 'u2', kind: 'user', from: { label: 'traspaso' } }, { id: 'c', kind: 'tool', toolState: 'running' });
+  Object.assign(rt(E), { isRunning: true, turnStartedAt: at, lastOutputAt: 0 });
+  teams.watchStalled(at + NOTE_SILENT - 1);
+  teams.watchStalled(at + NOTE_SILENT + 1);
+  assert.equal(cut.length, 1);
+  E.items.at(-1).toolState = 'done';
+  teams.watchStalled(at + NOTE_SILENT + 1);
+  assert.deepEqual(cut, ['L', 'E']);
+  assert.match(notices.at(-1), /en 301 s no ha escrito nada\. La sesión se renueva sin nota/);
+  // Nobody writing a note: this rule doesn't touch them.
+  Object.assign(rt(E), { turnStartedAt: at + 1000, lastOutputAt: at + 1000 });
+  exec.noteRequested = false;
+  teams.watchStalled(at + 1000 + NOTE_SILENT + 5);
+  assert.equal(cut.length, 2);
+});
+
+test('a permission for an orchestrator in the middle of a long turn reaches it without cutting it (Codex), and its decision goes out as soon as it writes it', () => {
+  const { teams, team, lead, exec, notices } = stand();
+  teams._deliver = Teams.prototype._deliver;
+  const rts = new Map();
+  const rt = (t) => { if (!rts.has(t.id)) rts.set(t.id, { isRunning: false, approvals: new Map(), backgroundTasks: [], context: { used: 0 } }); return rts.get(t.id); };
+  const steered = [], resolved = [];
+  let steerTakes = true, refuseLater = null;
+  const L = teams.host.threads.get('L'), E = teams.host.threads.get('E');
+  Object.assign(teams.host, {
+    _rt: rt, agents: new Map(), accountsById: new Map(), _switchSoon: () => false, _renewLimit: () => 400_000,
+    _startTurn: () => { throw new Error('nobody is idle here'); },
+    steer: (t, text, meta, otherwise) => { if (!steerTakes) return false; steered.push({ t: t.id, text, prompt: meta.prompt }); refuseLater = otherwise; return true; },
+    _item: (t, id) => t.items.find((i) => i.id === id), _touch() {},
+    _resolve: (t, id, opt) => { rt(t).approvals.delete(id); resolved.push({ id, opt }); },
+  });
+  L.team = { id: 'T1', role: 'orchestrator', name: 'Orquestador' };
+  rt(L).isRunning = true;
+  rt(E).isRunning = true;
+  // Ejecutor 1 asks; the orchestrator is busy: it reads it now, in the same turn.
+  assert.equal(teams._toLead(team, exec, 'permiso', 'Ejecutor 1 pide permiso para ejecutar: python tools/sw2_ftp collect-batch'), 'sent');
+  assert.equal(steered.length, 1);
+  assert.match(steered[0].prompt, /^\[Ejecutor 1 · permiso\]\nEjecutor 1 pide permiso/);
+  assert.equal(L.queued.length, 0);
+  // A report still waits for its turn to end, as before.
+  assert.equal(teams._toLead(team, exec, 'informe', 'ESTADO: hecho (T1)'), 'queued');
+  assert.equal(steered.length, 1);
+  assert.equal(L.queued.length, 1);
+  // Codex refuses it after all: it waits with the rest, never lost.
+  refuseLater();
+  assert.equal(L.queued.length, 1);
+  assert.match(L.queued[0].prompt, /pide permiso para ejecutar: python tools\/sw2_ftp/);
+  // An agent that can't take it mid-turn, or an orchestrator writing its handoff note: queued.
+  steerTakes = false;
+  assert.equal(teams._toLead(team, exec, 'permiso', 'otra cosa'), 'queued');
+  steerTakes = true;
+  lead.noteRequested = true;
+  assert.equal(teams._toLead(team, exec, 'permiso', 'y otra'), 'queued');
+  assert.equal(steered.length, 1);
+  lead.noteRequested = false;
+  // Its decision, written mid-turn: the permission is resolved at once; its other orders wait for the turn's end.
+  E.items.push({ id: 'p', kind: 'approval', reviewBy: 'Orquestador', reviewAt: 1, options: [{ id: 'accept', label: 'Permitir', isAllow: true }, { id: 'decline', label: 'Denegar', isAllow: false }] });
+  rt(E).approvals.set('p', () => {});
+  const said = { id: 'a1', kind: 'assistant', text: 'Encaja con T2657. <relevo:aprobar para="Ejecutor 1"/> <relevo:registro>03-dic: E4 recoge los runs</relevo:registro>' };
+  teams.onAssistantText(L, said);
+  assert.deepEqual(resolved, [{ id: 'p', opt: 'accept' }]);
+  assert.match(notices.find((n) => /^Entregas:/.test(n)) ?? '', /aprobar → Ejecutor 1/);
+  assert.ok(!(team.log ?? []).length, 'the record waits for the end of its turn');
+  // At the turn's end the approval doesn't go twice.
+  const sent = teams._dispatch(team, lead, L, parseOrders(said.text), [said]);
+  assert.ok(!sent.some((x) => x.type === 'aprobar'));
+  assert.equal(resolved.length, 1);
+});
+
 test("an orchestrator's turn that ends without a word gets its message again, twice at most, then you are told", () => {
   const { teams, team, lead, delivered, notices } = stand();
   const pushed = [];

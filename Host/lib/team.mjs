@@ -32,6 +32,8 @@ export const ROLES = {
 const RULES_VERSION = 15;
 /** How often Relevo looks at the team's branches and worktrees besides after each turn (seconds). */
 const GIT_CHECK = 300;
+/** Closed tasks with work left on their branches told one by one up to this many; past it, one line with their numbers. */
+const CLOSED_LIST_MAX = 4;
 /** Below this much context, a new task in a fresh session isn't worth the handoff turn: it goes as it is. */
 const RENEW_FOR_TASK_MIN = 60_000;
 /** The task a branch or worktree folder is for: t12-audio, relevo/T12, tarea-12_x → 12. */
@@ -130,6 +132,8 @@ const STUCK_AFTER = Math.min(600, IDLE_NUDGE);
 const QUIET = Math.min(20, IDLE_NUDGE / 3);
 /** Orders that are messages for someone (the rest only change the team's memory). */
 const MESSAGE_ORDERS = ['tarea', 'urgente', 'investigar', 'respuesta', 'integrar', 'fin', 'aprobar', 'denegar', 'consultar'];
+/** The orchestrator's decision on a permission: it goes as soon as it's written, not at the end of its turn. */
+const PERMIT_ORDERS = new Set(['aprobar', 'denegar', 'consultar']);
 /** A permission the orchestrator hasn't decided in this long (seconds) goes to you. */
 /**
  * Nothing waits long for a permission: the orchestrator has PERMIT_WAIT (seconds) to decide one, and one that's
@@ -145,6 +149,16 @@ const mins = (s) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
  * long think, and the same message sent again is usually answered at once.
  */
 export const LEAD_STALL = Number(process.env.RELEVO_LEAD_STALL ?? 240);
+/**
+ * The turn of a handoff note (any agent's): once the note is written and nothing more comes for NOTE_STALL
+ * seconds, Relevo closes it and renews, so messages and permissions don't wait behind a turn that has nothing left
+ * to give (a model's reply that hangs after the note kept an orchestrator's turn open six minutes). One that hasn't
+ * written a word in NOTE_SILENT is closed too: the session renews without its note.
+ */
+export const NOTE_STALL = Number(process.env.RELEVO_NOTE_STALL ?? 60);
+export const NOTE_SILENT = Number(process.env.RELEVO_NOTE_SILENT ?? 300);
+/** Text (without orders) from which what an agent wrote in that turn counts as its note. */
+const NOTE_MIN = 200;
 /** An auditor's turn that ends without a word: how long (seconds) Relevo waits for it to carry on before giving up. */
 const AUDIT_EMPTY_WAIT = Number(process.env.RELEVO_AUDIT_EMPTY_WAIT ?? 240);
 /** A request of the orchestrator's for you: at most this long; closed ones kept for the record. */
@@ -1221,13 +1235,15 @@ export class Teams {
    * The orchestrator is the one place everything goes through: a turn of its own that says and does nothing for
    * LEAD_STALL while an agent is free or a message waits for it holds the whole team. Relevo cuts that turn
    * (what it had ordered goes out), tells it why, and tells you. Not while a command of its own is running, it
-   * waits for a permission or it writes its handoff note; once per turn.
+   * waits for a permission or it writes its handoff note (that turn has a rule of its own: see NOTE_STALL); once
+   * per turn.
    */
   watchStalled(nowS = Date.now() / 1000) {
-    if (!LEAD_STALL) return;
     const h = this.host;
     for (const team of this.list) {
       if (team.status !== 'active') continue;
+      for (const m of team.members) if (m.noteRequested) this._closeNoteTurn(team, m, nowS);
+      if (!LEAD_STALL) continue;
       const lead = team.members.find((m) => m.role === 'orchestrator');
       const t = lead && h.threads.get(lead.threadId);
       if (!t) continue;
@@ -1248,6 +1264,31 @@ export class Teams {
       this._deliver(team, lead, `Relevo ha cortado tu turno anterior: llevabas ${minutes} min sin decir ni hacer nada y ${who}. Lo que ya habías ordenado ha salido; lo que estuvieras pensando, no. Sigue ahora en corto: primero reparte lo pendiente y contesta a quien espera; las comprobaciones largas, después o a otro agente.`, { name: 'Relevo', role: 'relevo', label: 'aviso' });
       h._changed(t);
     }
+  }
+
+  /**
+   * An agent writing its handoff note whose turn stays open with nothing more coming: NOTE_STALL after the note,
+   * NOTE_SILENT with none (not while a command of its own runs or it waits for a permission). Relevo closes the
+   * turn; its end takes the note and renews the session as usual (Host.turnFinished: even if it has to be stopped).
+   */
+  _closeNoteTurn(team, member, nowS) {
+    const h = this.host;
+    const t = h.threads.get(member.threadId);
+    if (!t) return;
+    const r = h._rt(t);
+    if (!r.isRunning || r.approvals?.size || !r.turnStartedAt || r.stallCutFor === r.turnStartedAt) return;
+    const quiet = nowS - Math.max(r.lastOutputAt ?? 0, r.turnStartedAt);
+    const note = this._turnItems(t).some((i) => withoutOrders(i.text).trim().length >= NOTE_MIN);
+    if (note ? !NOTE_STALL || quiet < NOTE_STALL : !NOTE_SILENT || quiet < NOTE_SILENT) return;
+    if (!note && t.items.slice(-40).some((i) => i.kind === 'tool' && i.toolState === 'running')) return;
+    r.stallCutFor = r.turnStartedAt;
+    if (!h.cutStalled?.(t)) return;
+    const s = `${Math.round(quiet)} s`;
+    h.log?.(`equipo: el turno de la nota de traspaso de ${member.name} seguía abierto ${s} ${note ? 'con la nota ya escrita' : 'sin nota'}; se cierra para renovar`);
+    h._append(t, { id: h._uuid(), kind: 'notice', text: note
+      ? `Relevo cierra el turno de la nota de traspaso: la nota ya estaba escrita y en ${s} no ha llegado nada más. La sesión se renueva con ella.`
+      : `Relevo cierra el turno de la nota de traspaso: en ${s} no ha escrito nada. La sesión se renueva sin nota.` });
+    h._changed(t);
   }
 
   /**
@@ -1533,6 +1574,21 @@ export class Teams {
     r.waitingFor = team.members.filter((m) => m !== member && new RegExp(`\\b${m.name.replace(/\s+/g, '\\s*')}\\b`, 'i').test(said)).map((m) => m.name);
     const sent = this._dispatch(team, member, thread, parseOrders(turnText), this._turnItems(thread));
     for (const it of this._turnItems(thread)) delete it.teamDone; // the turn isn't over: what it says next still counts
+    this._receipt(team, thread, sent);
+  }
+
+  /**
+   * The orchestrator wrote a message mid-turn. A permission it decides in it goes now, not when its turn ends: the
+   * agent is stopped meanwhile, and Relevo denies it after PERMIT_WAIT. The rest of its orders wait for the turn's
+   * end as always (they aren't sent twice: the turn's dispatch skips what already went).
+   */
+  onAssistantText(thread, it) {
+    const team = this.of(thread);
+    const member = this.memberOf(thread);
+    if (!team || team.status !== 'active' || member?.role !== 'orchestrator' || member.noteRequested || !it?.text) return;
+    const orders = parseOrders(it.text).filter((o) => PERMIT_ORDERS.has(o.type));
+    if (!orders.length) return;
+    const sent = this._dispatch(team, member, thread, orders);
     this._receipt(team, thread, sent);
   }
 
@@ -2767,7 +2823,10 @@ export class Teams {
       const warned = new Set(team.gitWarned ?? []);
       const warn = [];
       const removed = [];
-      const once = (key, text) => { if (!warned.has(key)) { warned.add(key); warn.push(text); } };
+      // What is still there, said or not: what was said about it is remembered while it lasts, however many.
+      const current = new Set();
+      const closedLeft = []; // closed tasks whose branch still has work: listed one by one only when few
+      const once = (key, text, closed = false) => { current.add(key); if (!warned.has(key)) { warned.add(key); (closed ? closedLeft : warn).push(text); } };
       for (const it of items) {
         const task = it.task ? this.ledger.task(team.id, it.task) : null;
         const key = `${it.repo}|${it.branch ?? it.path}`;
@@ -2781,6 +2840,7 @@ export class Teams {
           // that one you take away from the board, seeing what's in it.
           if (lo.ignored.length) {
             (this._gitReady ??= new Map()).set(key, lo.ignored.length);
+            current.add(`listo|${key}`);
             if (!warned.has(`listo|${key}`)) {
               warned.add(`listo|${key}`);
               const lt = this._lead(team);
@@ -2799,7 +2859,7 @@ export class Teams {
         const how = !it.from ? `intégrala con <relevo:integrar tarea="${task.id}"/> si vale`
           : under.pending ? `no se puede integrar sola, porque arrastraría el trabajo de T${under.pending}, que no está verificado. Cierra o integra antes T${under.pending}`
             : `intégrala con <relevo:integrar tarea="${task.id}"/> si vale: entra con lo heredado de ${under.chain.map((o) => `T${o.task}`).join(', ')}, ya verificado`;
-        once(`cerrada|${key}|${it.ahead}|${dirty}`, `T${task.id} está ${task.state}, pero su ${it.branch ? `rama ${it.branch}` : `worktree ${it.path}`} tiene ${left || 'trabajo que no sé comprobar'}: ${how}; si sobra, díselo al usuario: él la retira desde el tablero`);
+        once(`cerrada|${key}|${it.ahead}|${dirty}`, { id: task.id, text: `T${task.id} está ${task.state}, pero su ${it.branch ? `rama ${it.branch}` : `worktree ${it.path}`} tiene ${left || 'trabajo que no sé comprobar'}: ${how}; si sobra, díselo al usuario: él la retira desde el tablero` }, true);
       }
       // Two for one task, or more worktrees than the team has executors.
       const open = items.filter((it) => it.task && OPEN_STATES.includes(this.ledger.task(team.id, it.task)?.state));
@@ -2815,13 +2875,20 @@ export class Teams {
       const wts = open.filter((it) => it.path && !it.missing).length;
       const limit = Math.max(2, team.members.filter((m) => m.role === 'executor').length);
       if (wts > limit) once(`muchos|${wts}`, `hay ${wts} worktrees de tareas abiertas para ${limit === 2 ? 'un equipo de este tamaño' : `${limit} ejecutores`} (máximo ${limit}): que se integren o cierren antes de abrir otros`);
-      team.gitWarned = [...warned].slice(-200);
+      // Only what is still there: a cut by count forgot the oldest of 200 old branches and said them again on the
+      // next look, every few minutes, in 10 KB messages the orchestrator could do nothing with.
+      team.gitWarned = [...warned].filter((k) => current.has(k));
       await this.gitScan(team);
       if (removed.length) {
         this.addLog(team, 'tarea', `Retirado al cerrarse la tarea, con todo integrado: ${removed.join('; ')}`, 'Relevo');
         const lt = this._lead(team);
         if (lt) { this.host._append(lt, { id: this.host._uuid(), kind: 'notice', text: `Ramas y worktrees retirados (tareas cerradas, todo integrado): ${removed.join('; ')}` }); this.host._changed(lt); }
       }
+      // Many closed tasks with work left on their branches: one line with their numbers (the board has the detail).
+      if (closedLeft.length > CLOSED_LIST_MAX) {
+        const ids = closedLeft.map((c) => `T${c.id}`);
+        warn.unshift(`${closedLeft.length} tareas cerradas tienen trabajo sin integrar en su rama o worktree (${ids.slice(0, 12).join(', ')}${ids.length > 12 ? '…' : ''}): el detalle está en el tablero. Integra solo las que valgan; las que sobren, díselo al usuario: él las retira desde el tablero. No te lo repito mientras sigan igual`);
+      } else warn.unshift(...closedLeft.map((c) => c.text));
       if (warn.length) {
         const loose = warn.filter((w) => w.includes('no es de ninguna tarea'));
         const stacked = warn.filter((w) => w.includes('que no está integrada, y no de'));
@@ -3578,6 +3645,14 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     const r = h._rt(t);
     if (urgent && r.isRunning && member.role !== 'orchestrator') {
       h.sendNow(t, text, { ...meta, prompt: `${prompt}\n\n(Esto interrumpe lo que estabas haciendo: atiéndelo primero.)` });
+      return 'sent';
+    }
+    // A permission is denied after PERMIT_WAIT: it can't wait for the end of a long turn of the orchestrator. Where
+    // its agent takes a message mid-turn (Codex) it reads it at its next step, without losing what it was doing, and
+    // its decision goes out as soon as it writes it (onAssistantText). Not into its handoff note: that turn is
+    // closed as soon as the note is written (watchStalled), and the permission goes to its new session.
+    if (member.role === 'orchestrator' && from.label === 'permiso' && !from.noSteer && r.isRunning && !r.approvals.size && !member.noteRequested
+      && h.steer?.(t, text, { ...meta, prompt }, () => this._deliver(team, member, text, { ...from, noSteer: true }, resumed, urgent))) {
       return 'sent';
     }
     // Busy, or seconds away from the model change you asked for: it reads this when it's ready.

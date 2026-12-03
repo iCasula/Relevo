@@ -185,6 +185,24 @@ test('quoted text is no redirect: a perl substitution with «<algorithm>/#includ
   assert.match(held('echo hola > "C:\\Users\\x\\a.txt"'), /fuera de la carpeta/);
 });
 
+test("a script that starts a process and names «out/<label>/manifest.json» in a string writes nothing at /manifest.json (T2657's receipt)", () => {
+  // As Ejecutor 4 sent it: its quotes paired with the here-string's «@'» and the placeholder read as «> /manifest…».
+  const receipt = `@'
+import json,subprocess,datetime,shutil
+from pathlib import Path
+O=Path('out/t2657');W='out/wt-e4-fixed';commit=subprocess.check_output(['git','-C',W,'rev-parse','HEAD'],text=True).strip()
+j=dict(task='T2657',extract_command_template='python '+W+'/scripts/t2657/extract.py out/t2657/collection/<label>/manifest.sha256.json out/t2657/<label>-analysis.json',free_bytes={d:shutil.disk_usage(d+':/').free for d in ['C','V']})
+(O/'prepared-receipt.json').write_text(json.dumps(j,indent=2)+'\\n')
+'@ | python -`;
+  assert.equal(held(receipt), null);
+  assert.equal(held('python tools/extract.py out/<label>/manifest.json'), null);
+  assert.equal(held("@'\nimport subprocess\n# it's the template\nt='python run.py out/<label>/m.json'\n'@ | python -"), null);
+  // What it hands to a shell is still read: a write outside, a deletion of a disk, a forced push.
+  assert.match(held("@'\nimport subprocess\nsubprocess.run('echo x > C:/Users/x/a.txt', shell=True)\n'@ | python -"), /fuera de la carpeta del proyecto \(C:\/Users\/x\/a\.txt\)/);
+  assert.equal(checkCommand("@'\nimport subprocess\nsubprocess.run('rm -rf /mnt/v', shell=True)\n'@ | python -", W)?.userOnly, true);
+  assert.match(held('echo hola >/manifest.json'), /fuera de la carpeta/);
+});
+
 test("the user's mailbox to the orchestrator: an agent may read it, not write in it", async () => {
   const { checkRequest } = await import('../lib/guard.mjs');
   const roots = ['/p'];

@@ -316,3 +316,27 @@ test('deliveries and backups are kept: not tidied, not taken away, and nobody he
   assert.equal(git(dir, 'rev-list', '--count', 'main..entrega/t1-normas'), '1');
 });
 
+
+test('many closed tasks with work left: one line with their numbers, said once however many branches there are (TORRE, 3-dic: 200 old branches came back every few minutes)', async () => {
+  const dir = repo();
+  const { teams, team, task } = stand(dir);
+  const ids = [];
+  for (let i = 0; i < 6; i++) { const t = task(`tarea vieja ${i}`); ids.push(t.id); taskWorktree(dir, `t${t.id}-vieja`, 1); }
+  teams.closeTasks(team, ids, 'verificada', 'ok', 'Orquestador');
+  await teams.gitTidy(team);
+  const said = team.notes.join('\n');
+  assert.match(said, new RegExp(`6 tareas cerradas tienen trabajo sin integrar en su rama o worktree \\(${ids.map((id) => `T${id}`).join(', ')}\\): el detalle está en el tablero`));
+  assert.doesNotMatch(said, /está verificada, pero su rama/, 'not one by one');
+  // What was said is remembered while it lasts, however much else there is: no cut by count.
+  team.notes = [];
+  team.gitWarned = [...team.gitWarned, ...Array.from({ length: 300 }, (_, i) => `cerrada|/otro|t${i}-ya-no-esta|1|0`)];
+  await teams.gitTidy(team);
+  assert.equal(team.notes?.length ?? 0, 0, 'not said again');
+  assert.equal(team.gitWarned.length, 6, 'what is gone is forgotten');
+  // A few: one by one, as before.
+  const t7 = task('otra');
+  taskWorktree(dir, `t${t7.id}-otra`, 2);
+  teams.closeTasks(team, [t7.id], 'verificada', 'ok', 'Orquestador');
+  await teams.gitTidy(team);
+  assert.match(team.notes.join('\n'), new RegExp(`T${t7.id} está verificada, pero su rama t${t7.id}-otra tiene 2 commits sin integrar`));
+});

@@ -334,11 +334,12 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
   });
   // The same for a PowerShell here-string piped to an interpreter: what it holds is code, not commands, and a
   // «'/'» in it («name.replace('/','-')») is a string, not a disk's root. Code that can start a process may run
-  // commands of its own, so that one is still read word by word as well.
+  // commands of its own, so that one is still read word by word as well: without the «@'» and «'@» around it,
+  // whose quotes would pair with the code's own and leave its strings («'… out/<label>/x.json'») read as commands.
   flat = flat.replace(HERE_STRING, (all, body, tail) => {
     if (!PIPED_TO_CODE.test(tail)) return all;
     asCode(body);
-    return STARTS_PROCESS.test(body) ? all : `@'\n'@${tail}`;
+    return STARTS_PROCESS.test(body) ? `\n${body}\n${tail}` : `@'\n'@${tail}`;
   });
   // A one-liner whose recursive deletions only ever reach temp folders it spells out (and that starts no process
   // of its own): allowed, as the same deletion with rm would be. Any other keeps being read as before.
@@ -353,11 +354,16 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
   // Deleting from code goes to the orchestrator, but not before the rest of the command is read: what comes after
   // it on the line («; git push --force», «rm -rf /mnt/v») may be only yours.
   let fromCode = deletes ? { reason: 'borrado recursivo desde código', critical: true } : null;
+  // A command the code hands to a shell that writes outside the project («subprocess.run('… > C:/x', shell=True)»)
+  // waits too, if nothing weightier does.
+  let launchedHold = null;
   for (const str of launched.slice(0, 200)) {
     const v = checkCommand(str, { roots, cwd, platform });
     if (v?.userOnly) return v;
     if (v?.critical && !fromCode) fromCode = v;
+    else if (v && !launchedHold) launchedHold = v;
   }
+  fromCode ??= launchedHold;
   const cmd = quietMentions(flat).trim();
   if (!cmd) return fromCode;
   // A wrapper's inner command counts too: bash -lc '…', powershell -Command "…", wsl -- …, cmd /c …
@@ -394,7 +400,8 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
     const deletes = DELETE_VERB.test(part);
     const verb = deletes || WRITE_VERB.test(part);
     // Quoted text is an argument, not a redirect: «perl -pi -e 's/<algorithm>/#include…/'» writes no «/#include».
-    const unquoted = part.replace(/(?<!>[ \t]*)("[^"]*"|'[^']*')/g, "''");
+    // Nor is a placeholder inside a path: «out/<label>/manifest.json» writes no «/manifest.json».
+    const unquoted = part.replace(/(?<!>[ \t]*)("[^"]*"|'[^']*')/g, "''").replace(/<[A-Za-z_][\w.-]*>(?=[\\/])/g, '_');
     const redirects = [...unquoted.matchAll(/(?:^|[^>&\d])\d?>{1,2}[ \t]*("[^"]+"|'[^']+'|[^\s;&|<>]+)/g)].map((m) => m[1].replace(/^["']|["']$/g, ''))
       .filter((p) => /^(?:[A-Za-z]:[\\/]|\/|~)/.test(p) && !/^\/(?:dev\/(?:null|std)|tmp\b)/.test(p));
     if (!verb && !redirects.length) continue;
