@@ -1605,9 +1605,9 @@ export class Teams {
     t.attention = { kind, text: clip(text.replace(/\s+/g, ' '), 240), at: Date.now() / 1000 };
     this.host._changed(t);
     this.host._broadcastSnapshot();
-    // Only a request from the orchestrator reaches your phone; the rest you see when you come in.
+    // Only a request from the orchestrator reaches your phone; the rest you see when you come in (an audit is for
+    // the orchestrator: it acts on it, and asks you with <relevo:pedir> if it needs you).
     if (kind === 'pedir') this.host._push?.(t, `${this.memberOf(t)?.name ?? 'El orquestador'} te pide algo`, t.attention.text, kind);
-    if (kind === 'auditoria') this.host._push?.(t, 'Auditoría del equipo', t.attention.text, kind);
   }
 
   /** Working, waiting for an answer, or waiting for something it left running in the background. */
@@ -3188,6 +3188,10 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
 
   /** The audit is in: to the ledger, to a file in the project, to the orchestrator, and a notice for you. */
   onAuditFinished(t, { messages = [], errors = [] } = {}, late = false) {
+    // A CLI that fails may say the error as its reply too («Claude Code can't use your Claude subscription…»):
+    // that is an error, never the review.
+    const failed = new Set(errors.map((e) => String(e).trim()).filter(Boolean));
+    messages = messages.filter((m) => !failed.has(String(m).trim()));
     const team = this.byId(t.auditFor);
     if (!team) return;
     const h = this.host;

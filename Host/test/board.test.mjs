@@ -10,6 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Teams, parseOrders, looksLikeRecord, milestonesBlock, decisionsBlock, currentMilestone } from '../lib/team.mjs';
 import { openLedger } from '../lib/ledger.mjs';
+import { Host } from '../lib/host.mjs';
 
 function stand({ projectPath = null } = {}) {
   const L = { id: 'L', title: 'Orquestador', queued: [], items: [] };
@@ -1196,4 +1197,53 @@ test('the orchestrator is told it has two minutes and that denying, with an alte
   teams._askLead(team, team.members[1], E, item, { command: 'cp a /opt/b' }, { reason: 'escribe fuera de la carpeta del proyecto (/opt/b)' });
   assert.match(delivered.at(-1).text, /Si no lo ves claro, deniégalo y dile qué hacer en su lugar[\s\S]*Decide en menos de 2 min[\s\S]*Relevo lo deniega solo/);
   assert.doesNotMatch(delivered.at(-1).text, /Ante la duda, consulta/);
+});
+
+test('the auditor never pushes: its reviews and answers are for the orchestrator; a question whose model ran out is still answered as one', () => {
+  const { teams, team, delivered, notices } = stand();
+  const pushes = [];
+  const A = { id: 'A', title: 'x', queued: [], items: [] };
+  Object.assign(teams.host, {
+    accountsById: new Map([['ACC', { id: 'ACC', name: 'Gemini' }]]), _modelName: (a, m) => m,
+    createThread: () => { teams.host.threads.set('A', A); return A; }, agents: new Map(),
+    _startTurn() {}, _push: (t, title, body, kind) => pushes.push(kind),
+  });
+  teams._busy = () => false;
+  team.leadTurns = 10;
+  teams.setAudit(team, { accountId: 'acc', model: 'gemini', every: 4, orchestratorAsks: true });
+  const ended = (r, turn) => Host.prototype._auditTurnEnded.call({ teams, log() {} }, A, r, turn);
+  // A periodic audit: to the orchestrator, marked in the apps, no push.
+  teams.runAudit(team.id);
+  ended({}, [{ kind: 'assistant', text: 'Conclusión: alineado.' }]);
+  assert.equal(delivered.at(-1).from.label, 'auditoría');
+  assert.equal(teams.host.threads.get('L').attention.kind, 'auditoria');
+  assert.deepEqual(pushes, []);
+  // The orchestrator asks and the auditor's model is out of quota: that turn doesn't end the question…
+  const clock = team.audit.lastAt;
+  teams.askAuditor(team, '¿Seguimos?', 'Orquestador');
+  const said = delivered.length;
+  ended({ limitHit: true }, [{ kind: 'error', text: 'Individual quota reached. Resets in 102h26m0s.' }]);
+  assert.equal(A.auditAsk?.text, '¿Seguimos?');
+  assert.equal(delivered.length, said);
+  assert.doesNotMatch(notices.at(-1) ?? '', /no ha terminado bien/);
+  // …and what the model it is relayed to says is the answer to it, not a periodic audit.
+  ended({}, [{ kind: 'assistant', text: 'Respuesta: sí, seguid.' }]);
+  assert.equal(delivered.at(-1).from.label, 'respuesta');
+  assert.match(delivered.at(-1).text, /^Respuesta: sí, seguid/);
+  assert.equal(team.audit.lastAt, clock, 'the periodic clock untouched');
+  assert.equal(A.auditAsk, null);
+  // A turn whose only words are its CLI's error: an error, not the answer.
+  const err = "Claude Code can't use your Claude subscription, usually because a payment is past due";
+  teams.askAuditor(team, '¿Y ahora?', 'Orquestador');
+  ended({}, [{ kind: 'assistant', text: err }, { kind: 'error', text: err }]);
+  assert.equal(delivered.length, said + 1);
+  assert.match(notices.at(-1), /La consulta al auditor no ha terminado bien: Claude Code can't use/);
+  // Stopped by you: nothing.
+  teams.askAuditor(team, '¿Otra?', 'Orquestador');
+  ended({ stopRequested: true }, [{ kind: 'assistant', text: 'Respuesta: a medias' }]);
+  assert.equal(delivered.length, said + 1);
+  assert.deepEqual(pushes, []);
+  // A request from the orchestrator still reaches your phone.
+  teams._attention(teams.host.threads.get('L'), 'pedir', 'Prueba el NRO');
+  assert.deepEqual(pushes, ['pedir']);
 });

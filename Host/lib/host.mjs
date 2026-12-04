@@ -1276,6 +1276,19 @@ export class Host {
   }
 
   /**
+   * The team's auditor ended a turn: its review (or its answer to the orchestrator) goes on. Not when you stopped
+   * it, nor when its model ran out of quota: the relay to another model (or the wait for the quota) carries on
+   * with the same audit, and what comes then is still the answer to the orchestrator's question, not a periodic
+   * audit of its own.
+   */
+  _auditTurnEnded(t, r, turn) {
+    if (r.stopRequested || r.limitHit) return;
+    try {
+      this.teams.onAuditFinished(t, { messages: turn.filter((i) => i.kind === 'assistant' && i.text).map((i) => i.text), errors: turn.filter((i) => i.kind === 'error').map((i) => i.text) });
+    } catch (e) { this.log(`auditoría: ${e.message}`); }
+  }
+
+  /**
    * Something in a thread needs you: a push to every iPhone that isn't looking at this host right now.
    * The same thread and kind notify at most once a minute.
    */
@@ -1979,12 +1992,7 @@ export class Host {
       const turn = t.items.slice(start);
       // Out of quota only if this turn really ended on an error: a stale flag must never swallow a report.
       if (r.limitHit && !turn.some((i) => i.kind === 'error')) { this.log(`equipo: «${t.title}» tenía marcado un límite sin error en este turno; se informa igualmente`); r.limitHit = false; }
-      // The team's auditor finished its review: it goes to the orchestrator (not when you stopped it).
-      if (t.auditFor && !t.team && !r.stopRequested) {
-        try {
-          this.teams.onAuditFinished(t, { messages: turn.filter((i) => i.kind === 'assistant' && i.text).map((i) => i.text), errors: turn.filter((i) => i.kind === 'error').map((i) => i.text) });
-        } catch (e) { this.log(`auditoría: ${e.message}`); }
-      }
+      if (t.auditFor && !t.team) this._auditTurnEnded(t, r, turn);
       const member = t.team ? this.teams.memberOf(t) : null;
       // Relevo closing a handoff note's turn that had nothing left to give (Teams._closeNoteTurn), even if it had
       // to stop it: the note counts and the session renews.

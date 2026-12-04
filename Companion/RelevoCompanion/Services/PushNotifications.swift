@@ -132,7 +132,7 @@ final class LocalAlerts {
                     mine[key] = at
                     if thread.needsApproval { mine["p|\(id)"] = at; alive.insert("p|\(id)") }
                     if !first, thread.id != open {
-                        post(id: key + "|\(at)", title: Self.titles[attention.kind] ?? "\(who) te necesita", subtitle: thread.title,
+                        post(title: Self.titles[attention.kind] ?? "\(who) te necesita", subtitle: thread.title,
                              body: attention.text ?? "Ábrelo para verlo", serverId: serverId, threadId: thread.id)
                     }
                     continue
@@ -144,7 +144,7 @@ final class LocalAlerts {
                 if mine[key] == nil {
                     mine[key] = Date().timeIntervalSince1970
                     if !first, thread.id != open {
-                        post(id: key + "|\(Int(Date().timeIntervalSince1970))", title: "\(who) espera tu permiso", subtitle: thread.title,
+                        post(title: "\(who) espera tu permiso", subtitle: thread.title,
                              body: thread.preview ?? "Ábrelo para responder", serverId: serverId, threadId: thread.id)
                     }
                 }
@@ -157,7 +157,8 @@ final class LocalAlerts {
         UserDefaults.standard.set(seen, forKey: "localAlertsSeen")
     }
 
-    private func post(id: String, title: String, subtitle: String, body: String, serverId: String, threadId: UUID) {
+    /// One per thread: a new one replaces the thread's earlier notification (same identifier) instead of piling up.
+    private func post(title: String, subtitle: String, body: String, serverId: String, threadId: UUID) {
         let content = UNMutableNotificationContent()
         content.title = title
         content.subtitle = subtitle
@@ -165,6 +166,21 @@ final class LocalAlerts {
         content.sound = .default
         content.threadIdentifier = threadId.uuidString
         content.userInfo = ["threadId": threadId.uuidString, "serverId": serverId]
-        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: id, content: content, trigger: nil))
+        UNUserNotificationCenter.current().add(UNNotificationRequest(identifier: "relevo|\(serverId)|\(threadId.uuidString)", content: content, trigger: nil))
+    }
+
+    /// With the app on screen: this host's notifications that no longer wait for you go away from the Notification
+    /// Center (the thread you have open, or one where nothing waits any more), so they don't pile up there.
+    func prune(_ snapshot: RemoteSnapshot, serverId: String, open: UUID?) {
+        let waiting = Set(snapshot.threads.filter { $0.id != open && ($0.attention != nil || $0.needsApproval) }.map(\.id))
+        UNUserNotificationCenter.current().getDeliveredNotifications { delivered in
+            let gone = delivered.filter { notification in
+                let info = notification.request.content.userInfo
+                guard info["serverId"] as? String == serverId,
+                      let thread = (info["threadId"] as? String).flatMap(UUID.init(uuidString:)) else { return false }
+                return !waiting.contains(thread)
+            }.map(\.request.identifier)
+            if !gone.isEmpty { UNUserNotificationCenter.current().removeDeliveredNotifications(withIdentifiers: gone) }
+        }
     }
 }

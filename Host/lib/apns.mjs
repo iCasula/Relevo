@@ -20,6 +20,15 @@ export function validKey(key) {
   try { return crypto.createPrivateKey(String(key ?? '')).asymmetricKeyType === 'ec'; } catch { return false; }
 }
 
+/**
+ * What a notification replaces on the iPhone (APNs «apns-collapse-id», at most 64 bytes): the earlier one of the
+ * same thread, or of the same host when it isn't about a thread.
+ */
+export function collapseId(threadId, serverId) {
+  const key = threadId ? `t:${threadId}` : serverId ? `h:${serverId}` : null;
+  return key ? key.slice(0, 64) : null;
+}
+
 const TOKEN_MIN_AGE = 20 * 60_000;
 const TOKEN_TTL = 40 * 60_000;
 
@@ -63,14 +72,15 @@ export class APNs {
 
   /**
    * One notification to one device. Resolves { ok, status, reason }; a token APNs no longer accepts comes back
-   * with gone: true so the host forgets it.
+   * with gone: true so the host forgets it. A thread's new notification replaces the one it had on the iPhone
+   * (same collapse id): one per thread, the latest, instead of a pile.
    */
   send(device, { title, body, threadId, serverId, kind }) {
     const payload = {
       aps: { alert: { title: String(title).slice(0, 120), body: String(body ?? '').slice(0, 400) }, sound: 'default', 'thread-id': threadId ?? 'relevo', 'interruption-level': 'time-sensitive' },
       threadId, serverId, kind,
     };
-    return this._post(device.token, device.environment, { topic: device.bundleId, type: 'alert', priority: 10 }, payload);
+    return this._post(device.token, device.environment, { topic: device.bundleId, type: 'alert', priority: 10, collapseId: collapseId(threadId, serverId) }, payload);
   }
 
   /**
@@ -87,7 +97,7 @@ export class APNs {
     return this._post(token, reg.environment, { topic: `${reg.bundleId}.push-type.liveactivity`, type: 'liveactivity', priority }, { aps });
   }
 
-  _post(deviceToken, environment, { topic, type, priority }, body) {
+  _post(deviceToken, environment, { topic, type, priority, collapseId = null }, body) {
     const config = this.getConfig();
     if (!config) return Promise.resolve({ ok: false, reason: 'Falta la clave APNs' });
     let token;
@@ -100,6 +110,7 @@ export class APNs {
         req = this._session(host).request({
           ':method': 'POST', ':path': `/3/device/${deviceToken}`, authorization: `bearer ${token}`,
           'apns-topic': topic, 'apns-push-type': type, 'apns-priority': String(priority), 'content-type': 'application/json',
+          ...(collapseId ? { 'apns-collapse-id': collapseId } : {}),
         });
       } catch (e) { resolve({ ok: false, reason: e.message }); return; }
       let status = 0, data = '';

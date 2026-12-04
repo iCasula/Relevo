@@ -377,7 +377,10 @@ final class CompanionClient {
             // What waited for the connection goes once the host says what it can do (acknowledging, or not).
             if flushPending { flushPending = false; flushOutbox() }
             lastSnapshotAt = Date()
-            if let serverId = pairing?.serverId { LocalAlerts.shared.check(snapshot, serverId: serverId, open: isActive ? subscribed : nil) }
+            if let serverId = pairing?.serverId {
+                LocalAlerts.shared.check(snapshot, serverId: serverId, open: isActive ? subscribed : nil)
+                if isActive { LocalAlerts.shared.prune(snapshot, serverId: serverId, open: subscribed) }
+            }
         case .thread(let thread):
             threads[thread.id] = thread
             confirmOutgoing(thread.id)
