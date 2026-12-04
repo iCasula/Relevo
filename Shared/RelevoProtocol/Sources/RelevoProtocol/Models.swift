@@ -334,6 +334,8 @@ public struct RemoteSnapshot: Codable, Hashable, Sendable {
     /// The host's program version, and where its updates stand (Relevo hosts that list "hostUpdate").
     public var hostVersion: String?
     public var hostUpdate: RemoteHostUpdate?
+    /// The host's settings the iPhone shows (Relevo hosts): its «Avisos» switches.
+    public var hostSettings: RemoteHostSettings?
 
     public init(macName: String, accounts: [RemoteAccount], projects: [RemoteProject], threads: [RemoteThreadSummary], autoRelay: Bool,
                 pushReady: Bool?, hostTeams: [RemoteTeam]? = nil, hostFeatures: [String]? = nil) {
@@ -363,7 +365,14 @@ extension RemoteSnapshot {
         hostPush = try? c.decodeIfPresent(RemoteHostPush.self, forKey: .hostPush)
         hostVersion = try? c.decodeIfPresent(String.self, forKey: .hostVersion)
         hostUpdate = try? c.decodeIfPresent(RemoteHostUpdate.self, forKey: .hostUpdate)
+        hostSettings = try? c.decodeIfPresent(RemoteHostSettings.self, forKey: .hostSettings)
     }
+}
+
+/// What the iPhone reads of a Relevo host's settings (the host sends more; the rest is the desktop's).
+public struct RemoteHostSettings: Codable, Hashable, Sendable {
+    /// The «Avisos» switches (hosts that list "notifyKinds"): kind → whether it notifies you.
+    public var notify: [String: Bool]?
 }
 
 /// Where a Relevo host's own program stands: installed, newest published, installing, waiting to restart.

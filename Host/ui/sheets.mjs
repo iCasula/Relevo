@@ -321,6 +321,16 @@ function addAccountMenu(anchor, hostId, state, redraw) {
   ]);
 }
 
+/** The «Avisos» switches of a host (its `notify` setting), in the order they are shown. */
+const NOTIFY_KINDS = [
+  ['pedir', 'El orquestador te pide algo', 'Una prueba, un dato o una decisión que solo puedes darle tú.'],
+  ['permiso', 'Un agente te pregunta o necesita tu permiso', 'También cuando Relevo detiene una acción que solo tú puedes permitir.'],
+  ['parado', 'El equipo está parado', 'Nadie trabaja y el orquestador no reparte, el orquestador no responde, o el equipo se ha pausado por presupuesto.'],
+  ['hito', 'Hitos y subhitos conseguidos', 'Cada vez que el orquestador da uno por conseguido.'],
+  ['auditoria', 'Auditoría periódica terminada', 'La conclusión de cada revisión del auditor. Sus respuestas al orquestador no avisan nunca.'],
+  ['corte', 'Turno del orquestador cortado', 'Relevo corta un turno suyo que llevaba minutos sin producir nada, para que siga.'],
+];
+
 function drawGeneral(body, state, redraw) {
   const hostId = state.hostId;
   const sn = snap(hostId);
@@ -343,6 +353,9 @@ function drawGeneral(body, state, redraw) {
       <select class="field" data-set="suggestMode">${opt('off', 'Desactivado', st.suggestMode)}${opt('suggest', 'Sugerir (se acepta con un clic)', st.suggestMode)}${opt('auto', 'Aplicar automáticamente', st.suggestMode)}</select></div></div>
     <div class="form-section">Títulos de conversación</div>
     <div class="form-group"><div class="form-row"><div class="l">Poner el tema como título con IA<span class="cap">Un modelo barato y sin razonamiento resume de qué va el hilo. Si el primer mensaje no aclara nada, espera al siguiente.</span></div><input type="checkbox" class="switch" data-set="aiTitles"${st.aiTitles !== false ? ' checked' : ''}></div></div>
+    ${has(hostId, 'notifyKinds') ? `<div class="form-section">Avisos</div>
+    <div class="form-group"><div class="form-row"><div class="caption">Lo que este host te notifica, en el iPhone y en el escritorio. Lo demás queda en el hilo y en el registro del equipo para cuando entres.</div></div>
+      ${NOTIFY_KINDS.map(([k, label, cap]) => `<div class="form-row"><div class="l">${label}<span class="cap">${cap}</span></div><input type="checkbox" class="switch" data-notify="${k}"${st.notify?.[k] ? ' checked' : ''}></div>`).join('')}</div>` : ''}
     <div class="form-section">Agentes</div>
     <div class="form-group">
       <div class="form-row"><div class="l">Permisos por defecto</div><select class="field" data-set="defaultMode">${MODES.map(([id, label]) => opt(id, label, st.defaultMode)).join('')}</select></div>
@@ -365,6 +378,13 @@ function drawGeneral(body, state, redraw) {
       } else if (k === 'aiTitles' || k === 'renewIdle') save({ [k]: el.checked });
       else if (k === 'defaultAccountId') save({ defaultAccountId: el.value || null });
       else save({ [k]: el.type === 'number' || k === 'probeMinutes' || k === 'renewAt' ? Number(el.value) : el.value });
+    };
+  });
+  // A switch already shows what you chose: no redraw (it would scroll the sheet back up); it goes back if the host refuses.
+  body.querySelectorAll('[data-notify]').forEach((el) => {
+    el.onchange = async () => {
+      const r = await request(hostId, { setSettings: { settings: { notify: { [el.dataset.notify]: el.checked } } } });
+      if (!r.ok) { toast(r.error); el.checked = !el.checked; }
     };
   });
   body.querySelector('[data-edit-chain]')?.addEventListener('click', () => openLimitPlanEditor(hostId, null));

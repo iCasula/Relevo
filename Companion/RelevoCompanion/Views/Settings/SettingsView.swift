@@ -72,6 +72,18 @@ struct SettingsView: View {
                     Text("Muestra en la pantalla bloqueada y la Dynamic Island qué hace el agente y si te necesita; los permisos se pueden responder desde ahí. Con la app cerrada, se actualiza si en el Mac has puesto tu clave APNs (Ajustes › iPhone).")
                 }
 
+                if viewModel.canSetNotify {
+                    Section {
+                        ForEach(SettingsViewModel.notifyKinds, id: \.id) { kind in
+                            Toggle(kind.title, isOn: Binding(get: { viewModel.notifies(kind.id) }, set: { viewModel.setNotify(kind.id, $0) }))
+                        }
+                    } header: {
+                        Text("Avisos de \(viewModel.macName)")
+                    } footer: {
+                        Text("Lo que este host te notifica. Lo demás queda en el hilo y en el registro del equipo para cuando entres. «Equipo parado» incluye que el orquestador no responda o que el equipo se pause por presupuesto.")
+                    }
+                }
+
                 Section {
                     TextField("Dirección (p. ej. 100.64.0.12)", text: $viewModel.host)
                         .textContentType(.URL)
@@ -142,6 +154,7 @@ struct SettingsView: View {
             .onChange(of: viewModel.activeHostId) {
                 addingHost = false
                 viewModel.reloadAddress()
+                viewModel.reloadNotify()
             }
         }
     }

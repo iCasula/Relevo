@@ -1585,12 +1585,17 @@ document.addEventListener('keydown', (e) => {
 // Inside the native Mac app (window.webkit.messageHandlers.relevo) the notifications are the system's.
 
 const native = () => window.webkit?.messageHandlers?.relevo;
-const ATTENTION = { pedir: 'El orquestador te pide algo', guard: 'Un permiso espera tu decisión', orquestador: 'El orquestador te escribe', fin: 'Objetivo cumplido', pausa: 'Equipo en pausa', presupuesto: 'Presupuesto del equipo superado', resumen: 'Resumen del día del equipo', auditoria: 'Auditoría del equipo' };
+/** The «Avisos» switch (the host's `notify` setting) each kind of attention belongs to. */
+const NOTIFY_GROUP = { pedir: 'pedir', guard: 'permiso', parado: 'parado', pausa: 'parado', auditoria: 'auditoria' };
+const ATTENTION = { parado: 'El equipo está parado', pedir: 'El orquestador te pide algo', guard: 'Un permiso espera tu decisión', orquestador: 'El orquestador te escribe', fin: 'Objetivo cumplido', pausa: 'Equipo en pausa', presupuesto: 'Presupuesto del equipo superado', resumen: 'Resumen del día del equipo', auditoria: 'Auditoría del equipo' };
 
 function notifyChanges(hostId) {
   // A host that knows <relevo:pedir> says when you're needed: only that and the permissions that reach you
   // (a member's own permission goes to the orchestrator first). Older hosts: everything, as before.
   const asks = (snap(hostId)?.hostFeatures ?? []).includes('askUser');
+  // A host with «Avisos» switches (Ajustes › General): what it notifies is what you turned on there.
+  const kinds = (snap(hostId)?.hostFeatures ?? []).includes('notifyKinds') ? snap(hostId)?.hostSettings?.notify ?? {} : null;
+  const wanted = (kind) => (kinds ? !!kinds[NOTIFY_GROUP[kind]] : !asks || ['pedir', 'guard', 'auditoria'].includes(kind));
   for (const t of snap(hostId)?.threads ?? []) {
     const key = `${hostId}/${t.id}`;
     const prev = app.notified.get(key);
@@ -1600,12 +1605,12 @@ function notifyChanges(hostId) {
     if (here) continue;
     const role = t.team?.role;
     const who = t.team ? `${t.team.name} · ` : '';
-    if (!prev.approval && t.needsApproval && (!asks || !role || role === 'orchestrator')) notify(hostId, t, `${who}Necesita tu respuesta`, t.title);
-    else if (t.attention && t.attention.at !== prev.attention && (!asks || ['pedir', 'guard', 'auditoria'].includes(t.attention.kind))) notify(hostId, t, ATTENTION[t.attention.kind] ?? 'El equipo te necesita', t.attention.text);
+    if (!prev.approval && t.needsApproval && (!asks || !role || role === 'orchestrator') && (!kinds || kinds.permiso)) notify(hostId, t, `${who}Necesita tu respuesta`, t.title);
+    else if (t.attention && t.attention.at !== prev.attention && wanted(t.attention.kind)) notify(hostId, t, ATTENTION[t.attention.kind] ?? 'El equipo te necesita', t.attention.text);
     else if (!asks && !role && prev.running && !t.isRunning && !t.needsApproval) notify(hostId, t, t.title, (t.preview ?? '').slice(0, 140));
   }
-  if (asks) { reportStatus(); return; }
-  // A milestone reached: good news worth a notification.
+  if (kinds ? !kinds.hito : asks) { reportStatus(); return; }
+  // A milestone reached: good news worth a notification (on a host with «Avisos», if you turned that on).
   for (const team of snap(hostId)?.hostTeams ?? []) {
     const key = `${hostId}/team/${team.id}`;
     const done = (team.milestones ?? []).filter((m) => m.done).map((m) => m.id);

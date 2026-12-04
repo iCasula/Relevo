@@ -82,7 +82,25 @@ export function modelScore(m, tier) {
  * share of the size at which it would be renewed anyway, never under `minContext` tokens).
  */
 export const IDLE_RENEW = { after: 210, until: 290, share: 0.5, minContext: 60_000 };
-export const HOST_FEATURES = ['hostUpdate', 'teamChores', 'steer', 'renewIdle', 'askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
+/**
+ * What reaches you as a notification (your iPhone, the desktop), by the «Avisos» switches of each host. On unless
+ * you turn it off: what asks you for something, and a team stopped for good. The rest is news for when you come in.
+ */
+export const NOTIFY_DEFAULTS = { pedir: true, permiso: true, parado: true, hito: false, auditoria: false, corte: false };
+
+/** The switch a push belongs to, by its kind (some carry a suffix that tells repeats apart). null: always sent. */
+export function notifyGroup(kind) {
+  const k = String(kind ?? '');
+  if (k === 'pedir') return 'pedir';
+  if (k === 'guard' || k === 'approval') return 'permiso';
+  if (k.startsWith('parado-turno')) return 'corte';
+  if (k.startsWith('parado') || k.startsWith('vacio') || k === 'pausa') return 'parado';
+  if (k === 'hito') return 'hito';
+  if (k === 'auditoria') return 'auditoria';
+  return null;
+}
+
+export const HOST_FEATURES = ['notifyKinds', 'hostUpdate', 'teamChores', 'steer', 'renewIdle', 'askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
   'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks', 'sendAck', 'editQueued'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
@@ -286,6 +304,7 @@ export class Host {
     return {
       projectsRoot: this.config.projectsRoot, maxAgents: this.config.maxAgents, defaultMode: 'autoEdit', defaultAccountId: null,
       limitPlan: { mode: 'ask', targets: [] }, guard: true, relayDelay: 10, aiTitles: true, suggest: true, suggestMode: 'suggest', probeMinutes: 10, renewAt: RENEW_DEFAULT, ...this.state.settings,
+      notify: { ...NOTIFY_DEFAULTS, ...(this.state.settings?.notify ?? {}) },
     };
   }
 
@@ -557,6 +576,7 @@ export class Host {
       case 'createProject': run(() => ({ projectId: this.createProject(a.name, a.git !== false, a.location) })); break;
       case 'removeProject': run(() => this.removeProject(String(a.projectId).toUpperCase(), !!a.deleteThreads)); break;
       case 'setSettings': run(() => this.setSettings(a.settings ?? {})); break;
+      case 'setNotify': run(() => this.setSettings({ notify: { [String(a.kind ?? '')]: !!a.on } })); break;
       case 'hostUpdate': run(() => this.hostUpdate(String(a.action ?? ''))); break;
       case 'editQueued': run(() => this.editQueued(t, String(a.messageId ?? '').toUpperCase(), a.text)); break;
       case 'renameThread': if (t) run(() => { t.title = String(a.title ?? '').trim().slice(0, 120) || t.title; t.aiTitled = true; this._changed(t); }); break;
@@ -712,6 +732,11 @@ export class Host {
     if ('probeMinutes' in changes && [5, 10, 15, 30, 60].includes(Number(changes.probeMinutes))) next.probeMinutes = Number(changes.probeMinutes);
     if ('renewAt' in changes && RENEW_CHOICES.includes(Number(changes.renewAt))) next.renewAt = Number(changes.renewAt);
     if ('renewIdle' in changes) next.renewIdle = !!changes.renewIdle;
+    if (changes.notify && typeof changes.notify === 'object') {
+      const notify = { ...(next.notify ?? {}) };
+      for (const [k, v] of Object.entries(changes.notify)) if (k in NOTIFY_DEFAULTS) notify[k] = !!v;
+      next.notify = notify;
+    }
     if (changes.cliPaths && typeof changes.cliPaths === 'object') {
       const paths = { ...(next.cliPaths ?? {}) };
       for (const [k, v] of Object.entries(changes.cliPaths)) {
@@ -1289,10 +1314,12 @@ export class Host {
   }
 
   /**
-   * Something in a thread needs you: a push to every iPhone that isn't looking at this host right now.
-   * The same thread and kind notify at most once a minute.
+   * Something in a thread needs you: a push to every iPhone that isn't looking at this host right now, if its
+   * switch in «Avisos» is on. The same thread and kind notify at most once a minute.
    */
   _push(t, title, body, kind) {
+    const group = notifyGroup(kind);
+    if (group && !this.settings.notify[group]) return;
     const config = this._apnsConfig();
     const devices = Object.entries(this.state.push?.devices ?? {});
     if (!config || !devices.length) return;

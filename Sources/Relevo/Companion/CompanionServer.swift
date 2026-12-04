@@ -316,6 +316,8 @@ final class CompanionPeer {
             break   // Relevo hosts only: the Mac app doesn't list "renewNow"
         case .hostUpdate:
             break   // Relevo hosts only: the Mac app updates itself
+        case .setNotify:
+            break   // Relevo hosts only: the Mac app has no «Avisos» switches
         }
     }
 

@@ -10,7 +10,7 @@ import os from 'node:os';
 import path from 'node:path';
 import { Teams, parseOrders, looksLikeRecord, milestonesBlock, decisionsBlock, currentMilestone } from '../lib/team.mjs';
 import { openLedger } from '../lib/ledger.mjs';
-import { Host } from '../lib/host.mjs';
+import { Host, NOTIFY_DEFAULTS, notifyGroup } from '../lib/host.mjs';
 
 function stand({ projectPath = null } = {}) {
   const L = { id: 'L', title: 'Orquestador', queued: [], items: [] };
@@ -387,7 +387,7 @@ test('an outside auditor: the board as a file to read, a folder to write to the 
   assert.equal(fs.readdirSync(path.join(inbox, 'entregados')).length, 1);
   teams.watchInbox(Date.now() + 20_000);
   assert.equal(delivered.filter((d) => d.from.name === 'Auditor externo').length, 1, 'once');
-  // A milestone reached: in the log and on your phone.
+  // A milestone reached: in the log, and offered to your phone (the host sends it only if its switch is on).
   teams.setMilestones(team, '2', true);
   assert.deepEqual(pushes.at(-1), ['Hito conseguido', 'Hito #2 conseguido: Primera escena']);
   assert.match(teams.searchText(team, 'conseguido'), /Hito #2 conseguido/);
@@ -1199,7 +1199,7 @@ test('the orchestrator is told it has two minutes and that denying, with an alte
   assert.doesNotMatch(delivered.at(-1).text, /Ante la duda, consulta/);
 });
 
-test('the auditor never pushes: its reviews and answers are for the orchestrator; a question whose model ran out is still answered as one', () => {
+test("the auditor's answers never push, and a periodic review only by its switch; a question whose model ran out is still answered as one", () => {
   const { teams, team, delivered, notices } = stand();
   const pushes = [];
   const A = { id: 'A', title: 'x', queued: [], items: [] };
@@ -1212,12 +1212,13 @@ test('the auditor never pushes: its reviews and answers are for the orchestrator
   team.leadTurns = 10;
   teams.setAudit(team, { accountId: 'acc', model: 'gemini', every: 4, orchestratorAsks: true });
   const ended = (r, turn) => Host.prototype._auditTurnEnded.call({ teams, log() {} }, A, r, turn);
-  // A periodic audit: to the orchestrator, marked in the apps, no push.
+  // A periodic audit: to the orchestrator, marked in the apps, and offered to your phone as «auditoria» (a switch
+  // that is off unless you turn it on).
   teams.runAudit(team.id);
   ended({}, [{ kind: 'assistant', text: 'Conclusión: alineado.' }]);
   assert.equal(delivered.at(-1).from.label, 'auditoría');
   assert.equal(teams.host.threads.get('L').attention.kind, 'auditoria');
-  assert.deepEqual(pushes, []);
+  assert.deepEqual(pushes.splice(0), ['auditoria']);
   // The orchestrator asks and the auditor's model is out of quota: that turn doesn't end the question…
   const clock = team.audit.lastAt;
   teams.askAuditor(team, '¿Seguimos?', 'Orquestador');
@@ -1246,4 +1247,39 @@ test('the auditor never pushes: its reviews and answers are for the orchestrator
   // A request from the orchestrator still reaches your phone.
   teams._attention(teams.host.threads.get('L'), 'pedir', 'Prueba el NRO');
   assert.deepEqual(pushes, ['pedir']);
+});
+
+test('«Avisos»: each push goes out only if its switch is on; what asks you and a stopped team by default, the rest when you turn it on', () => {
+  assert.deepEqual(NOTIFY_DEFAULTS, { pedir: true, permiso: true, parado: true, hito: false, auditoria: false, corte: false });
+  assert.equal(notifyGroup('pedir'), 'pedir');
+  assert.equal(notifyGroup('guard'), 'permiso');
+  assert.equal(notifyGroup('approval'), 'permiso');
+  assert.equal(notifyGroup('parado1796377073'), 'parado');
+  assert.equal(notifyGroup('vacio-L-3'), 'parado');
+  assert.equal(notifyGroup('pausa'), 'parado');
+  assert.equal(notifyGroup('parado-turno1796377073'), 'corte', 'a turn Relevo cut is not a stopped team');
+  assert.equal(notifyGroup('hito'), 'hito');
+  assert.equal(notifyGroup('auditoria'), 'auditoria');
+  assert.equal(notifyGroup('prueba'), null, 'the test push has no switch');
+  const sent = [];
+  const host = {
+    state: { settings: {}, serverId: 'S', push: { devices: { d1: { name: 'iPhone' } } } }, config: { projectsRoot: '/tmp', maxAgents: 2 },
+    pushSent: new Map(), peers: new Set(), threads: new Map(), accountsById: new Map(),
+    _apnsConfig: () => ({}), apns: { send: (d, n) => { sent.push(n.kind); return Promise.resolve({ ok: true }); } },
+    _projectsChanged() {}, log() {},
+  };
+  Object.defineProperty(host, 'settings', { get: Object.getOwnPropertyDescriptor(Host.prototype, 'settings').get });
+  const push = (kind, id = kind) => Host.prototype._push.call(host, { id }, 'Título', 'Texto', kind);
+  for (const k of ['pedir', 'guard', 'approval', 'parado1', 'vacio-L-3', 'pausa', 'hito', 'auditoria', 'parado-turno1', 'prueba']) push(k);
+  assert.deepEqual(sent.splice(0), ['pedir', 'guard', 'approval', 'parado1', 'vacio-L-3', 'pausa', 'prueba']);
+  // You turn milestones on and requests off; a switch that doesn't exist is ignored, and the others stay as they were.
+  Host.prototype.setSettings.call(host, { notify: { hito: true, pedir: 0, otro: true } });
+  assert.deepEqual(host.state.settings.notify, { hito: true, pedir: false });
+  assert.deepEqual(host.settings.notify, { ...NOTIFY_DEFAULTS, hito: true, pedir: false });
+  host.pushSent.clear();
+  for (const k of ['pedir', 'hito', 'auditoria', 'guard']) push(k);
+  assert.deepEqual(sent.splice(0), ['hito', 'guard']);
+  // One switch at a time, as the iPhone sends it.
+  Host.prototype.setSettings.call(host, { notify: { pedir: true } });
+  assert.deepEqual(host.settings.notify, { ...NOTIFY_DEFAULTS, hito: true });
 });

@@ -1605,9 +1605,11 @@ export class Teams {
     t.attention = { kind, text: clip(text.replace(/\s+/g, ' '), 240), at: Date.now() / 1000 };
     this.host._changed(t);
     this.host._broadcastSnapshot();
-    // Only a request from the orchestrator reaches your phone; the rest you see when you come in (an audit is for
-    // the orchestrator: it acts on it, and asks you with <relevo:pedir> if it needs you).
+    // A request from the orchestrator reaches your phone. A periodic audit only if you turned that on in «Avisos»
+    // (it is for the orchestrator: it acts on it, and asks you with <relevo:pedir> if it needs you); the rest you
+    // see when you come in.
     if (kind === 'pedir') this.host._push?.(t, `${this.memberOf(t)?.name ?? 'El orquestador'} te pide algo`, t.attention.text, kind);
+    if (kind === 'auditoria') this.host._push?.(t, 'Auditoría del equipo', t.attention.text, kind);
   }
 
   /** Working, waiting for an answer, or waiting for something it left running in the background. */
@@ -1879,7 +1881,10 @@ export class Teams {
     return changed;
   }
 
-  /** A milestone reached: in the log, a notice on your phone, and the auditor's review now (the right moment). */
+  /**
+   * A milestone reached: in the log, on your phone if you turned that on in «Avisos» (off unless you do), and the
+   * auditor's review now (the right moment).
+   */
   _milestoneReached(team, list) {
     const h = this.host;
     const text = list.map((m) => `${m.parent ? 'Subhito' : 'Hito'} #${m.id} conseguido: ${m.text}`).join(' · ');
@@ -1950,7 +1955,8 @@ export class Teams {
       team.pausedBy = 'budget';
       if (lead) {
         h._append(lead, { id: h._uuid(), kind: 'notice', text: `Equipo en pausa: presupuesto de hoy superado (${spent}). Reanúdalo cuando quieras.` });
-        this._attention(lead, 'presupuesto', `Equipo en pausa: presupuesto de hoy superado (${spent})`);
+        this._attention(lead, 'pausa', `Equipo en pausa: presupuesto de hoy superado (${spent})`);
+        h._push?.(lead, 'Equipo en pausa', `Presupuesto de hoy superado (${spent}). Reanúdalo cuando quieras.`, 'pausa');
       }
     }
     h._saveState();

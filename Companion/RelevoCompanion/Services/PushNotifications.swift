@@ -103,8 +103,11 @@ final class LocalAlerts {
 
     private static let titles = [
         "pedir": "El orquestador te pide algo", "orquestador": "El orquestador te escribe", "guard": "Un permiso espera tu decisión", "fin": "Objetivo cumplido",
-        "pausa": "Equipo en pausa", "parado": "El equipo está parado", "presupuesto": "Presupuesto del equipo superado", "resumen": "Resumen del día del equipo",
+        "pausa": "Equipo en pausa", "parado": "El equipo está parado", "presupuesto": "Presupuesto del equipo superado", "resumen": "Resumen del día del equipo", "auditoria": "Auditoría del equipo",
     ]
+
+    /// The «Avisos» switch of the host each kind of attention belongs to.
+    private static let groups = ["pedir": "pedir", "guard": "permiso", "parado": "parado", "pausa": "parado", "auditoria": "auditoria"]
 
     /// Looks at a host's snapshot and notifies what is new. `open`: the thread on screen (not notified).
     func check(_ snapshot: RemoteSnapshot, serverId: String, open: UUID?) {
@@ -113,12 +116,16 @@ final class LocalAlerts {
         // A host that knows <relevo:pedir> says when you're needed: only that and the permissions passed on to you
         // (a member's own permission goes to the orchestrator first). Older hosts: everything, as before.
         let asks = snapshot.hostFeatures?.contains("askUser") == true
+        // A host with «Avisos» switches: what you turned on there (Ajustes), and nothing else.
+        let kinds = snapshot.hostFeatures?.contains("notifyKinds") == true ? snapshot.hostSettings?.notify ?? [:] : nil
         let wanted: (RemoteThreadSummary) -> Bool = { thread in
             guard asks else { return true }
-            return ["pedir", "guard"].contains(thread.attention?.kind ?? "")
+            let kind = thread.attention?.kind ?? ""
+            guard let kinds else { return ["pedir", "guard"].contains(kind) }
+            return LocalAlerts.groups[kind].map { kinds[$0] == true } ?? false
         }
         let approvals: (RemoteThreadSummary) -> Bool = { thread in
-            thread.needsApproval && (!asks || thread.team == nil || thread.team?.role == .orchestrator)
+            thread.needsApproval && (!asks || thread.team == nil || thread.team?.role == .orchestrator) && kinds?["permiso"] != false
         }
         var mine = seen[serverId] ?? [:]
         var alive = Set<String>()

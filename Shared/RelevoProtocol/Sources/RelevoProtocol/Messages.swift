@@ -60,6 +60,9 @@ public enum ClientMessage: Codable, Sendable {
     /// The host's own program (Relevo hosts that list "hostUpdate"): action "check" looks for a new version,
     /// "apply" installs it (the host restarts when its agents are idle), "restartNow" doesn't wait for them.
     case hostUpdate(action: String)
+    /// One of the host's «Avisos» switches (Relevo hosts that list "notifyKinds"): whether that kind of news
+    /// reaches you as a notification. Kinds: pedir, permiso, parado, hito, auditoria, corte.
+    case setNotify(kind: String, on: Bool)
     /// An image for the agent, saved on the host (Relevo hosts that list "attachments"): `reply` gives its path there.
     case uploadImage(requestId: UUID, threadId: UUID, name: String, data: Data)
 }

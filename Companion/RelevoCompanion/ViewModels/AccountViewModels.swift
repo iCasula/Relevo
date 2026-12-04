@@ -51,6 +51,26 @@ final class SettingsViewModel {
     func checkHostUpdate() { client.send(.hostUpdate(action: "check")) }
     func applyHostUpdate() { client.send(.hostUpdate(action: "apply")) }
 
+    /// The host's «Avisos» switches (hosts that list "notifyKinds"): what it notifies you of.
+    static let notifyKinds: [(id: String, title: String)] = [
+        ("pedir", "El orquestador te pide algo"),
+        ("permiso", "Un agente te pregunta o necesita tu permiso"),
+        ("parado", "El equipo está parado"),
+        ("hito", "Hitos y subhitos conseguidos"),
+        ("auditoria", "Auditoría periódica terminada"),
+        ("corte", "Turno del orquestador cortado"),
+    ]
+    var canSetNotify: Bool { client.state == .connected && client.snapshot?.hostFeatures?.contains("notifyKinds") == true }
+    /// What you just switched, until the host's next snapshot says the same (so the switch doesn't jump back).
+    private var notifySent: [String: Bool] = [:]
+    func notifies(_ kind: String) -> Bool { notifySent[kind] ?? client.snapshot?.hostSettings?.notify?[kind] ?? false }
+    func setNotify(_ kind: String, _ on: Bool) {
+        notifySent[kind] = on
+        client.send(.setNotify(kind: kind, on: on))
+    }
+    /// Another host in use: its own switches.
+    func reloadNotify() { notifySent = [:] }
+
     var liveActivitiesEnabled: Bool {
         get { client.liveActivities.isEnabled }
         set { client.liveActivities.isEnabled = newValue }
