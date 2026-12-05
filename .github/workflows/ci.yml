@@ -1,0 +1,45 @@
+# Runs on every push to main and on pull requests: the host's syntax check and tests, and a build of the macOS
+# apps. Releases have their own workflow (release.yml).
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  host:
+    name: Host tests (Node ${{ matrix.node }})
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [22, 24]
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+
+      - name: Syntax check
+        run: for f in Host/relevo-host.mjs Host/lib/*.mjs Host/ui/*.mjs Host/deploy/*.mjs; do node --check "$f"; done
+
+      - name: Tests
+        run: node --test 'Host/test/*.test.mjs'
+
+  macos:
+    name: macOS apps (swift build)
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build
+        run: swift build

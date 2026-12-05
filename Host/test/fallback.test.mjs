@@ -144,7 +144,7 @@ test("not while something runs in the background: a switch would kill it", () =>
 
 test('back in its own session, an agent hears only what happened while it was away', () => {
   const text = catchUpText({
-    items: [{ kind: 'user', text: 'arregla el shader' }, { kind: 'assistant', text: 'Hecho en gnm.cpp', accountId: 'X' }],
+    items: [{ kind: 'user', text: 'arregla el shader' }, { kind: 'assistant', text: 'Hecho en render.cpp', accountId: 'X' }],
     accounts: new Map([['X', { name: 'Codex', agentName: 'Codex' }]]), workState: '- Rama: main', pendingRequest: true,
   });
   assert.match(text, /^<relevo_mientras_tanto>/);
@@ -169,12 +169,12 @@ test("the day's summary: milestones, decisions, research and spend, without an A
   const team = {
     members: [{ threadId: 'L', role: 'orchestrator', name: 'Orquestador' }, { threadId: 'E', role: 'executor', name: 'Ejecutor', task: { text: 'shaders', state: 'en curso' } }],
     milestones: [{ id: 1, text: 'Arranca', done: true, doneAt: today }, { id: 2, text: 'Menú visible', done: false }],
-    decisions: [{ id: 1, text: 'shadPS4 como referencia', at: today }], findings: [{ id: 1, topic: 'GNM en shadPS4', at: today }],
+    decisions: [{ id: 1, text: 'SQLite como referencia', at: today }], findings: [{ id: 1, topic: 'FTS en SQLite', at: today }],
   };
   const text = Teams.prototype.dailySummary.call({ host }, team);
   assert.match(text, /Hitos: 1\/2 · hoy: #1 Arranca · ahora: Menú visible/);
-  assert.match(text, /Decisiones nuevas: #1 shadPS4/);
-  assert.match(text, /Investigado: GNM en shadPS4/);
+  assert.match(text, /Decisiones nuevas: #1 SQLite/);
+  assert.match(text, /Investigado: FTS en SQLite/);
   assert.match(text, /Orquestador 120k tokens \(≈ 1\.50 USD\)/);
   assert.match(text, /Ejecutor: shaders \(en curso\)/);
 });
@@ -284,12 +284,12 @@ test("the safety net: an agent's last words the orchestrator never got are sent,
   assert.equal(t.teamSince, 2, 'first look: what is there counts as handled');
   // It got its last report through at 2; at 3 it said more that never arrived (the night of 20-nov).
   ex.lastToLeadAt = 2;
-  t.items.push({ id: 'a1', kind: 'assistant', text: 'ESTADO: hecho\nLos NRO están listos.', date: 3 });
+  t.items.push({ id: 'a1', kind: 'assistant', text: 'ESTADO: hecho\nLos APK están listos.', date: 3 });
   teams.sweepUnreported(3 * 1000 + 5_000);
   assert.equal(sent.length, 0, 'too soon: it may still be on its way');
   teams.sweepUnreported(3 * 1000 + 30_000);
   assert.equal(sent.length, 1);
-  assert.match(sent[0], /NRO están listos/);
+  assert.match(sent[0], /APK están listos/);
   assert.match(notices[0], /no había llegado/);
   teams.sweepUnreported(1e12);
   assert.equal(sent.length, 1, 'not twice');
@@ -461,7 +461,7 @@ test('a session is renewed only when its context is really full, after the agent
   assert.match(started[0], /nota de traspaso[\s\S]*ya comprobado/);
   assert.equal(closed.length, 0, 'not renewed until the note is written');
 
-  teams.onTurnFinished(t, { text: 'x', messages: ['Comprobado: Vulkan enumera 1 dispositivo en la consola (19-nov). Espero el NRO runtime-lift de E1. <relevo:tarea para="Ejecutor">no debe salir</relevo:tarea>'] });
+  teams.onTurnFinished(t, { text: 'x', messages: ['Comprobado: Vulkan enumera 1 dispositivo en la consola (19-nov). Espero el APK runtime-core de E1. <relevo:tarea para="Ejecutor">no debe salir</relevo:tarea>'] });
   assert.equal(closed.length, 1, 'now the session starts over');
   assert.match(lead.handoffNote.text, /Vulkan enumera 1 dispositivo/);
   assert.doesNotMatch(lead.handoffNote.text, /no debe salir/);
@@ -591,7 +591,7 @@ test('the research list goes once with the instructions, not with every order', 
   const lead = { threadId: 'L', role: 'orchestrator', name: 'Orquestador' };
   const inv = { threadId: 'I', role: 'researcher', name: 'Investigador', findingsSeen: 2 };
   const team = { status: 'active', auto: 0, held: [], goal: 'G', members: [lead, inv], nextFinding: 2,
-    findings: [{ id: 1, topic: 'Vulkan en Switch 2', summary: 'consoleInit retiene la GPU' }, { id: 2, topic: 'Mando con kaiHEN', summary: 'la API pad habitual' }] };
+    findings: [{ id: 1, topic: 'Vulkan en Android', summary: 'initWindow retiene la GPU' }, { id: 2, topic: 'Mando con SDL', summary: 'la API pad habitual' }] };
 
   // It already has everything researched so far: the order arrives as the orchestrator wrote it.
   teams._order(team, lead, { type: 'investigar', to: null, body: '¿Qué función llama a vsnwprintf_s?' });
@@ -603,7 +603,7 @@ test('the research list goes once with the instructions, not with every order', 
   teams._order(team, lead, { type: 'investigar', to: null, body: 'Otra pregunta' });
   const second = started.pop().text;
   assert.match(second, /^Otra pregunta\n\n\(Investigado desde tu última consulta:\n#3 Bink en el arranque — es la película del logo\)$/);
-  assert.doesNotMatch(second, /Vulkan en Switch 2/);
+  assert.doesNotMatch(second, /Vulkan en Android/);
   teams._order(team, lead, { type: 'investigar', to: null, body: 'Y otra' });
   assert.equal(started.pop().text, 'Y otra', 'not again');
 
@@ -613,7 +613,7 @@ test('the research list goes once with the instructions, not with every order', 
   teams._order(team, lead, { type: 'investigar', to: null, body: 'Tras renovar' });
   assert.equal(started.pop().text, 'Tras renovar');
   const rules = preamble(teams.host, team, inv);
-  assert.match(rules, /Ya investigado en este equipo[\s\S]*#1 Vulkan en Switch 2[\s\S]*#3 Bink en el arranque/);
+  assert.match(rules, /Ya investigado en este equipo[\s\S]*#1 Vulkan en Android[\s\S]*#3 Bink en el arranque/);
   assert.match(rules, /primera línea es la conclusión[\s\S]*unos 2\.500 caracteres/);
   assert.doesNotMatch(rules, /40 líneas/);
 
@@ -631,9 +631,9 @@ test("the researcher's report reaches the orchestrator from its conclusion, and 
   const team = { status: 'active', members: [inv], findings: [], nextFinding: 0 };
   teams.of = () => team; teams.memberOf = () => inv; teams._checkBudget = () => {}; teams._maybeRefreshMember = () => {};
   teams._toLead = (tm, m, kind, text) => sent.push({ kind, text });
-  teams.onTurnFinished(t, { text: 'x', messages: ['He revisado probe.txt y vulkan.c.', 'Conclusión: `consoleInit` retiene la GPU.\nQuítalo antes de Vulkan (main.c:324).'] });
+  teams.onTurnFinished(t, { text: 'x', messages: ['He revisado probe.txt y vulkan.c.', 'Conclusión: `initWindow` retiene la GPU.\nQuítalo antes de Vulkan (main.c:324).'] });
   assert.equal(sent[0].kind, 'informe de investigación');
-  assert.match(sent[0].text, /^Conclusión: `consoleInit` retiene la GPU\./);
+  assert.match(sent[0].text, /^Conclusión: `initWindow` retiene la GPU\./);
   assert.doesNotMatch(sent[0].text, /He revisado/);
   assert.equal(team.findings[0].topic, '¿Por qué Vulkan da 0 dispositivos?');
   assert.equal(inv.findingsSeen, 1);
@@ -646,7 +646,7 @@ test('decisions are written whole in the project, out of git, and the old or wit
   execFileSync('git', ['init', '-q'], { cwd: root });
   const teams = Object.create(Teams.prototype);
   teams.host = { projects: () => [{ id: 'P', path: root }], _saveState() {}, _broadcastSnapshot() {}, threads: new Map() };
-  const team = { id: 'T', projectId: 'P', goal: 'Mass Effect', members: [] };
+  const team = { id: 'T', projectId: 'P', goal: 'Portar la app', members: [] };
   const long = `Comprobado 20-nov: ${'el gestor 0x2777c00 no se llena '.repeat(30)}FIN`;
   const d = teams.addDecision(team, long, 'Orquestador');
   assert.ok(d.text.length <= 402 && d.text.endsWith('…'), 'short in the state');
@@ -655,10 +655,10 @@ test('decisions are written whole in the project, out of git, and the old or wit
   assert.equal(team.decisionsFile, file);
   assert.match(fs.readFileSync(path.join(root, '.git', 'info', 'exclude'), 'utf8'), /^\/\.relevo\/$/m);
   assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: root }).toString(), '', 'git does not see it');
-  teams.addDecision(team, 'Usar shadPS4 como referencia', 'usuario');
+  teams.addDecision(team, 'Usar SQLite como referencia', 'usuario');
   teams.dropDecisions(team, '2');
-  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /shadPS4/);
-  assert.match(fs.readFileSync(path.join(root, '.relevo', 'decisiones-anteriores.md'), 'utf8'), /#2 \(retirada\)[\s\S]*shadPS4/);
+  assert.doesNotMatch(fs.readFileSync(file, 'utf8'), /SQLite/);
+  assert.match(fs.readFileSync(path.join(root, '.relevo', 'decisiones-anteriores.md'), 'utf8'), /#2 \(retirada\)[\s\S]*SQLite/);
   // An agent is told where they are.
   const { decisionsBlock } = await import('../lib/team.mjs');
   assert.match(decisionsBlock(team), new RegExp(`enteras .* están en ${file.replace(/[\\.]/g, '\\$&')}`));
@@ -675,18 +675,18 @@ test('the Live Activity: a team is one, seen from its orchestrator, with a line 
   const ex = { id: 'E', title: 'Ejecutor 1', items: [], updatedAt: 9 };
   const solo = { id: 'S', title: 'Arreglar login', items: [], updatedAt: 8 };
   const rts = new Map([['L', { approvals: new Map() }], ['E', { approvals: new Map(), isRunning: true, statusLine: 'make -j8' }], ['S', { approvals: new Map() }]]);
-  const team = { id: 'T', projectId: 'P', goal: 'Mass Effect en Switch 2\nfase 1', milestones: [{ done: true }, { done: false }],
+  const team = { id: 'T', projectId: 'P', goal: 'Portar la app a Android\nfase 1', milestones: [{ done: true }, { done: false }],
     members: [{ threadId: 'L', role: 'orchestrator', name: 'Orquestador' }, { threadId: 'E', role: 'executor', name: 'Ejecutor 1' }] };
   const h = {
     threads: new Map([['L', lead], ['E', ex], ['S', solo]]), teams: { list: [team] }, _rt: (t) => rts.get(t.id),
-    _item: (t, id) => t.items.find((i) => i.id === id), _account: () => ({ name: 'Claude', symbol: 'asterisk' }), projects: () => [{ id: 'P', name: 'masseffect' }],
+    _item: (t, id) => t.items.find((i) => i.id === id), _account: () => ({ name: 'Claude', symbol: 'asterisk' }), projects: () => [{ id: 'P', name: 'acme' }],
   };
   let a = P._activity.call(h);
   assert.equal(a.phase, 'working');
-  assert.equal(a.threadTitle, 'Equipo · masseffect');
+  assert.equal(a.threadTitle, 'Equipo · acme');
   assert.equal(a.threadId, 'L', 'tapping it opens the orchestrator');
   assert.equal(a.statusLine, 'Ejecutor 1: Ejecutando make');
-  assert.equal(a.detail, 'Hitos 1/2 · Mass Effect en Switch 2');
+  assert.equal(a.detail, 'Hitos 1/2 · Portar la app a Android');
   assert.deepEqual(a.agents, [{ name: 'Orquestador', role: 'orchestrator', state: 'free' }, { name: 'Ejecutor 1', role: 'executor', state: 'working' }]);
   // A permission the orchestrator is deciding is not for you yet.
   ex.items.push({ id: 'p1', kind: 'approval', title: 'cp a /opt', options: [{ id: 'allow', label: 'Permitir', isAllow: true }], reviewBy: 'L' });

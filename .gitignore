@@ -1,6 +1,16 @@
+# Build output
 .build/
 build/
 .swiftpm/
 *.xcodeproj
+dist/
+
+# Local configuration and signing
 .signing-identity
 Companion/Config/Local.xcconfig
+host.env
+
+# Tools and the OS
+.claude/
+.DS_Store
+*.log

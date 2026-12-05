@@ -1,0 +1,105 @@
+# Teams of agents
+
+A team is several agents working on one project, each in its own thread, coordinated by an **orchestrator**
+agent. You give the team a goal; the orchestrator breaks it into milestones and tasks, hands them out, checks
+the results and asks you only when it needs you.
+
+Teams run on a [Relevo host](../Host/README.md) and work with any agent it supports (Claude Code, Codex,
+Antigravity, ACP agents), because they only need text in and text out. You can mix providers in one team.
+
+```mermaid
+flowchart TD
+  you["You"] <-- "goal · requests · answers" --> orch["Orchestrator"]
+  orch -- "tasks" --> e1["Executor 1"]
+  orch -- "tasks" --> e2["Executor 2"]
+  orch -- "questions" --> res["Researcher"]
+  aud["Auditor"] -- "independent review" --> orch
+  e1 -- "reports" --> orch
+  e2 -- "reports" --> orch
+  res -- "findings" --> orch
+```
+
+## Roles
+
+| Role | What it does |
+|---|---|
+| **Orchestrator** | Plans, hands out tasks, answers the others' questions, decides their permission requests and unblocks them. |
+| **Executors** (one to four) | Do the work, each in its own git worktree if you want. Every report starts with its state. |
+| **Researcher** | Only finds things out: existing libraries, open source projects, issues and docs, so nobody reinvents what is already solved. |
+| **Auditor** (optional) | A read-only model with fresh eyes that reviews whether the team is heading towards the goal. It runs when you ask or every few hours, and reports to the orchestrator. |
+
+Each member has its own subscription, model, reasoning level and instructions, and can have its own fallback for
+when its quota runs out. A team can be edited at any time without losing threads or sessions. An existing thread
+that already did some work can be given a coordinator and become a team.
+
+## How they talk
+
+Agents coordinate through **tags in their replies**. Relevo reads them, delivers each order to the right thread
+and keeps the records. Nothing else is needed from the agent, which is why any model can take any role.
+
+The tag names are in Spanish, like the rest of the product's interface:
+
+| Tag | Meaning |
+|---|---|
+| `<relevo:tarea para="…">` | Give a task to an executor (optionally in a fresh session, or with a reasoning level) |
+| `<relevo:urgente para="…">` | Interrupt what an agent is doing |
+| `<relevo:investigar>` | Ask the researcher |
+| `<relevo:pregunta>` / `<relevo:respuesta para="…">` | A question to the orchestrator, and its answer |
+| `<relevo:pedir>` | Ask **you** for something. It is the only thing that reaches your phone as a request |
+| `<relevo:hito>` / `<relevo:hecho>` | Add a milestone or sub-milestone; mark one as reached |
+| `<relevo:decision>` | Record a firm decision that every member is reminded of |
+| `<relevo:registro>` | Log a verified fact with its evidence (a commit, a file, a hash) |
+| `<relevo:buscar>` | Search the board, the log, past reports and old decisions |
+| `<relevo:cerrar>` / `<relevo:pausar>` / `<relevo:reanudar>` | Close, park or resume a task |
+| `<relevo:integrar tarea="…"/>` | Merge a task's branch and retire its worktree |
+| `<relevo:aprobar>` / `<relevo:denegar>` / `<relevo:consultar>` | Decide another agent's permission request, or pass it to you |
+| `<relevo:periodica cada="4h">` | A reminder Relevo sends the orchestrator on a schedule |
+| `<relevo:auditor>` | Consult the auditor |
+| `<relevo:fin>` | The goal is met |
+
+## What Relevo keeps for the team
+
+- **A task board.** Every task gets a number, an owner, a milestone and a state. You see it as a kanban board
+  with filters; the orchestrator sees the open tasks and can search the rest.
+- **Milestones and sub-milestones**, in order, so progress towards the goal is visible.
+- **Decisions**, short and firm, reminded to every member and to the orchestrator's fresh sessions.
+- **A log** of what was done and verified, with full-text search, so the history doesn't have to live in
+  anyone's context.
+- **Requests to you**, numbered and pinned at the top of the orchestrator's chat on the desktop and the iPhone
+  until you answer or dismiss them.
+- **Branches and worktrees**, tied to their tasks. When a task closes Relevo retires them if everything is
+  integrated, and says so if work is left behind.
+
+The board and log live in SQLite on the host (`Host/lib/ledger.mjs`); decisions and the log are also written to
+files inside the project's `.relevo/` folder.
+
+## Keeping a team moving
+
+A team works until its goal is met, you pause it, or its budget runs out. Along the way Relevo:
+
+- sends a busy agent only what is urgent, and queues the rest for when it finishes its turn;
+- tells every agent where the others stand: working, waiting on a background job, free, waiting for you, or out
+  of quota;
+- notices an agent that stopped with its task in progress, and an orchestrator turn that has gone quiet while
+  someone waits for it;
+- cuts a message where an agent starts repeating the same order in a loop;
+- renews long sessions with the agent's own handoff note, so a full context doesn't burn quota;
+- carries on after a host restart or an update without losing queued messages.
+
+## Permissions and safety
+
+- The orchestrator decides the other agents' permission requests. No request waits: one that isn't decided
+  within two minutes is denied, and the agent finds another way.
+- The [guard](architecture.md#safety) holds deletions, destructive git commands and writes outside the project
+  whatever the permission mode. Formatting a disk and a forced push always come to you, never to the
+  orchestrator.
+- A team can have extra work folders where it may write without asking.
+- A **daily budget** in dollars can pause the team, or move its non-executor roles to lighter models, when the
+  day's spend passes it.
+
+## Notifications
+
+Each host has switches for what notifies you (Settings › Avisos): the orchestrator asking you for something, an
+agent needing your permission or an answer, and the team having stopped are on by default; milestones reached,
+periodic audits and a cut orchestrator turn are off by default. See
+[Relevo Companion](companion.md#notifications).

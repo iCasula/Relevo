@@ -310,10 +310,6 @@ final class TraceStore {
         }
     }
 
-    func eventCount(thread: UUID) -> Int {
-        queue.sync { query("SELECT COUNT(*) FROM events WHERE thread_id = ?", [thread.uuidString]) { Int(sqlite3_column_int64($0, 0)) }.first ?? 0 }
-    }
-
     func plan(thread: UUID) -> (steps: [PlanStep], provider: String?, ts: Date)? {
         queue.sync {
             query("SELECT steps, provider, ts FROM plans WHERE thread_id = ?", [thread.uuidString]) { stmt -> (steps: [PlanStep], provider: String?, ts: Date)? in

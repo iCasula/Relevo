@@ -78,8 +78,6 @@ export const usageText = (account) => {
 export const threadOf = (hostId, threadId) => host(hostId)?.data.threads.get(threadId);
 export const summaryOf = (hostId, threadId) => snap(hostId)?.threads.find((t) => t.id === threadId);
 export const projectOf = (hostId, projectId) => snap(hostId)?.projects.find((p) => p.id === projectId);
-export const localHost = () => [...app.hosts.values()].find((h) => h.info.local);
-export const accountsAll = () => [...app.hosts.entries()].flatMap(([id, h]) => (h.data.snapshot?.accounts ?? []).map((a) => ({ hostId: id, account: a })));
 
 // MARK: - Connection
 

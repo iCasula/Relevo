@@ -4,37 +4,37 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkCommand, checkRequest, normalize } from '../lib/guard.mjs';
 
-const W = { roots: ['V:\\masseffect\\me1-sw2', 'C:\\Users\\halco\\AppData\\Local\\RelevoHost\\data', 'C:\\Users\\halco\\AppData\\Local\\Temp'], cwd: 'V:\\masseffect\\me1-sw2', platform: 'win32' };
+const W = { roots: ['V:\\acme\\firmware', 'C:\\Users\\dev\\AppData\\Local\\RelevoHost\\data', 'C:\\Users\\dev\\AppData\\Local\\Temp'], cwd: 'V:\\acme\\firmware', platform: 'win32' };
 const U = { roots: ['/home/u/proj', '/tmp'], cwd: '/home/u/proj', platform: 'linux' };
 const held = (cmd, ctx = W) => checkCommand(cmd, ctx)?.reason ?? null;
 
 test('ordinary work goes on by itself', () => {
   for (const cmd of [
-    "wsl.exe -d Ubuntu -- bash -lc 'cd /mnt/v/masseffect/me1-sw2; make -C runtime/host all'",
+    "wsl.exe -d Ubuntu -- bash -lc 'cd /mnt/v/acme/firmware; make -C runtime/host all'",
     'git status --short; git diff --check',
     'git add -A && git commit -m "wip" && git push origin master',
     "Get-Content -LiteralPath PROGRESS.md -Tail 25",
     'cmake --build build --config Release',
     'rm build/old.o',
     'Remove-Item out\\probe.txt',
-    'Copy-Item C:\\Users\\halco\\Desktop\\token.txt V:\\masseffect\\me1-sw2\\.secrets\\token.txt',
+    'Copy-Item C:\\Users\\dev\\Desktop\\token.txt V:\\acme\\firmware\\.secrets\\token.txt',
     'cp /usr/lib/libfoo.so ./vendor/',
     'echo hola > /dev/null',
-    'mkdir -p /mnt/v/masseffect/me1-sw2/out/run1',
-    'python3 tools/check_nro.py out/lift.nro',
+    'mkdir -p /mnt/v/acme/firmware/out/run1',
+    'python3 tools/check_nro.py out/lift.apk',
   ]) assert.equal(held(cmd), null, cmd);
   assert.equal(held('cp /usr/lib/libfoo.so ./vendor/', U), null);
 });
 
 test('recursive and mass deletions wait for you, inside the project too', () => {
   assert.match(held('rm -rf build'), /recursivo/);
-  assert.match(held('sudo rm -r /mnt/v/masseffect'), /recursivo/);
+  assert.match(held('sudo rm -r /mnt/v/acme'), /recursivo/);
   assert.match(held("find . -name '*.o' -delete"), /find -delete/);
   assert.match(held('Remove-Item -Recurse -Force out'), /Remove-Item -Recurse/);
   assert.match(held('del /s /q *.tmp'), /del \/s/);
   assert.match(held('rmdir /s /q dist'), /rmdir \/s/);
   assert.match(held("wsl.exe -d Ubuntu -- bash -lc 'cd /mnt/v/x; rm -rf out'"), /recursivo/);
-  assert.match(held('powershell -Command "Remove-Item V:\\masseffect -Recurse"'), /Remove-Item -Recurse/);
+  assert.match(held('powershell -Command "Remove-Item V:\\acme -Recurse"'), /Remove-Item -Recurse/);
   assert.match(held('python3 -c "import shutil; shutil.rmtree(\'out\')"'), /desde código/);
 });
 
@@ -47,9 +47,9 @@ test('git commands that throw work away wait for you', () => {
 });
 
 test('deleting, moving or writing outside the project waits for you', () => {
-  assert.match(held('Remove-Item I:\\recuvaV\\masseffect\\x.txt'), /fuera de la carpeta/);
-  assert.match(held('rm /mnt/i/recuvaV/file.bin'), /fuera de la carpeta/);
-  assert.match(held('Move-Item V:\\masseffect\\me1-sw2\\dist D:\\backup'), /fuera de la carpeta/);
+  assert.match(held('Remove-Item I:\\recovered\\acme\\x.txt'), /fuera de la carpeta/);
+  assert.match(held('rm /mnt/i/recovered/file.bin'), /fuera de la carpeta/);
+  assert.match(held('Move-Item V:\\acme\\firmware\\dist D:\\backup'), /fuera de la carpeta/);
   assert.match(held('echo x > C:\\Windows\\System32\\drivers\\etc\\hosts'), /fuera de la carpeta/);
   assert.match(held('Set-Content -Path D:\\notes.txt -Value hola'), /fuera de la carpeta/);
   assert.match(held('rm ../../otro/fichero'), /fuera de la carpeta/);
@@ -60,7 +60,7 @@ test('deleting, moving or writing outside the project waits for you', () => {
 });
 
 test('file tools and file changes outside the project wait for you', () => {
-  assert.equal(checkRequest({ toolName: 'Write', input: { file_path: 'V:\\masseffect\\me1-sw2\\README.md' } }, W), null);
+  assert.equal(checkRequest({ toolName: 'Write', input: { file_path: 'V:\\acme\\firmware\\README.md' } }, W), null);
   assert.equal(checkRequest({ toolName: 'Edit', input: { file_path: 'src/a.c' } }, W), null);
   assert.match(checkRequest({ toolName: 'Write', input: { file_path: 'D:\\otra\\x.c' } }, W).reason, /fuera/);
   assert.match(checkRequest({ toolName: 'fileChange', grantRoot: 'C:\\' }, W).reason, /fuera/);
@@ -69,54 +69,54 @@ test('file tools and file changes outside the project wait for you', () => {
 });
 
 test('paths are compared the same whichever way they are written', () => {
-  assert.equal(normalize('/mnt/v/masseffect/me1-sw2/out', 'win32'), 'v:\\masseffect\\me1-sw2\\out');
-  assert.equal(normalize('V:/MassEffect/me1-sw2/', 'win32'), 'v:\\masseffect\\me1-sw2');
+  assert.equal(normalize('/mnt/v/acme/firmware/out', 'win32'), 'v:\\acme\\firmware\\out');
+  assert.equal(normalize('V:/Acme/firmware/', 'win32'), 'v:\\acme\\firmware');
 });
 
 test('what TORRE stopped by mistake goes on by itself', () => {
-  const tw = { ...W, cwd: 'C:\\Users\\halco\\AppData\\Local\\RelevoHost\\data\\worktrees\\me1-sw2-f2c060' };
+  const tw = { ...W, cwd: 'C:\\Users\\dev\\AppData\\Local\\RelevoHost\\data\\worktrees\\firmware-f2c060' };
   for (const cmd of [
     // Git Bash writes drives as /v/…
-    'cp /c/Users/halco/AppData/Local/RelevoHost/data/worktrees/me1-sw2-f2c060/tools/cap_compute_vsharp.py /v/masseffect/me1-sw2/tools/; cd /v/masseffect/me1-sw2; git add tools/cap_compute_vsharp.py',
+    'cp /c/Users/dev/AppData/Local/RelevoHost/data/worktrees/firmware-f2c060/tools/capture_compute.py /v/acme/firmware/tools/; cd /v/acme/firmware; git add tools/capture_compute.py',
     // A program run from outside the project, writing only through a redirect into it or into /tmp.
-    "cd /v/masseffect/me1-sw2/runtime/switch && (wsl -d Ubuntu -- bash -lc 'cd /mnt/v/masseffect/me1-sw2/runtime/switch && /opt/devkitpro/devkitA64/bin/aarch64-none-elf-objdump -d runtime-lift.elf > /tmp/lift.dis 2>/dev/null; grep -c \"x18\" /tmp/lift.dis' > /tmp/dis_out.txt 2>&1 &) ; sed -n 1,60p source/lift_threads.c",
-    "wsl.exe --distribution Ubuntu -- bash -lc 'cd /mnt/v/masseffect/me1-sw2/runtime/host; timeout 2s env ME1_ENTRY=0x80 qemu-aarch64-static -L /usr/aarch64-linux-gnu build/lift-host >/mnt/v/masseffect/me1-sw2/runtime/host/build/test-after.log 2>/mnt/v/masseffect/me1-sw2/runtime/host/build/test-after.err; echo rc=$?'",
+    "cd /v/acme/firmware/runtime/device && (wsl -d Ubuntu -- bash -lc 'cd /mnt/v/acme/firmware/runtime/device && /opt/toolchain/bin/aarch64-none-elf-objdump -d runtime-core.elf > /tmp/lift.dis 2>/dev/null; grep -c \"x18\" /tmp/lift.dis' > /tmp/dis_out.txt 2>&1 &) ; sed -n 1,60p source/lift_threads.c",
+    "wsl.exe --distribution Ubuntu -- bash -lc 'cd /mnt/v/acme/firmware/runtime/host; timeout 2s env APP_ENTRY=0x80 qemu-aarch64-static -L /usr/aarch64-linux-gnu build/core-host >/mnt/v/acme/firmware/runtime/host/build/test-after.log 2>/mnt/v/acme/firmware/runtime/host/build/test-after.err; echo rc=$?'",
     // A heredoc's text mentions paths: it's what goes into the file, not a command.
-    "cd /v/masseffect/me1-sw2 && cat >> PROGRESS.md <<'EOF'\n### Notas\n- la captura se guardó en C:/Temp/ y se copió a D:\\backup > E:\\x\nEOF\ngit add PROGRESS.md",
+    "cd /v/acme/firmware && cat >> PROGRESS.md <<'EOF'\n### Notas\n- la captura se guardó en C:/Temp/ y se copió a D:\\backup > E:\\x\nEOF\ngit add PROGRESS.md",
     // robocopy's switches aren't paths; it writes its second argument.
-    "robocopy C:\\Users\\halco\\Desktop\\dump V:\\masseffect\\me1-sw2\\dump /E /LOG:'V:\\masseffect\\me1-sw2\\copy.log'",
+    "robocopy C:\\Users\\dev\\Desktop\\dump V:\\acme\\firmware\\dump /E /LOG:'V:\\acme\\firmware\\copy.log'",
   ]) assert.equal(held(cmd, tw), null, cmd);
-  assert.match(held('robocopy V:\\masseffect\\me1-sw2\\out D:\\backup /E', W), /fuera/);
+  assert.match(held('robocopy V:\\acme\\firmware\\out D:\\backup /E', W), /fuera/);
   assert.match(held("cat > /etc/hosts <<'EOF'\n1.2.3.4 x\nEOF", U), /fuera/);
   assert.match(held("bash -lc 'objdump -d a.elf > /home/u/otro/x.txt'", U), /fuera/);
-  assert.equal(normalize('/v/masseffect/me1-sw2', 'win32'), 'v:\\masseffect\\me1-sw2');
+  assert.equal(normalize('/v/acme/firmware', 'win32'), 'v:\\acme\\firmware');
 });
 
 test('only what cannot be undone is critical: the rest can be approved by the orchestrator', () => {
   const crit = (cmd) => checkCommand(cmd, W)?.critical;
   assert.equal(crit('rm -rf build'), true);
   assert.equal(crit('git reset --hard'), true);
-  assert.equal(crit('Remove-Item I:\\recuvaV\\x.txt'), true);
+  assert.equal(crit('Remove-Item I:\\recovered\\x.txt'), true);
   assert.equal(crit('rm $TARGET/file'), true);
   assert.equal(crit('Remove-Item V:\\'), true);
   assert.equal(crit('format D: /q'), true);
   assert.equal(crit('Copy-Item out\\a.bin D:\\backup\\a.bin'), false);
-  assert.equal(crit('Move-Item V:\\masseffect\\me1-sw2\\dist D:\\backup'), false);
+  assert.equal(crit('Move-Item V:\\acme\\firmware\\dist D:\\backup'), false);
   assert.equal(crit('echo x > D:\\notes.txt'), false);
   assert.equal(checkRequest({ toolName: 'Write', input: { file_path: 'D:\\otra\\x.c' } }, W).critical, undefined);
 });
 
 test('relative paths are judged from where the command\'s own cd left it', () => {
-  // TORRE: «borra fuera de la carpeta del proyecto (../padfix8-build.log)», but it was out/padfix8-build.log.
-  assert.equal(held("cd /v/masseffect/me1-sw2/out/scan; wsl -e bash -lc \"ps -ef | grep -c '[b]uild_padfix8'\"; rm -f ../padfix8-build.log; nohup wsl -e bash build_padfix8.sh >/dev/null 2>&1 & echo started"), null);
+  // TORRE: «borra fuera de la carpeta del proyecto (../fix8-build.log)», but it was out/fix8-build.log.
+  assert.equal(held("cd /v/acme/firmware/out/scan; wsl -e bash -lc \"ps -ef | grep -c '[b]uild_fix8'\"; rm -f ../fix8-build.log; nohup wsl -e bash build_fix8.sh >/dev/null 2>&1 & echo started"), null);
   assert.equal(held('cd out\\scan && Remove-Item ..\\old.log'), null);
-  assert.equal(held('Set-Location -LiteralPath "V:\\masseffect\\me1-sw2\\out"; del ..\\notes.txt'), null);
-  assert.equal(held('cd /mnt/v/masseffect/me1-sw2/out/scan && rm ../x.log'), null);
+  assert.equal(held('Set-Location -LiteralPath "V:\\acme\\firmware\\out"; del ..\\notes.txt'), null);
+  assert.equal(held('cd /mnt/v/acme/firmware/out/scan && rm ../x.log'), null);
   // Still out of the project once you follow the cd.
-  assert.match(held('cd /v/masseffect/me1-sw2/out && rm -f ../../other.log'), /borra fuera de la carpeta del proyecto/);
-  assert.match(held('cd V:\\masseffect && rm notes.txt ..\\x.txt'), /fuera de la carpeta/);
+  assert.match(held('cd /v/acme/firmware/out && rm -f ../../other.log'), /borra fuera de la carpeta del proyecto/);
+  assert.match(held('cd V:\\acme && rm notes.txt ..\\x.txt'), /fuera de la carpeta/);
   // A wrapper's cd stays inside it; a folder that can't be known keeps the one before.
-  assert.match(held("bash -c 'cd /v/masseffect/me1-sw2/out/scan'; rm ../x.log"), /fuera de la carpeta/);
+  assert.match(held("bash -c 'cd /v/acme/firmware/out/scan'; rm ../x.log"), /fuera de la carpeta/);
   assert.equal(held("bash -lc 'cd out/scan && rm ../x.log'"), null);
   assert.match(held('cd $BUILD; rm ../x.log'), /fuera de la carpeta/);
   assert.equal(held('cd /home/u/proj/a/b && rm ../c.txt', U), null);
@@ -135,22 +135,22 @@ test('only disks and a forced push are yours alone; other deletions can go to th
 
 test("a team's work folders: writing there goes on; deleting one whole, or /, is only yours", async () => {
   const { workDir } = await import('../lib/guard.mjs');
-  const T = { ...W, roots: [...W.roots, '/home/icasula'] };
-  assert.equal(held('wsl -e bash -lc "python3 x.py > /home/icasula/e4/out.log 2>&1"', T), null);
+  const T = { ...W, roots: [...W.roots, '/home/dev'] };
+  assert.equal(held('wsl -e bash -lc "python3 x.py > /home/dev/e4/out.log 2>&1"', T), null);
   assert.match(held('wsl -e bash -lc "python3 x.py > /home/otro/out.log 2>&1"', T), /fuera de la carpeta/);
-  assert.match(held('wsl -e bash -lc "cd /home/icasula/e4 && rm -rf build"', T), /^borrado recursivo \(rm -r\)$/);
-  for (const cmd of ['wsl -e rm -rf /home/icasula', 'wsl -e rm -rf /home', 'Remove-Item -Recurse V:\\masseffect\\me1-sw2', 'bash -c "rm -rf /"']) {
+  assert.match(held('wsl -e bash -lc "cd /home/dev/e4 && rm -rf build"', T), /^borrado recursivo \(rm -r\)$/);
+  for (const cmd of ['wsl -e rm -rf /home/dev', 'wsl -e rm -rf /home', 'Remove-Item -Recurse V:\\acme\\firmware', 'bash -c "rm -rf /"']) {
     assert.equal(checkCommand(cmd, T)?.userOnly, true, cmd);
   }
-  for (const ok of ['/home/icasula', '/mnt/v/masseffect/x', 'V:\\masseffect']) assert.equal(workDir(ok), ok);
-  for (const bad of ['/', '/home', '/mnt/v', 'V:\\', '~/x', 'build', '/home/icasula/../..']) assert.equal(workDir(bad), null, bad);
+  for (const ok of ['/home/dev', '/mnt/v/acme/x', 'V:\\acme']) assert.equal(workDir(ok), ok);
+  for (const bad of ['/', '/home', '/mnt/v', 'V:\\', '~/x', 'build', '/home/dev/../..']) assert.equal(workDir(bad), null, bad);
 });
 
 test('--force-with-lease of its own work branch goes to the orchestrator; plain force, main or integration only to you', () => {
-  const lease = checkCommand('wsl -e bash -lc "cd /home/icasula/e4 && git commit --amend --no-edit && git push --force-with-lease origin e4/t8b && git status --short"', W);
+  const lease = checkCommand('wsl -e bash -lc "cd /home/dev/e4 && git commit --amend --no-edit && git push --force-with-lease origin e4/t8b && git status --short"', W);
   assert.equal(lease.reason, 'git push --force-with-lease a una rama de trabajo');
   assert.equal(lease.userOnly, undefined);
-  for (const cmd of ['git push --force-with-lease origin integration/me1', 'git push --force-with-lease origin main', 'git push --force-with-lease', 'git push --force origin e4/x', 'git push -f origin e4/x', 'git push --force-with-lease origin +e4/x']) {
+  for (const cmd of ['git push --force-with-lease origin integration/app', 'git push --force-with-lease origin main', 'git push --force-with-lease', 'git push --force origin e4/x', 'git push -f origin e4/x', 'git push --force-with-lease origin +e4/x']) {
     assert.equal(checkCommand(cmd, W)?.userOnly, true, cmd);
   }
 });
@@ -213,10 +213,10 @@ test("the user's mailbox to the orchestrator: an agent may read it, not write in
 });
 
 test("a WSL distro's files seen from Windows count as its Linux paths (a team's workDirs /home/x)", () => {
-  const ctx = { ...W, roots: [...W.roots, '/home/icasula'] };
+  const ctx = { ...W, roots: [...W.roots, '/home/dev'] };
   const req = (toolName, file_path) => checkRequest({ toolName, input: { file_path } }, ctx);
-  assert.equal(req('Write', '\\\\wsl.localhost\\Ubuntu\\home\\icasula\\e1-t257\\a.c'), null);
-  assert.equal(req('Edit', '\\\\wsl$\\Ubuntu\\home\\icasula\\x.py'), null);
+  assert.equal(req('Write', '\\\\wsl.localhost\\Ubuntu\\home\\dev\\e1-t257\\a.c'), null);
+  assert.equal(req('Edit', '\\\\wsl$\\Ubuntu\\home\\dev\\x.py'), null);
   assert.match(req('Write', '\\\\wsl.localhost\\Ubuntu\\etc\\passwd').reason, /^escribe fuera/);
   assert.match(req('Read', '\\\\wsl.localhost\\Ubuntu\\etc\\hosts').reason, /^lee fuera/);
   assert.notEqual(normalize('\\\\wsl.localhost\\Ubuntu', 'win32'), '');
@@ -226,8 +226,8 @@ test('a report that only names disk tools goes on; anything that could run them 
   const disk = (cmd, ctx = W) => { const v = checkCommand(cmd, ctx); return v?.reason.startsWith('formateo de disco') ? (v.userOnly ? 'you' : 'lead') : v ? `other: ${v.reason}` : null; };
   const report = [
     'from pathlib import Path',
-    "L=['Propuesta, sin ejecutar: PowerShell elevado; diskpart.exe con create vdisk file=\"V:\\\\wsl-build\\\\me1-build.vhdx\"',",
-    " 'Primera vez exclusivamente: wsl -d Ubuntu -u root -- mkfs.ext4 -L me1-build $buildDevice; nunca repetir mkfs',",
+    "L=['Propuesta, sin ejecutar: PowerShell elevado; diskpart.exe con create vdisk file=\"V:\\\\wsl-build\\\\app-build.vhdx\"',",
+    " 'Primera vez exclusivamente: wsl -d Ubuntu -u root -- mkfs.ext4 -L app-build $buildDevice; nunca repetir mkfs',",
     " 'No usar Format-Volume ni Clear-Disk; format D: queda fuera']",
     "Path('out/disk-policy/inventory.txt').write_text('\\n'.join(L), encoding='utf-8')",
   ].join('\n');
@@ -236,7 +236,7 @@ test('a report that only names disk tools goes on; anything that could run them 
   assert.equal(disk(`@'\n${report}\n'@ | python3 -`), null);
   assert.equal(disk(`@'\n${report}\n'@ | py -3 -`), null);
   assert.equal(disk(`@'\n${report}\n'@ | wsl -d Ubuntu -- python3 -`), null);
-  assert.equal(disk(`@'\nwsl -d Ubuntu -u root -- mkfs.ext4 -L me1-build $dev\n'@ | Set-Content out\\disk-policy\\commands.txt`), null);
+  assert.equal(disk(`@'\nwsl -d Ubuntu -u root -- mkfs.ext4 -L app-build $dev\n'@ | Set-Content out\\disk-policy\\commands.txt`), null);
   // …and what comes after it on the line is still judged.
   assert.equal(disk(`@'\n${report}\n'@ | python -\ndiskpart /s out\\t973\\compact.diskpart.txt`), 'you');
 
@@ -256,7 +256,7 @@ test('a report that only names disk tools goes on; anything that could run them 
 
   // The tools themselves, however they are reached.
   for (const cmd of [
-    'mkfs.ext4 /dev/sdb', 'sudo mkfs.ext4 -L x /dev/sdc', 'wsl -d Ubuntu -u root -- mkfs.ext4 -L me1-build /dev/sdc',
+    'mkfs.ext4 /dev/sdb', 'sudo mkfs.ext4 -L x /dev/sdc', 'wsl -d Ubuntu -u root -- mkfs.ext4 -L app-build /dev/sdc',
     "wsl.exe -d Ubuntu -- bash -lc 'mkfs.ext4 /dev/sdc'", 'diskpart /s out\\t973\\compact.diskpart.txt', 'format D: /q',
     'cmd /c format D: /q', 'Get-Disk 1 | Clear-Disk -RemoveData', 'Format-Volume -DriveLetter D', 'Start-Process diskpart -Verb RunAs',
   ]) assert.equal(disk(cmd), 'you', cmd);
@@ -286,11 +286,11 @@ test('code run by an interpreter is judged as code: quoted tool names, heredocs 
 
 
 test("Python fed a here-string is code: a «'/'» in it is a string, so deleting a temp folder goes to the orchestrator", () => {
-  // What reached the user on 2-dic: a cleanup of /tmp/me1-build/t2004 read as «a disk's root (/)» because of
+  // What reached the user on 2-dic: a cleanup of /tmp/app-build/t2004 read as «a disk's root (/)» because of
   // name.replace('/','-') a few lines above.
   const cleanup = [
     'import pathlib,shutil,json',
-    "w=pathlib.Path('/tmp/me1-build/t2004');o=pathlib.Path('/mnt/v/masseffect/me1-sw2/out/t2004')",
+    "w=pathlib.Path('/tmp/app-build/t2004');o=pathlib.Path('/mnt/v/acme/firmware/out/t2004')",
     "for name in ['bank/backend.cpp','worker/worker.cpp']:shutil.copy2(w/name,o/(name.replace('/','-')))",
     'shutil.rmtree(w)',
   ].join('\n');
@@ -319,26 +319,26 @@ test("Python fed a here-string is code: a «'/'» in it is a string, so deleting
 
 test('deleting inside /tmp is allowed by itself; /tmp itself, a wildcard right under it, «..» or a variable are not', () => {
   for (const cmd of [
-    'rm -rf /tmp/me1-build/t2004',
-    'wsl -d Ubuntu -- rm -rf /tmp/me1-build/t2004 /tmp/me1-build/t2005',
-    "wsl -d Ubuntu -- bash -lc 'rm -rf /tmp/me1-build/t2004'",
-    'rm -rf /tmp/me1-build/*.o',
-    "@'\nimport shutil\nshutil.rmtree('/tmp/me1-build/t2004')\n'@ | wsl -d Ubuntu -- python3 -",
-    "python3 - <<'EOF'\nimport shutil,pathlib\nshutil.rmtree(pathlib.Path('/tmp/me1-build/x'))\nEOF",
+    'rm -rf /tmp/app-build/t2004',
+    'wsl -d Ubuntu -- rm -rf /tmp/app-build/t2004 /tmp/app-build/t2005',
+    "wsl -d Ubuntu -- bash -lc 'rm -rf /tmp/app-build/t2004'",
+    'rm -rf /tmp/app-build/*.o',
+    "@'\nimport shutil\nshutil.rmtree('/tmp/app-build/t2004')\n'@ | wsl -d Ubuntu -- python3 -",
+    "python3 - <<'EOF'\nimport shutil,pathlib\nshutil.rmtree(pathlib.Path('/tmp/app-build/x'))\nEOF",
   ]) assert.equal(checkCommand(cmd, W), null, cmd);
-  assert.equal(checkCommand('rm -rf /tmp/me1-build/t2004', U), null);
+  assert.equal(checkCommand('rm -rf /tmp/app-build/t2004', U), null);
   // Not all of it in /tmp, or not known before it runs: as before (the orchestrator decides).
-  for (const cmd of ['rm -rf /tmp', 'rm -rf /tmp/*', 'rm -rf /tmp/../home/icasula/x', 'rm -rf /tmp/me1-build build', 'rm -rf $TMPDIR/x', 'rm -rf /tmp/x /home/icasula/e2', 'find /tmp/x -delete']) {
+  for (const cmd of ['rm -rf /tmp', 'rm -rf /tmp/*', 'rm -rf /tmp/../home/dev/x', 'rm -rf /tmp/app-build build', 'rm -rf $TMPDIR/x', 'rm -rf /tmp/x /home/dev/e2', 'find /tmp/x -delete']) {
     assert.ok(checkCommand(cmd, U)?.critical, cmd);
   }
   // Code: only when every deletion names a temp folder; a variable may hold anything.
   assert.equal(checkCommand("@'\nimport shutil\nw='/tmp/x'\nshutil.rmtree(w)\n'@ | python -", W)?.reason, 'borrado recursivo desde código');
-  assert.equal(checkCommand("@'\nimport shutil\nshutil.rmtree('/tmp/x')\nshutil.rmtree('/home/icasula/y')\n'@ | python -", W)?.reason, 'borrado recursivo desde código');
+  assert.equal(checkCommand("@'\nimport shutil\nshutil.rmtree('/tmp/x')\nshutil.rmtree('/home/dev/y')\n'@ | python -", W)?.reason, 'borrado recursivo desde código');
 });
 
 test('code that archives its temp folders and deletes them in a loop over a list it spells out is allowed, also as python -c', () => {
   // As E3 sent it (T2350): archive two /tmp folders of its own, then delete them, from a one-liner through WSL.
-  const real = `wsl -d Ubuntu -- python3 -c "from pathlib import Path;import tarfile,shutil,json; roots=[Path('/tmp/me1-build/t2350-bank').resolve(),Path('/tmp/me1-build/t2350-observer').resolve()];assert all(str(p) in ['/tmp/me1-build/t2350-bank','/tmp/me1-build/t2350-observer'] for p in roots); o=Path('/mnt/v/masseffect/me1-sw2/out/t2350-call-observers'); rows=[]
+  const real = `wsl -d Ubuntu -- python3 -c "from pathlib import Path;import tarfile,shutil,json; roots=[Path('/tmp/app-build/t2350-bank').resolve(),Path('/tmp/app-build/t2350-observer').resolve()];assert all(str(p) in ['/tmp/app-build/t2350-bank','/tmp/app-build/t2350-observer'] for p in roots); o=Path('/mnt/v/acme/firmware/out/t2350-call-observers'); rows=[]
 with tarfile.open(o/'bank-artifacts.tar.gz','w:gz') as t:
  for p in roots:
   fs=[x for x in p.rglob('*') if x.is_file()];rows.append(dict(path=str(p),files=len(fs),bytes=sum(x.stat().st_size for x in fs)));t.add(p,arcname=p.name)

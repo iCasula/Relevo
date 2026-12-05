@@ -37,10 +37,10 @@ test('orders carry their attributes; results look like records, not decisions', 
   assert.deepEqual(parseOrders('<relevo:tarea para="Ejecutor 1" hito="7">haz x</relevo:tarea>')[0].attrs, { para: 'Ejecutor 1', hito: '7' });
   assert.deepEqual(parseOrders('<relevo:cerrar tarea="12" estado="descartada">ya no</relevo:cerrar>')[0], { type: 'cerrar', to: null, body: 'ya no', attrs: { tarea: '12', estado: 'descartada' } });
   assert.equal(parseOrders('<relevo:tarea para="E">x</relevo:tarea>')[0].attrs, undefined, 'para= alone: as before');
-  assert.equal(looksLikeRecord('24-nov: E4 despliega /switch/09.nro y verifica SHA256 941d5ddf'), true);
+  assert.equal(looksLikeRecord('24-nov: E4 despliega /sdcard/09.apk y verifica SHA256 941d5ddf'), true);
   assert.equal(looksLikeRecord('aceptado 3cce968b tras doble revisión'), true);
-  assert.equal(looksLikeRecord('24-nov (usuario): se descarta sacar un NRO 09b intermedio'), false);
-  assert.equal(looksLikeRecord('usamos shadPS4 como referencia para GNM'), false);
+  assert.equal(looksLikeRecord('24-nov (usuario): se descarta sacar un APK 09b intermedio'), false);
+  assert.equal(looksLikeRecord('usamos SQLite como referencia para FTS'), false);
 });
 
 test('a task: numbered on the board, to the milestone in progress, done when reported, closed by the orchestrator', () => {
@@ -110,13 +110,13 @@ test('a research order is a task too, closed by its own report; a blocked task g
 test('results go to the log, not the decisions; «buscar» finds them; the decisions the goal names are pinned', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relevo-board-'));
   const { teams, team, lead, delivered, notices } = stand({ projectPath: dir });
-  teams._order(team, lead, { type: 'decision', to: null, body: '24-nov: E4 despliega 09.nro, SHA256 941d5ddf verificado por FTP' });
+  teams._order(team, lead, { type: 'decision', to: null, body: '24-nov: E4 despliega 09.apk, SHA256 941d5ddf verificado por FTP' });
   assert.equal(team.decisions ?? undefined, undefined, 'not a decision');
   assert.match(notices.at(-1), /Al registro \(no a decisiones\)/);
-  assert.match(fs.readFileSync(path.join(dir, '.relevo', 'registro.md'), 'utf8'), /E4 despliega 09\.nro/);
-  teams._order(team, lead, { type: 'registro', to: null, body: '24-nov: NRO 09 probado en la Switch 2: crashea tras la cinemática' });
-  teams._order(team, lead, { type: 'buscar', to: null, body: 'cinematica switch' });
-  assert.match(delivered.at(-1).text, /registro · Orquestador · .*NRO 09 probado en la Switch 2/);
+  assert.match(fs.readFileSync(path.join(dir, '.relevo', 'registro.md'), 'utf8'), /E4 despliega 09\.apk/);
+  teams._order(team, lead, { type: 'registro', to: null, body: '24-nov: APK 09 probado en el Pixel 9: crashea tras la cinemática' });
+  teams._order(team, lead, { type: 'buscar', to: null, body: 'cinematica pixel' });
+  assert.match(delivered.at(-1).text, /registro · Orquestador · .*APK 09 probado en el Pixel 9/);
   assert.equal(delivered.at(-1).from.label, 'búsqueda');
   // Decisions past the limit leave the list but stay in the ledger; the one the goal names comes back pinned.
   for (let i = 1; i <= 30; i++) teams.addDecision(team, `Decisión de rumbo ${i}`, 'Orquestador');
@@ -155,7 +155,7 @@ test('sub-milestones: the one in progress, its siblings shown, and a reminder to
   const { teams, team } = stand();
   assert.match(milestonesBlock(team, true), /El hito en curso \(#2\) no tiene subhitos: divídelo/);
   const a = teams.addMilestone(team, 'Carga la partida', 2);
-  const b = teams.addMilestone(team, 'Mueve a Shepard', 2);
+  const b = teams.addMilestone(team, 'Mueve al jugador', 2);
   teams.addMilestone(team, '60 fps');
   assert.equal(a.parent, 2);
   assert.deepEqual(team.milestones.map((m) => m.id), [1, 2, a.id, b.id, team.milestones.at(-1).id], 'sub-milestones right after their parent');
@@ -163,7 +163,7 @@ test('sub-milestones: the one in progress, its siblings shown, and a reminder to
   teams.setMilestones(team, String(a.id), true);
   assert.equal(currentMilestone(team).id, b.id);
   const block = milestonesBlock(team, true);
-  assert.match(block, /→ #2 Primera escena\n   ✓ #\d+ Carga la partida\n   → #\d+ Mueve a Shepard\n○ #\d+ 60 fps/);
+  assert.match(block, /→ #2 Primera escena\n   ✓ #\d+ Carga la partida\n   → #\d+ Mueve al jugador\n○ #\d+ 60 fps/);
   assert.doesNotMatch(block, /no tiene subhitos/);
   // A task without hito= goes to the sub-milestone in progress.
   const { lead } = { lead: team.members[0] };
@@ -253,7 +253,7 @@ test('the auditor never waits for you: reads go, writes are refused with why, it
   };
   assert.equal(ask({ toolName: 'Bash', input: { command: 'git log --oneline -20 && rg -n "OOM" docs' } }).c, 'allow');
   assert.equal(ask({ toolName: 'Bash', input: { command: 'git worktree list --porcelain' } }).c, 'allow');
-  assert.equal(ask({ toolName: 'Bash', input: { command: "wsl -- bash -lc 'cd ~/me1 && git -C . log -5'" } }).c, 'allow');
+  assert.equal(ask({ toolName: 'Bash', input: { command: "wsl -- bash -lc 'cd ~/app && git -C . log -5'" } }).c, 'allow');
   assert.equal(ask({ toolName: 'Read', input: { file_path: 'V:/x/PROGRESS.md' } }).c, 'allow');
   const rm = ask({ toolName: 'Bash', input: { command: 'rm -rf build' } });
   assert.equal(rm.c, 'deny');
@@ -311,12 +311,12 @@ test('a new task in a fresh session (sesion="nueva"): the agent writes its hando
   rt(E).context.used = 320_000;
   // The orchestrator sees how full its session is.
   assert.match(teams._status(team, lead), /Ejecutor 1 [^|]*sesión con 320 k tokens/);
-  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'compón el NRO multicore', attrs: { hito: '2', sesion: 'nueva' } });
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'compón el APK multicore', attrs: { hito: '2', sesion: 'nueva' } });
   assert.equal(started.length, 1);
   assert.equal(started[0].label, 'traspaso', 'first its handoff note');
   assert.match(started[0].prompt, /tarea nueva que empiezas en limpio/);
   assert.equal(E.queued.length, 1, 'the task waits for its new session');
-  assert.match(E.queued[0].prompt, /compón el NRO multicore/);
+  assert.match(E.queued[0].prompt, /compón el APK multicore/);
   // Its note is in: a fresh session, and the task goes with it.
   rt(E).isRunning = false;
   E.items.push({ kind: 'user', from: { label: 'traspaso' } });
@@ -338,7 +338,7 @@ test("an agent that writes in the user's mailbox speaks as itself, not as the us
   const inbox = path.join(dir, '.relevo', 'al-orquestador');
   fs.mkdirSync(inbox, { recursive: true });
   fs.writeFileSync(path.join(inbox, 'e3-t96-qemu-window.txt'), 'T96 E3: solicito coordinar la ventana QEMU');
-  fs.writeFileSync(path.join(inbox, 'revision-1300.md'), 'Prioridad: el NRO multicore antes que la nave');
+  fs.writeFileSync(path.join(inbox, 'revision-1300.md'), 'Prioridad: el APK multicore antes que la nave');
   teams.watchInbox(Date.now() + 10_000);
   const toLead = delivered.filter((d) => d.to === 'Orquestador');
   assert.equal(toLead.length, 2);
@@ -371,11 +371,11 @@ test('an outside auditor: the board as a file to read, a folder to write to the 
   const { teams, team, lead, delivered } = stand({ projectPath: dir });
   const pushes = [];
   teams.host._push = (t, title, body) => pushes.push([title, body]);
-  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'compón el NRO 10', attrs: { hito: '2' } });
-  teams._taskReport(team, team.members[1], 'ESTADO: hecho (T1)\nNRO 10 compuesto, SHA abc', 'hecha');
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'compón el APK 10', attrs: { hito: '2' } });
+  teams._taskReport(team, team.members[1], 'ESTADO: hecho (T1)\nAPK 10 compuesto, SHA abc', 'hecha');
   const board = fs.readFileSync(path.join(dir, '.relevo', 'tablero.md'), 'utf8');
   assert.match(board, /\*\*T1\*\* · Ejecutor 1 · hecha · hito #2/);
-  assert.match(board, /Última entrega: ESTADO: hecho \(T1\) NRO 10 compuesto/);
+  assert.match(board, /Última entrega: ESTADO: hecho \(T1\) APK 10 compuesto/);
   // Its review, left in the folder, reaches the orchestrator and moves to entregados/.
   const inbox = path.join(dir, '.relevo', 'al-orquestador');
   fs.mkdirSync(inbox, { recursive: true });
@@ -450,10 +450,10 @@ test('the orchestrator asks the auditor: a read-only session with the question, 
   assert.equal(started.length, 0);
   assert.match(teams.setAudit(team, { accountId: 'acc', model: 'opus', every: 4, orchestratorAsks: true }), /Ya puedes consultar al auditor/);
   const clock = team.audit.lastAt;
-  teams._order(team, lead, { type: 'tarea', to: 'Auditor', body: '¿Vale la pena otro NRO de memoria o desglosamos antes?' });
+  teams._order(team, lead, { type: 'tarea', to: 'Auditor', body: '¿Vale la pena otro APK de memoria o desglosamos antes?' });
   assert.equal(started.length, 1, 'para="Auditor" is a question for it');
   assert.equal(A.mode, 'plan');
-  assert.match(started[0].prompt, /Orquestador \(el orquestador\) te consulta:\n«¿Vale la pena otro NRO/);
+  assert.match(started[0].prompt, /Orquestador \(el orquestador\) te consulta:\n«¿Vale la pena otro APK/);
   assert.doesNotMatch(started[0].prompt, /6\. Orden:/, 'no full audit asked');
   assert.match(notices.at(-1), /^Consulta al auditor:/);
   // Another question while it answers: it waits its turn.
@@ -795,7 +795,7 @@ test('commands that reached the shell empty are counted, so nobody blames the ma
   // As an executor's turn left them: two real commands and two that ran as «powershell -Command ''».
   const items = [
     { kind: 'assistant', text: 'Reviso el cliente FTP.' },
-    { kind: 'tool', toolName: 'Shell', text: 'python tools/sw2_ftp --help', output: 'usage: sw2_ftp …' },
+    { kind: 'tool', toolName: 'Shell', text: 'python tools/dev_ftp --help', output: 'usage: dev_ftp …' },
     { kind: 'tool', toolName: 'Shell', text: '', title: '', output: '$ "C:\\\\WINDOWS\\\\System32\\\\WindowsPowerShell\\\\v1.0\\\\powershell.exe" -Command \'\'' },
     { kind: 'tool', toolName: 'Shell', text: '   ', output: '' },
     { kind: 'tool', toolName: 'Editar', text: '' },
@@ -966,7 +966,7 @@ test('a permission for an orchestrator in the middle of a long turn reaches it w
   rt(L).isRunning = true;
   rt(E).isRunning = true;
   // Ejecutor 1 asks; the orchestrator is busy: it reads it now, in the same turn.
-  assert.equal(teams._toLead(team, exec, 'permiso', 'Ejecutor 1 pide permiso para ejecutar: python tools/sw2_ftp collect-batch'), 'sent');
+  assert.equal(teams._toLead(team, exec, 'permiso', 'Ejecutor 1 pide permiso para ejecutar: python tools/dev_ftp collect-batch'), 'sent');
   assert.equal(steered.length, 1);
   assert.match(steered[0].prompt, /^\[Ejecutor 1 · permiso\]\nEjecutor 1 pide permiso/);
   assert.equal(L.queued.length, 0);
@@ -977,7 +977,7 @@ test('a permission for an orchestrator in the middle of a long turn reaches it w
   // Codex refuses it after all: it waits with the rest, never lost.
   refuseLater();
   assert.equal(L.queued.length, 1);
-  assert.match(L.queued[0].prompt, /pide permiso para ejecutar: python tools\/sw2_ftp/);
+  assert.match(L.queued[0].prompt, /pide permiso para ejecutar: python tools\/dev_ftp/);
   // An agent that can't take it mid-turn, or an orchestrator writing its handoff note: queued.
   steerTakes = false;
   assert.equal(teams._toLead(team, exec, 'permiso', 'otra cosa'), 'queued');
@@ -1040,24 +1040,24 @@ test("the orchestrator's requests for you are numbered and kept until you answer
   const L = teams.host.threads.get('L');
   L.team = { id: 'T1', role: 'orchestrator', name: 'Orquestador' };
   Object.assign(teams.host, { _push: (t, title, body) => pushed.push(`${title}: ${body}`) });
-  teams._order(team, lead, parseOrders('<relevo:pedir>Prueba F3-AF-ME1.nro en Normandy: FPS y estabilidad 3 min.</relevo:pedir>')[0]);
-  teams._order(team, lead, parseOrders('<relevo:pedir>¿Subo el NRO de diagnóstico o esperamos a F4?</relevo:pedir>')[0]);
+  teams._order(team, lead, parseOrders('<relevo:pedir>Prueba F3-AF-APP.apk en la demo: FPS y estabilidad 3 min.</relevo:pedir>')[0]);
+  teams._order(team, lead, parseOrders('<relevo:pedir>¿Subo el APK de diagnóstico o esperamos a F4?</relevo:pedir>')[0]);
   assert.deepEqual(teams.openAsks(team).map((a) => [a.id, a.state, a.by]), [[1, 'abierta', 'Orquestador'], [2, 'abierta', 'Orquestador']]);
   assert.match(notices.at(-1), /P2 fijada para el usuario/);
-  assert.match(pushed.at(-1), /Orquestador te pide algo: P2 · ¿Subo el NRO/);
+  assert.match(pushed.at(-1), /Orquestador te pide algo: P2 · ¿Subo el APK/);
   assert.equal(L.attention.kind, 'pedir');
   // It reminds itself of what is still open.
-  assert.match(teams._asksLine(team), /P1 \(\d\d:\d\d\) «Prueba F3-AF-ME1\.nro[^»]*» \| P2/);
-  // It withdraws one: a newer NRO replaces the test. Withdrawing it again, or one that never was, is explained.
+  assert.match(teams._asksLine(team), /P1 \(\d\d:\d\d\) «Prueba F3-AF-APP\.apk[^»]*» \| P2/);
+  // It withdraws one: a newer APK replaces the test. Withdrawing it again, or one that never was, is explained.
   const complaints = [];
   teams._complain = (tm, m, text) => complaints.push(text);
   teams._order(team, lead, parseOrders('<relevo:pedir quitar="1"/>')[0]);
   assert.equal(team.asks[0].state, 'retirada');
   assert.match(notices.at(-1), /P1 retirada: ya no se le pide al usuario/);
-  assert.deepEqual(teams._orderRefs(team, '<relevo:pedir quitar="1"/>'), { p: { 1: 'Prueba F3-AF-ME1.nro en Normandy: FPS y estabilidad 3 min.' } });
+  assert.deepEqual(teams._orderRefs(team, '<relevo:pedir quitar="1"/>'), { p: { 1: 'Prueba F3-AF-APP.apk en la demo: FPS y estabilidad 3 min.' } });
   // You answer P2 from its chat: the answer goes with what was asked, and P2 closes.
   const text = teams.answerAsk(L, 2, 'Espera a F4.');
-  assert.equal(text, 'Sobre P2 (me pediste: «¿Subo el NRO de diagnóstico o esperamos a F4?»):\n\nEspera a F4.');
+  assert.equal(text, 'Sobre P2 (me pediste: «¿Subo el APK de diagnóstico o esperamos a F4?»):\n\nEspera a F4.');
   assert.equal(team.asks[1].state, 'respondida');
   assert.equal(L.attention, null, 'nothing open: the mark goes');
   assert.equal(teams.answerAsk(L, 99, 'hola'), 'hola', 'an unknown request: the text as it was');
@@ -1112,8 +1112,8 @@ test('an order that names a decision, a milestone or a task by number carries wh
   const { orderRefLines } = await import('../ui/state.mjs');
   const { teams, team, lead } = stand();
   team.nextMilestone = 2;
-  teams.addDecision(team, 'mover a /switch/old/ los NRO ya superados, sin borrar', 'usuario');
-  teams.addDecision(team, '/switch/ conserva solo la referencia vigente y los NRO de la guía de pruebas activa', 'usuario');
+  teams.addDecision(team, 'mover a /sdcard/old/ los APK ya superados, sin borrar', 'usuario');
+  teams.addDecision(team, '/sdcard/ conserva solo la referencia vigente y los APK de la guía de pruebas activa', 'usuario');
   const [old, rule] = team.decisions.map((d) => d.id);
   teams.pinDecisions(team, String(old), true);
   teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'recompila la base del 133' });
@@ -1123,7 +1123,7 @@ test('an order that names a decision, a milestone or a task by number carries wh
   // The retired decision is gone from the team, but the message still says what it was.
   assert.equal(team.decisions.some((d) => d.id === old), false);
   assert.equal(team.decisions.find((d) => d.id === rule).pinned, true);
-  assert.match(item.refs.d[old], /mover a \/switch\/old\//);
+  assert.match(item.refs.d[old], /mover a \/sdcard\/old\//);
   assert.match(item.refs.d[rule], /solo la referencia vigente/);
   assert.equal(item.refs.m[2], 'Primera escena');
   assert.equal(item.refs.t[task.id], 'Ejecutor 1: recompila la base del 133');
@@ -1245,7 +1245,7 @@ test("the auditor's answers never push, and a periodic review only by its switch
   assert.equal(delivered.length, said + 1);
   assert.deepEqual(pushes, []);
   // A request from the orchestrator still reaches your phone.
-  teams._attention(teams.host.threads.get('L'), 'pedir', 'Prueba el NRO');
+  teams._attention(teams.host.threads.get('L'), 'pedir', 'Prueba el APK');
   assert.deepEqual(pushes, ['pedir']);
 });
 

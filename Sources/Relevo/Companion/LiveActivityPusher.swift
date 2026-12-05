@@ -69,12 +69,6 @@ final class LiveActivityPusher {
         persist()
     }
 
-    func forget(_ deviceId: String) {
-        registrations.removeAll { $0.deviceId == deviceId }
-        lastSent.removeValue(forKey: deviceId)
-        persist()
-    }
-
     private func persist() {
         if let data = try? JSONEncoder().encode(registrations) { try? data.write(to: fileURL, options: .atomic) }
     }

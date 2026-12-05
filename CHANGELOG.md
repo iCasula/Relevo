@@ -1,0 +1,85 @@
+# Changelog
+
+Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`); every one is a
+[GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
+[Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
+
+## Unreleased
+
+### Changed
+
+- The repository's documentation was reorganised: a short README, and separate pages for the architecture,
+  teams, the Mac app and the iPhone app.
+- Added contribution, security and conduct guidelines, issue and pull request templates, third-party notices
+  and a CI workflow that runs the host's tests and builds the macOS apps.
+- Tests and the orchestrator's instructions use neutral examples.
+
+### Removed
+
+- Unused helpers in the desktop page and the Mac app.
+
+## 0.7.81 — 2026-12-04
+
+- You choose what notifies you, per host: a switch per kind of notification in Settings (iPhone and desktop).
+  On by default: the orchestrator asks you for something, an agent needs your permission or an answer, and the
+  team has stopped. Off by default: milestones reached, periodic audits and a cut orchestrator turn.
+- A team paused by its budget now notifies you.
+
+## 0.7.80 — 2026-12-04
+
+- The auditor no longer notifies you: its reviews and answers go to the orchestrator, which asks you for what
+  it needs.
+- A consultation whose model runs out of quota is still answered as a consultation after moving to another
+  model.
+- Notifications no longer pile up on the iPhone: a thread's new one replaces its previous one.
+
+## 0.7.79 — 2026-12-03
+
+- The orchestrator receives permission requests in the middle of a long turn, so they no longer expire unseen.
+- A handoff-note turn that has its note and doesn't advance is closed after a minute.
+- The guard no longer mistakes a relative output path in a Python script for a write to a disk's root.
+- Notices about old branches arrive once, in one line when there are many.
+
+## 0.7.78 — 2026-12-03
+
+- An agent that stops with its task in progress is noticed: after ten idle minutes the orchestrator is told, so
+  it can ask the agent to carry on or give the task to someone else.
+
+## 0.7.77 — 2026-12-03
+
+- The orchestrator can close, pause or resume many tasks with one order without it being taken for a loop.
+
+## 0.7.76 — 2026-12-03
+
+- The orchestrator is told the number of each milestone it creates, search finds milestones, and the board
+  expands the ones with open tasks.
+
+## 0.7.75 — 2026-12-03
+
+- With the app closed, the iPhone Live Activity changes only when there is something you should know.
+
+## 0.7.74 — 2026-12-03
+
+- Relevo hosts keep the iPhone Live Activity up to date with the app closed, using your own APNs key.
+
+## 0.7.73 — 2026-12-03
+
+- Push notifications are no longer blocked by renewing Apple's provider token too often.
+
+## 0.7.72 — 2026-12-03
+
+- What the orchestrator asks you is numbered (P1, P2…) and pinned at the top of its chat, on the desktop and
+  the iPhone, until you answer it, mark it done or dismiss it.
+
+## 0.7.71 — 2026-12-02
+
+- No permission request of a team is left waiting: one that isn't decided within two minutes is denied, and the
+  agent looks for another way.
+
+## 0.7.70 — 2026-12-02
+
+- Orders that carry only a number show what they refer to: the decision, milestone or task appears under them.
+
+## Earlier releases
+
+See the [releases page](https://github.com/iCasula/Relevo/releases) for every version since 0.2.0.

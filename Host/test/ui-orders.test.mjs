@@ -16,7 +16,7 @@ const to = src.indexOf('/**\n * A message between agents:');
 assert.ok(from > 0 && to > from, 'the orders part of app.mjs is where this test expects it');
 const team = {
   id: 'T', members: [{ name: 'Orquestador', role: 'orchestrator' }, { name: 'Ejecutor 4', role: 'executor' }],
-  decisions: [{ id: 795, text: '/switch/ conserva solo la referencia vigente y los NRO de la guía de pruebas activa.', pinned: true }],
+  decisions: [{ id: 795, text: '/sdcard/ conserva solo la referencia vigente y los APK de la guía de pruebas activa.', pinned: true }],
   milestones: [{ id: 93, text: 'F0: recompilar runtime y renderer' }],
   board: { open: [{ id: 1958, owner: 'Ejecutor 2', text: 'Recompila la base del 133' }], closed: [] },
 };
@@ -27,9 +27,9 @@ const text = (html) => html.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>
 
 test('«soltar 659» and «fijar 795» show the rule they are about, also the one already retired', () => {
   const html = replyHTML('Sustituyo la regla.\n\n<relevo:soltar>659</relevo:soltar>\n\n<relevo:fijar>795</relevo:fijar>', 'm1', null,
-    { d: { 659: 'Mover a /switch/old/ los NRO ya demostrados deprecados.' } }, team);
-  assert.match(text(html), /Soltar #659 #659 Mover a \/switch\/old\/ los NRO ya demostrados deprecados\./);
-  assert.match(text(html), /Fijar #795 #795 \/switch\/ conserva solo la referencia vigente/);
+    { d: { 659: 'Mover a /sdcard/old/ los APK ya demostrados deprecados.' } }, team);
+  assert.match(text(html), /Soltar #659 #659 Mover a \/sdcard\/old\/ los APK ya demostrados deprecados\./);
+  assert.match(text(html), /Fijar #795 #795 \/sdcard\/ conserva solo la referencia vigente/);
   assert.equal((html.match(/class="order-ref"/g) ?? []).length, 2);
   assert.doesNotMatch(html, /order-body/, 'the bare number is not something to unfold');
   assert.equal((html.match(/class="order-head"[^>]* disabled/g) ?? []).length, 2);

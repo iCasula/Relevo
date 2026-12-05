@@ -1,87 +1,108 @@
-# Relevo host (headless)
+# Relevo host
 
-A proof of concept: Relevo's iPhone app driving agents on a machine other than the Mac, such as a Linux mini PC
-that stays on when the Mac is off, or a Windows PC. It speaks the same protocol as the Mac app (TLS-PSK + WebSocket + the
-`RelevoProtocol` messages), so the iPhone pairs with it like with a Mac and switches between hosts.
+The engine of Relevo: a small Node program, with no dependencies, that runs your AI coding agents on a machine
+of yours (a Windows PC, a Linux server or mini PC that stays on, or a Mac) and serves them to the desktop app
+and the iPhone app.
 
-What it does today:
+It speaks the same protocol as the native Mac app (TLS with a pre-shared key, WebSocket and the `RelevoProtocol`
+messages), so the iPhone pairs with it like with a Mac and switches between hosts. For the big picture see the
+[README](../README.md) and [Architecture](../docs/architecture.md).
 
-- Projects are the subfolders of one folder (`RELEVO_PROJECTS`).
-- Threads run **Claude Code** (`claude -p` with stream-json and permission prompts over stdio, like the Mac's
-  `ClaudeAgent`) or **Codex** (`codex app-server`, like `CodexAgent`), each with its own login on the server:
-  streaming replies, tools, permission requests and the agent's questions, message queue, stop and "send now",
-  model, reasoning and permission mode, limits, and turn usage.
-- Switching a thread to the other subscription (from the composer, or "relevar" when a limit is hit) starts the
-  new agent with the thread's transcript as context, like the Mac's handoff.
-- One process per thread stays alive between turns and closes after 15 idle minutes (the next message
-  resumes the same session). `RELEVO_MAX_AGENTS` caps how many run at once.
-- Live Activity state goes over the connection while the iPhone app is open.
+The interface is in Spanish, so menu and button names below appear as they are on screen.
 
-- When a turn runs out of quota, the thread follows its plan (or the host's): ask, move to the subscription
-  with most quota left, a given one, or wait for the reset and carry on — with a countdown that can be cut
-  short or cancelled, like the Mac's automatic relay. A handoff carries the transcript and the project's git
-  state (branch, uncommitted changes, last commits).
-- Projects: the subfolders of the projects folder (changeable from the apps) plus folders added from
-  anywhere; created and removed from the apps. Threads can be renamed and deleted, and get a title from a
-  cheap model after their first turn.
-- Git per thread (changes, diffs, commit, commit and push, a commit message written by a model), images the
-  thread mentions, token and cost statistics, older history on demand, and signing in to each agent from the
-  apps.
+## What it does
 
-- Subscriptions, several per provider, each with its own sign-in folder: Claude, Codex and Google
-  Antigravity (`agy`, wrapped per turn like on the Mac) accounts;
-  pay-per-use APIs compatible with Anthropic driven through Claude Code (DeepSeek with its balance, the
-  Anthropic API, or any other URL); and ACP agents (Gemini CLI, or any command). Added, edited and removed from the apps; keys stay on the host.
-- Turns: each turn's changes (a git snapshot before and after, without touching the index or branches),
-  going back to before a turn, and undoing that.
-- Worktrees: a thread on its own branch and folder, merged back into the base branch, or removed.
-- Pull requests with GitHub CLI (`gh`): state, review and checks of the branch's PR, and creating it.
-- «Relevo sugiere» (smaller than the Mac's): a subscription and model for the request being typed, from the
-  size of the task and the quota left.
-- Quick actions per project (a command, its output, and sending it to the agent), and images pasted or
-  dropped in the composer (or anywhere in the window), copied from the transcript, and opened full size.
-- Handoffs between agents are a brief, not the transcript: the goal, the plan, the git state, what each turn did
-  (files touched and commands run, never their contents) and the latest exchange, with code blocks left out —
-  a few thousand tokens however long the thread. The whole conversation goes to `.relevo/trazas/` in the
-  project (kept out of git) for the new agent to read only if it needs a detail.
-- Teams of agents on one project: an orchestrator that hands out tasks, answers the others' questions and
-  unblocks them; one to four executors (each in its own worktree if you want); and a researcher that looks for
-  libraries, open source projects and docs before anyone reinvents them. They talk through tags in their replies
-  (`<relevo:tarea para="Ejecutor 1">…`), so it works with any agent; you can write to any of them, pause the team,
-  and it pauses itself after 60 automatic messages without you. A team can also join a thread that already did
-  work («Añadir coordinador a este hilo»): the thread becomes the executor, with its agent and session, and the
-  orchestrator starts from a brief of it. Each agent can get its own instructions, and a team can be edited
-  afterwards (goal, models, instructions, members added or removed) without losing threads or sessions.
-- Teams spend less: an answer to someone who didn't ask is kept for its next task instead of opening a turn;
-  an agent waiting for a background job (Claude's builds, emulators, monitors) isn't reported as done, isn't
-  closed for being idle and counts as busy; reports carry only what's new; executors start reports with
-  `ESTADO:`; the orchestrator sees a task board, can `integrar` an executor's worktree without touching git,
-  and gets a fresh session (with a brief of its own thread) when it grows too long, or when you ask for one
-  («Renovar la sesión ahora», in any thread's model menu). A Codex researcher runs
-  read-only, without asking for each read.
-- DeepSeek Harness (`dsh --profile acp`) as an ACP agent, with whatever sign-in dsh was set up with.
+**Agents and subscriptions**
+
+- Runs **Claude Code** (`claude -p` with stream-json and permission prompts over stdio), **Codex**
+  (`codex app-server`), **Google Antigravity** (`agy`), pay-per-use APIs compatible with Anthropic driven
+  through Claude Code (DeepSeek with its balance, the Anthropic API, or any other URL) and **ACP agents**
+  (Gemini CLI, DeepSeek Harness with `dsh --profile acp`, or any command).
+- Several subscriptions per provider, each with its own sign-in folder. They are added, edited and removed from
+  the apps; keys stay on the host.
+- Signing in to each agent from the apps (the link to open and the code to paste, no terminal). Antigravity only
+  signs in from a real terminal: the app shows `relevo-host login antigravity` to run on the host and finishes
+  on its own once `agy` saves the session.
 - The agents' programs are looked for in PATH, the user's and machine's PATH in the Windows registry and the
   usual install folders, again on every check (no restart after installing one), or set by hand in Ajustes ›
   Suscripciones › Programa.
-- Updates don't cut the agents: the new version is installed at once, but the service restarts only when no
-  agent is working or waiting for an answer; messages sent meanwhile wait in their queue and go out on their own
-  after the restart (or «Reiniciar ahora», or `relevo-host update --now`). If a restart does cut a turn (forced,
-  or a crash), the agent carries on where it was when the host is back, and waiting queues go out.
-- The desktop app on its own (`relevo-host desktop`): the same window managing hosts on other machines, e.g. the
-  Windows PC from the Mac, with no agents of its own. On a Mac, `Host/deploy/install-mac-desktop.sh` installs it as
-  «Relevo Hosts.app», a native menu-bar app (Sources/RelevoHosts): the menu bar shows agents working and what's
-  waiting for you, the window can be closed and notifications (an agent's permission request or question, the
-  orchestrator writing to you) arrive as macOS ones. The native Mac app can be paired in it too.
-- Team roles can have their own fallback when their subscription runs out (relay to a given one, or wait), set
-  when creating or editing the team.
-- Signing in to Antigravity (agy), which only works in a real terminal: the app shows `relevo-host login
-  antigravity` to run on the host and finishes on its own once agy saves the session.
-- The desktop app is a clone of the Mac one: the same menus, sidebar, toolbar, composer, sheets (settings,
-  usage, diffs, commit, compare, traza, quick actions) and the subscriptions' limits always visible at the
-  bottom of the sidebar, in light and dark.
 
-Not yet: window capture, the MCP server, Live Activity push with the app closed and publishing
-Bonjour (the iPhone connects through the addresses in the pairing link, which also works through a VPN).
+**Threads**
+
+- Projects are the subfolders of one folder (`RELEVO_PROJECTS`, changeable from the apps) plus folders added
+  from anywhere. Threads can be renamed and deleted, and get a title from a cheap model after their first turn.
+- Streaming replies, tools, permission requests and the agent's questions, a message queue, stop and "send
+  now", model, reasoning and permission mode, limits, and turn usage.
+- One process per thread stays alive between turns and closes after 15 idle minutes (the next message resumes
+  the same session). `RELEVO_MAX_AGENTS` caps how many run at once.
+- Images pasted or dropped in the composer, copied from the transcript and opened full size; images a thread
+  mentions; older history on demand; token and cost statistics.
+- Quick actions per project: a command, its output, and sending it to the agent.
+- «Relevo sugiere»: a subscription and model for the request being typed, from the size of the task and the
+  quota left.
+
+**Handoffs and quota**
+
+- Switching a thread to another subscription starts the new agent with a **brief, not the transcript**: the
+  goal, the plan, the git state, what each turn did (files touched and commands run, never their contents) and
+  the latest exchange, with code blocks left out. A few thousand tokens however long the thread. The whole
+  conversation goes to `.relevo/trazas/` in the project (kept out of git) for the new agent to read only if it
+  needs a detail.
+- When a turn runs out of quota, the thread follows its plan (or the host's): ask, move to the subscription
+  with most quota left, a given one, or wait for the reset and carry on, with a countdown that can be cut short
+  or cancelled.
+- Long sessions renew themselves with the agent's own handoff note, or when you ask («Renovar la sesión
+  ahora», in any thread's model menu).
+
+**Git**
+
+- Per thread: changes, diffs, commit, commit and push, and a commit message written by a model.
+- Each turn's changes (a git snapshot before and after, without touching the index or branches), going back to
+  before a turn, and undoing that.
+- Worktrees: a thread on its own branch and folder, merged back into the base branch, or removed.
+- Pull requests with GitHub CLI (`gh`): state, review and checks of the branch's PR, and creating it.
+
+**Teams of agents**
+
+- An orchestrator that hands out tasks, answers the others' questions and unblocks them; one to four executors
+  (each in its own worktree if you want); a researcher; and an optional auditor. They talk through tags in
+  their replies (`<relevo:tarea para="Ejecutor 1">…`), so it works with any agent. See
+  [Teams of agents](../docs/teams.md).
+- A task board, milestones, decisions and a searchable log kept by the host; requests to you numbered and
+  pinned; permissions decided by the orchestrator; a daily budget.
+- Teams spend less: a busy agent only gets urgent orders; an agent waiting for a background job isn't reported
+  as done or closed for being idle; reports carry only what's new; sessions renew when they grow too long.
+- A team can join a thread that already did work («Añadir coordinador a este hilo»), and can be edited
+  afterwards (goal, models, instructions, members) without losing threads or sessions.
+
+**A guard for what can't be undone**
+
+- Whatever the permission mode, recursive or mass deletions, git commands that throw work away, formatting
+  disks, and deleting, moving or writing outside the project wait for a decision. Ordinary work inside the
+  project runs without asking.
+
+**Desktop app and notifications**
+
+- The same window on every platform, a clone of the Mac app: menus, sidebar, toolbar, composer, sheets
+  (settings, usage, diffs, commit, compare, trace, quick actions, the team board) and the subscriptions' limits
+  always visible, in light and dark. See [Desktop app](#desktop-app).
+- The desktop app on its own (`relevo-host desktop`): the same window managing hosts on other machines, with no
+  agents of its own. On a Mac, `Host/deploy/install-mac-desktop.sh` installs it as «Relevo Hosts.app», a native
+  menu-bar app (`Sources/RelevoHosts`): the menu bar shows agents working and what's waiting for you, and
+  notifications arrive as macOS ones. The native Mac app can be paired in it too.
+- Push notifications and the Live Activity on the iPhone with your own APNs key, sent by the host itself, and a
+  switch per kind of notification (Ajustes › Avisos).
+
+**Updates that don't cut the agents**
+
+- The new version is installed at once, but the service restarts only when no agent is working or waiting for
+  an answer; messages sent meanwhile wait in their queue and go out on their own after the restart (or
+  «Reiniciar ahora», or `relevo-host update --now`). If a restart does cut a turn (forced, or a crash), the
+  agent carries on where it was when the host is back.
+- A host on another machine can be updated from another machine's Relevo window or from the iPhone.
+
+**Not yet:** window capture, the MCP server and publishing Bonjour (the iPhone connects through the addresses
+in the pairing link, which also works through a VPN).
 
 ## Requirements
 
@@ -111,7 +132,7 @@ relevo-host login claude   # Claude Code sign-in for this host (its own config f
 relevo-host login codex    # ChatGPT sign-in for Codex with a device code (no browser needed on the server)
 relevo-host pair     # pairing link: open it on the iPhone, paste it in the app, or turn it into a QR code
 relevo-host status   # login, plan, limits and models, without calling a model
-relevo-host update   # latest Host/ from GitHub (main), then restarts the service
+relevo-host update   # newest signed release; the service restarts once no agent is working
 journalctl --user -u relevo-host -f
 ```
 
@@ -216,8 +237,9 @@ is installed.
 
 ## Testing
 
-`node --test 'Host/test/*.test.mjs'`: the handoff, a manual switch between agents and the automatic relay when
-the quota runs out, on the whole host with the echo agent. Releases run it before publishing.
+`node --test 'Host/test/*.test.mjs'`: handoffs, switching agents, the relay when the quota runs out, teams and
+their board, the guard, git, updates, push notifications and the desktop page's logic. Several run on the whole
+host with the echo agent. Every push and every release runs them.
 
 `RELEVO_FAKE_AGENT=1` replaces the agents with an echo agent that also asks for a permission when the message says
 "permiso", asks a question when it starts with "pregunta" and runs out of quota when it starts with "agota la

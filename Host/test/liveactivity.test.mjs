@@ -11,7 +11,7 @@ function rig({ connected = [] } = {}) {
   const pusher = new ActivityPusher({ apns, regs: () => regs, save: () => {}, connected: () => new Set(connected), getState: () => null, hostName: () => 'TORRE', now: () => clock, timers });
   return { pusher, sent, regs, tick: (ms) => { clock += ms; } };
 }
-const state = (phase, extra = {}) => ({ phase, threadTitle: 'Equipo · ME1', statusLine: 'E1: compilando', running: 1, waiting: 0, updatedAt: 1, ...extra });
+const state = (phase, extra = {}) => ({ phase, threadTitle: 'Equipo · APP', statusLine: 'E1: compilando', running: 1, waiting: 0, updatedAt: 1, ...extra });
 
 test('with the app closed the Live Activity only changes for what you should know, not for agents at work', async () => {
   const { pusher, sent, regs, tick } = rig();

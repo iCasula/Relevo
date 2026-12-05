@@ -1,0 +1,150 @@
+# Architecture
+
+Relevo is a small set of programs that all speak one protocol. Agents run on a **host** (your own machine);
+**clients** (the desktop app, the iPhone app) show what the hosts are doing and send them your messages.
+
+```mermaid
+flowchart LR
+  subgraph clients["Clients"]
+    phone["Relevo Companion<br/>iPhone"]
+    desktop["Desktop app<br/>Windows · macOS · any browser"]
+  end
+  subgraph host["Host — your machine"]
+    core["Threads · teams · handoffs<br/>limits · guard · git"]
+  end
+  subgraph agents["Official CLIs, your own logins"]
+    claude["Claude Code"]
+    codex["Codex"]
+    agy["Antigravity"]
+    other["ACP and API agents"]
+  end
+  phone <-- "TLS-PSK + WebSocket" --> core
+  desktop <-- "TLS-PSK + WebSocket" --> core
+  core --> claude
+  core --> codex
+  core --> agy
+  core --> other
+```
+
+## The pieces
+
+| Piece | Where | What it is |
+|---|---|---|
+| **Relevo host** | [`Host/`](../Host/README.md) | A Node program with no dependencies. Runs the agents, keeps threads and teams, enforces the guard, reads limits, and serves clients. Runs as a service on Windows and Linux. |
+| **Desktop app** | `Host/ui/` | Plain HTML, CSS and JavaScript modules served by the host on `127.0.0.1`. One window drives every paired host. |
+| **Relevo Hosts** | `Sources/RelevoHosts/` | A native macOS menu-bar shell around the desktop app, to manage hosts on other machines from a Mac. |
+| **Relevo for Mac** | [`Sources/Relevo/`](mac-app.md) | The native macOS app (SwiftUI). It runs agents on the Mac itself and serves the iPhone with the same protocol. |
+| **Relevo Companion** | [`Companion/`](companion.md) | The native iPhone app, with Live Activities and push notifications. |
+| **RelevoProtocol** | `Shared/RelevoProtocol/` | Swift package with the wire models, messages and transport shared by the Apple apps. The host follows the same JSON shapes. |
+
+## One protocol
+
+Every client talks to every host the same way, so the engine, the protocol and the client code are the same on
+all platforms.
+
+- **Pairing.** A host generates a 256-bit secret and shows it as a pairing link (or QR code). A client stores
+  it once.
+- **Transport.** TLS 1.2 with a pre-shared key derived from that secret, and WebSocket framing for JSON
+  messages. Only a paired client can complete the handshake, and all traffic is encrypted. The host implements
+  both in a few hundred lines (`Host/lib/transport.mjs`); the Apple apps use Network.framework.
+- **State.** A host sends a snapshot of its projects, threads, accounts and teams, and then only changes:
+  patches for the snapshot and for the transcript of the thread a client is viewing.
+- **No relay server.** Clients connect straight to the host over your network or your VPN.
+
+The desktop app is itself a client: the host's local service connects to every paired host (itself included) as
+an iPhone would and relays their state to the page (`Host/lib/remote.mjs`).
+
+## How agents are driven
+
+Relevo doesn't store provider tokens or call model APIs on its own. It starts each provider's **official
+command-line agent**, signed in with your own account, and talks to it over stdin and stdout.
+
+| Agent | How Relevo runs it | Adapter |
+|---|---|---|
+| Claude Code | `claude -p --input-format stream-json --output-format stream-json`, with permission prompts over stdio | `Host/lib/claude.mjs`, `ClaudeAgent.swift` |
+| Codex | `codex app-server` (JSON-RPC over stdio) | `Host/lib/codex.mjs`, `CodexAgent.swift` |
+| Antigravity (Gemini) | `agy -p … --output-format stream-json --conversation <id>`, one process per turn | `Host/lib/antigravity.mjs`, `AntigravityAgent.swift` |
+| ACP agents (Gemini CLI, DeepSeek Harness, any other) | Agent Client Protocol, JSON-RPC 2.0 over stdio | `Host/lib/acp.mjs`, `ACPAgent.swift` |
+| Anthropic-compatible APIs (DeepSeek, Anthropic API, any URL) | Claude Code pointed at that API, with your key | `Host/lib/accounts.mjs` |
+
+All adapters emit the same events (text, tool calls, permission requests, questions, usage, limits), so the rest
+of the host treats every agent alike.
+
+### Why `claude -p`?
+
+`-p` is Claude Code's non-interactive ("print") mode, the one meant to be driven by another program. With
+`--input-format stream-json --output-format stream-json` it stops being a one-shot command and becomes a
+two-way JSON channel: Relevo keeps one process alive per thread and uses it to send messages, receive streamed
+replies and tool calls, answer permission requests (`--permission-prompt-tool stdio`), change model, interrupt a
+turn and read usage. `--resume` continues the same conversation after the process is closed.
+
+The alternatives don't fit:
+
+- The **interactive terminal UI** is drawn for a person and can't be driven reliably by a program.
+- Calling the **model API directly** would need API keys and pay-per-use billing instead of your subscription,
+  and providers restrict using a subscription's sign-in outside their own clients.
+- The **Agent SDK** wraps this same protocol but would add a dependency; the host is plain Node with none, and
+  the Mac app is Swift.
+
+A second, simpler use: thread titles and commit messages come from a one-shot `claude -p --model haiku`
+(`Host/lib/quick.mjs`).
+
+## Threads and handoffs
+
+- A **project** is a folder. A **thread** is a conversation in a project, optionally in its own git worktree.
+- A thread is made of **segments**: stretches handled by one subscription and model. Switching model inside the
+  same provider keeps the native session; switching provider is a **handoff**.
+- A handoff is a **brief, not the transcript**: the goal, the plan, the git state, what each turn did (files
+  touched and commands run, never their contents) and the latest exchange, a few thousand tokens however long
+  the thread is. The whole conversation is saved to a file in the project for the new agent to read only if it
+  needs a detail (`Host/lib/handoff.mjs`).
+- Each thread says what to do **when its quota runs out**: ask you, move to the subscription with most quota
+  left, move to given ones in order, or wait for the reset and carry on.
+- Long sessions **renew themselves**: the agent writes its own handoff note and continues in a fresh session.
+
+## Teams
+
+Several agents on one project, coordinated by an orchestrator agent that hands out tasks. See
+[Teams of agents](teams.md).
+
+## Safety
+
+- **The guard** (`Host/lib/guard.mjs`) applies whatever the permission mode. Ordinary work inside the project
+  runs without asking; what can't be undone waits for a decision: recursive or mass deletions, git commands
+  that throw work away, formatting disks, and deleting, moving or writing outside the project folder.
+- **Isolated sign-ins.** Each subscription can use its own configuration folder (`CLAUDE_CONFIG_DIR`,
+  `CODEX_HOME`), separate from the CLI you use outside Relevo.
+- **Signed updates.** Hosts install only releases whose manifest carries a valid ed25519 signature; the private
+  key never leaves the publisher's machine. The previous version is kept and restored if the new one fails to
+  start.
+- **Local desktop page.** The desktop app's page is served only on `127.0.0.1`, behind a token traded for a
+  cookie, and its WebSocket checks the page's origin.
+- **Secrets stay on the host.** API keys and the APNs key are stored on the host that uses them, not in the
+  clients.
+
+See [SECURITY.md](../SECURITY.md) for how to report a vulnerability.
+
+## Code map
+
+Host (`Host/lib/`):
+
+| Module | Role |
+|---|---|
+| `host.mjs` | Projects, threads, agents and settings; the protocol's server side |
+| `team.mjs`, `ledger.mjs` | Teams, their orders, board, milestones, decisions and log (SQLite) |
+| `claude.mjs`, `codex.mjs`, `antigravity.mjs`, `acp.mjs` | Agent adapters |
+| `accounts.mjs`, `login.mjs` | Subscriptions and signing in from a client |
+| `handoff.mjs` | The brief an agent receives when a thread changes provider |
+| `guard.mjs` | What an agent may do on its own and what waits for a decision |
+| `gitops.mjs` | Changes, diffs, commits, worktrees, per-turn snapshots |
+| `transport.mjs`, `remote.mjs`, `ui-server.mjs` | TLS-PSK and WebSocket, the desktop gateway, the local page |
+| `apns.mjs`, `liveactivity.mjs`, `statusline.mjs` | Push notifications and the iPhone Live Activity |
+| `updater.mjs`, `platform.mjs` | Signed updates; what differs between Linux, macOS and Windows |
+| `usage.mjs`, `quick.mjs`, `files.mjs` | Token statistics, one-off completions, folders and images |
+
+Desktop page (`Host/ui/`): `app.mjs` (main window), `sheets.mjs` (settings, usage, diffs, board), `core.mjs`
+and `state.mjs` (connection and shared state), `kit.mjs` (menus, popovers, sheets), `markdown.mjs`.
+
+Mac app (`Sources/Relevo/`): `Agents/` (protocol adapters), `Providers/` (one file per provider), `Store/`
+(app state, handoffs, trace, suggestions), `Usage/`, `Workspace/` (worktrees, diffs, PR watcher), `Companion/`
+(server for the iPhone, MCP server), `Views/`.

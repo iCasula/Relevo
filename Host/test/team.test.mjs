@@ -426,9 +426,9 @@ test('decisions: the orchestrator keeps them, every agent hears them, and they s
   peer.send(Client.subscribe(boss));
   await next(firstDone(boss));
   // The echo orchestrator repeats this: a decision and a task in one reply.
-  peer.send(Client.send(boss, '<relevo:decision>Usamos shadPS4 como referencia para GNM</relevo:decision> <relevo:tarea para="Ejecutor">haz W</relevo:tarea>'));
+  peer.send(Client.send(boss, '<relevo:decision>Usamos SQLite como referencia para FTS</relevo:decision> <relevo:tarea para="Ejecutor">haz W</relevo:tarea>'));
   const team = (await next((m) => m.snapshot?._0.hostTeams?.find((x) => x.goal === 'Decisiones')?.decisions?.length === 1)).snapshot._0.hostTeams.find((x) => x.goal === 'Decisiones');
-  assert.equal(team.decisions[0].text, 'Usamos shadPS4 como referencia para GNM');
+  assert.equal(team.decisions[0].text, 'Usamos SQLite como referencia para FTS');
   // The executor's report comes back; the decision went in its first message (its preamble).
   await next((m) => m.threadPatch?._0.id === boss && m.threadPatch._0.upserts.some((i) => i.kind === 'user' && (i.from?.name === 'Ejecutor' || i.text?.includes('[Ejecutor ·'))), 25_000);
   // You add one and withdraw it.
@@ -448,17 +448,17 @@ test('a fresh orchestrator session gets the decisions, the board and the last re
     accountsById: new Map(), projects: () => [], _modelName: () => 'm', _rt: () => ({ approvals: new Map() }),
     teams: { _status: () => 'Estado del equipo: Ejecutor libre', boardText: () => 'Tablero, tareas abiertas (1):\n- T3 Ejecutor · en curso: menú\n', logText: () => '', lastAuditText: () => '' },
   };
-  const team = { goal: 'G', decisions: [{ id: 1, text: 'Usamos shadPS4' }], members: [
+  const team = { goal: 'G', decisions: [{ id: 1, text: 'Usamos SQLite' }], members: [
     { threadId: 'L', role: 'orchestrator', name: 'Orquestador' },
     { threadId: 'E', role: 'executor', name: 'Ejecutor', lastReport: { text: 'ESTADO: hecho, menú carga', at: 0 } },
   ] };
   const fresh = preamble(host, team, team.members[0], true);
-  assert.match(fresh, /#1 Usamos shadPS4/);
+  assert.match(fresh, /#1 Usamos SQLite/);
   assert.match(fresh, /Estado del equipo: Ejecutor libre/);
   assert.match(fresh, /T3 Ejecutor · en curso/);
   assert.match(fresh, /Ejecutor \(.*\): ESTADO: hecho, menú carga/);
   assert.doesNotMatch(preamble(host, team, team.members[0], false), /Último informe/);
-  assert.match(preamble(host, team, team.members[1]), /#1 Usamos shadPS4/);
+  assert.match(preamble(host, team, team.members[1]), /#1 Usamos SQLite/);
 });
 
 test('milestones and the research library: kept from the orders, editable, and the spend of each agent today', async () => {
@@ -468,11 +468,11 @@ test('milestones and the research library: kept from the orders, editable, and t
   const boss = r.threadId;
   peer.send(Client.subscribe(boss));
   await next(firstDone(boss));
-  peer.send(Client.send(boss, '<relevo:hito>Arranca el binario</relevo:hito> <relevo:hito>Menú visible</relevo:hito> <relevo:hecho>1</relevo:hecho> <relevo:investigar>shadPS4 y GNM</relevo:investigar>'));
+  peer.send(Client.send(boss, '<relevo:hito>Arranca el binario</relevo:hito> <relevo:hito>Menú visible</relevo:hito> <relevo:hecho>1</relevo:hecho> <relevo:investigar>SQLite y FTS</relevo:investigar>'));
   const teamOf = (m) => m.snapshot?._0.hostTeams?.find((x) => x.goal === 'Hitos');
   const t1 = teamOf(await next((m) => teamOf(m)?.milestones?.length === 2 && teamOf(m).milestones[0].done && teamOf(m).findings?.length === 1, 25_000));
   assert.equal(t1.milestones[1].done, false);
-  assert.equal(t1.findings[0].topic, 'shadPS4 y GNM');
+  assert.equal(t1.findings[0].topic, 'SQLite y FTS');
   assert.ok(t1.members[0].today?.tokens > 0, 'the orchestrator spent tokens today');
   const tg = await request('teamMemory', { teamId: t1.id, kind: 'milestone', toggle: '2' });
   assert.ok(tg.ok, tg.error);

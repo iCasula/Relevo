@@ -156,10 +156,10 @@ test('build outputs (what git ignores) are never deleted on their own: the workt
   const t1 = task('compila');
   const wt = taskWorktree(dir, 't1-compila', 0);
   fs.mkdirSync(path.join(wt, 'build'));
-  fs.writeFileSync(path.join(wt, 'build', 'juego.nro'), 'x'.repeat(5000));
+  fs.writeFileSync(path.join(wt, 'build', 'juego.apk'), 'x'.repeat(5000));
   teams.closeTasks(team, [t1.id], 'verificada', 'ok', 'Orquestador');
   await teams.gitTidy(team);
-  assert.equal(fs.existsSync(path.join(wt, 'build', 'juego.nro')), true);
+  assert.equal(fs.existsSync(path.join(wt, 'build', 'juego.apk')), true);
   assert.match(notices.join('\n'), /T1: su worktree .* está integrado y listo para retirar, pero tiene 1 ficheros o carpetas que git ignora \(build\/\)/);
   assert.equal(team.notes?.length ?? 0, 0, 'the orchestrator is not bothered with it');
   assert.equal(teams.boardFor(team).git[0].ready, 1);
@@ -167,27 +167,27 @@ test('build outputs (what git ignores) are never deleted on their own: the workt
   assert.equal(asked.needsForce, true);
   assert.deepEqual(asked.ignored, ['build/']);
   assert.ok(asked.stats.files >= 3 && asked.stats.bytes >= 5000, 'its files and size, to confirm');
-  assert.ok(asked.stats.first.some((f) => f.endsWith('juego.nro')) || asked.stats.last.some((f) => f.endsWith('juego.nro')));
+  assert.ok(asked.stats.first.some((f) => f.endsWith('juego.apk')) || asked.stats.last.some((f) => f.endsWith('juego.apk')));
   assert.deepEqual((await teams.gitRemove(team.id, { repo: dir, branch: 't1-compila', path: wt, force: true })).removed.length, 2);
   assert.equal(fs.existsSync(wt), false);
 });
 
-test('a task branch merged into an integration branch (integration/me1) counts as integrated, and goes when its task closes', async () => {
+test('a task branch merged into an integration branch (integration/app) counts as integrated, and goes when its task closes', async () => {
   const dir = repo();
   const { teams, team, task } = stand(dir);
   const t1 = task('arregla el GC');
-  git(dir, 'branch', 'integration/me1');
+  git(dir, 'branch', 'integration/app');
   const wt = taskWorktree(dir, 'e1/t1-gc', 1);
-  git(dir, 'worktree', 'add', '-q', path.join(dir, '.relevo', 'int'), 'integration/me1');
+  git(dir, 'worktree', 'add', '-q', path.join(dir, '.relevo', 'int'), 'integration/app');
   git(path.join(dir, '.relevo', 'int'), 'merge', '-q', '--no-ff', '-m', 'integra T1', 'e1/t1-gc');
   const it = (await teams.gitScan(team)).items.find((x) => x.branch === 'e1/t1-gc');
-  assert.deepEqual([it.task, it.ahead, it.into], [1, 0, 'integration/me1']);
-  assert.match(teams.boardText(team), /rama e1\/t1-gc, integrada en integration\/me1/);
+  assert.deepEqual([it.task, it.ahead, it.into], [1, 0, 'integration/app']);
+  assert.match(teams.boardText(team), /rama e1\/t1-gc, integrada en integration\/app/);
   teams.closeTasks(team, [t1.id], 'verificada', 'ok', 'Orquestador');
   await teams.gitTidy(team);
   assert.equal(fs.existsSync(wt), false);
   assert.equal(branches(dir).includes('e1/t1-gc'), false);
-  assert.equal(branches(dir).includes('integration/me1'), true);
+  assert.equal(branches(dir).includes('integration/app'), true);
 });
 
 test("an older branch that happens to carry a task's number (t8-… from before the board) is not that task's", async () => {
@@ -285,7 +285,7 @@ test('integrating the lower task first leaves the upper one with only its own co
 
 test('deliveries and backups are kept: not tidied, not taken away, and nobody hears about them', async () => {
   for (const b of ['entrega/133-savedata-names', 'entrega/t1620-save-telemetry', 'respaldo/20261201/master-wip', 'Entregas/9', 'release/1.2', 'backup/x']) assert.equal(keptRef(b), true, b);
-  for (const b of ['t12-entrega', 'e1/t1627-delta134', 'integration/me1', 'entrega', 'mi-entrega/t3', null]) assert.equal(keptRef(b), false, String(b));
+  for (const b of ['t12-entrega', 'e1/t1627-delta134', 'integration/app', 'entrega', 'mi-entrega/t3', null]) assert.equal(keptRef(b), false, String(b));
 
   const dir = repo();
   const { teams, team, task } = stand(dir);

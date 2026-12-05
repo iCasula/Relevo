@@ -11,8 +11,8 @@ test('the Live Activity says what a command does in a few words, not its raw tex
     ['python -c "import sys; print(sys.version)"', 'Ejecutando un script de Python'],
     ['git push origin e1/t2472-semaphore-condvars', 'git push origin'],
     ["wsl -d Ubuntu -- bash -lc 'make -C build -j8'", 'Ejecutando make build (en WSL)'],
-    ['Get-ChildItem -Recurse V:\\masseffect\\me1-sw2\\out', 'Ejecutando Get-ChildItem out'],
-    ['& "C:\\tools\\sw2_ftp.exe" list /me1/runs', 'Ejecutando sw2_ftp list'],
+    ['Get-ChildItem -Recurse V:\\acme\\firmware\\out', 'Ejecutando Get-ChildItem out'],
+    ['& "C:\\tools\\dev_ftp.exe" list /app/runs', 'Ejecutando dev_ftp list'],
     ['$ ls -la', 'Ejecutando ls'],
   ];
   for (const [cmd, want] of cases) assert.equal(readableStatus(cmd), want, cmd);
