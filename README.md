@@ -20,7 +20,7 @@
 
 *Relevo* is Spanish for "relay", as in a relay race. It is a tool for sharing out work among AI coding agents
 and coordinating them. It runs the official command-line agents you already use (Claude Code, Codex,
-Antigravity and others) on your own computer, and lets you follow and steer them from a desktop app or from
+Antigravity, Grok Build and others) on your own computer, and lets you follow and steer them from a desktop app or from
 your iPhone.
 
 - 👥 **Agents that work as a team.** An orchestrator hands out tasks to executors, a researcher and an auditor,
@@ -45,6 +45,7 @@ flowchart LR
   core --> claude["Claude Code"]
   core --> codex["Codex"]
   core --> agy["Antigravity"]
+  core --> grok["Grok Build"]
   core --> more["ACP and API agents"]
 ```
 
@@ -93,6 +94,7 @@ More detail in [Architecture](docs/architecture.md).
 | Claude Code | Your own Claude subscription, signed in with Claude Code itself in a terminal on the host |
 | Codex | Your own ChatGPT subscription, or an OpenAI API key (pay-per-use) |
 | Antigravity (Gemini) | Your own Google account, signed in with Antigravity's CLI in a terminal on the host |
+| Grok Build | Your own Grok plan, signed in with `grok login` in a terminal on the host, or a Grok API key (pay-per-use). See [Grok Build](#grok-build) |
 | Anthropic-compatible APIs (DeepSeek, Anthropic API, others) | An API key, pay-per-use |
 | ACP agents (Gemini CLI, DeepSeek Harness, any other) | Whatever the agent uses |
 
@@ -126,7 +128,8 @@ From a computer with this repository, over ssh:
 Host/deploy/install.sh user@server /path/to/relevo-host /path/to/projects
 ```
 
-Then on the server: `relevo-host login claude`, `relevo-host login codex` and `relevo-host pair`.
+Then on the server: `relevo-host login claude` (and `codex`, `grok`… for each provider you use) and
+`relevo-host pair`.
 
 ### macOS
 
@@ -187,8 +190,9 @@ terms, and it is not a way around their limits.
   up their limits. If you need more capacity, use that provider's pay-per-use API with your own API key.
 - **Official CLIs, unmodified.** Relevo starts each provider's own program as published. It doesn't patch it,
   remove any of its sign-in methods or reuse its credentials anywhere else.
-- **Sign-in stays between you and the provider.** You sign in to a Claude account in Claude Code's own flow, in
-  a terminal on your host. Relevo never sees, stores or relays credentials, sign-in codes or session tokens.
+- **Sign-in stays between you and the provider.** You sign in to a Claude account in Claude Code's own flow, and
+  to Grok Build with `grok login`, in a terminal on your host. Relevo never sees, stores or relays credentials,
+  sign-in codes or session tokens.
 - **Limits are respected.** When a subscription reaches its limit, its agent waits for the reset, or the work
   continues with a different provider or a pay-per-use API key, whichever you chose.
 - **For your own use.** Relevo runs on your machines with your own accounts. It doesn't resell or share access
@@ -197,14 +201,40 @@ terms, and it is not a way around their limits.
 You are responsible for following the terms of the services you connect, for example Anthropic's
 [legal and compliance page for Claude Code](https://code.claude.com/docs/en/legal-and-compliance).
 
+### Grok Build
+
+Notes from SpaceXSI's [consumer terms](https://spacexsi.com/legal/terms-of-service) and
+[Acceptable Use Policy](https://spacexsi.com/legal/acceptable-use-policy), which apply to a Grok plan:
+
+- **Only through Grok Build's documented interface.** The policy forbids reaching the service through
+  unauthorized automated means. Relevo talks only to the official `grok` CLI, over `grok agent stdio`, the
+  interface Grok Build's documentation provides for other programs, with the `--no-auto-update` flag it asks
+  automated clients to use. Relevo never calls grok.com or the Grok API itself.
+- **Your account is yours alone.** The terms say you may not share your account credentials or make your account
+  available to anyone else. Keep a host signed in to your Grok plan for your own use: don't pair other people's
+  devices with it or let them drive its agents. For a team, each person signs in with their own plan, or you use
+  the pay-per-use API.
+- **Limits are Grok's to set.** Grok Build doesn't report its plan's usage to other programs, so Relevo can't show
+  its limits ahead of time. When a turn reports the limit, the thread waits or moves on as you chose; Relevo never
+  retries around it.
+- **What you build is your responsibility.** The policy forbids using the service or its output to develop
+  products that compete with SpaceXSI, and distilling its output. Relevo doesn't train on or collect any agent's
+  output; what you do with Grok Build through it is subject to those rules as if you used Grok Build directly.
+- **API keys follow the API's terms.** An account added with a Grok API key is pay-per-use and governed by the
+  [enterprise terms](https://spacexsi.com/legal/terms-of-service-enterprise). The key stays on the host and is
+  passed only to Grok Build.
+
+Grok Bot, SpaceXSI's assistant for Slack and Teams, runs on its own cloud computer and has no local agent
+interface, so Relevo doesn't drive it.
+
 ## Good to know
 
 - **Language.** The apps are in English and Spanish, following your system's language. The instructions agents
   give each other, and the tags they use to coordinate, are in Spanish; that is a protocol between agents, not
   text you need to read.
 - **Not affiliated.** Relevo is an independent project. It is not built, endorsed or sponsored by Anthropic,
-  OpenAI, Google or any other provider. Claude, Claude Code, Codex, ChatGPT, Gemini, Antigravity and the other
-  names and logos belong to their owners and are used only to identify the services Relevo connects to.
+  OpenAI, Google, SpaceXSI or any other provider. Claude, Claude Code, Codex, ChatGPT, Gemini, Antigravity, Grok,
+  Grok Build and the other names and logos belong to their owners and are used only to identify the services Relevo connects to.
 
 ## License
 

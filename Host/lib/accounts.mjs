@@ -1,5 +1,5 @@
-// Accounts this host can run: one subscription per provider (Claude, Codex and Antigravity with their CLI
-// logins, each in its own sign-in folder); pay-per-use APIs compatible with Anthropic driven through Claude
+// Accounts this host can run: one subscription per provider (Claude, Codex, Antigravity and Grok Build with their
+// CLI logins, each in its own sign-in folder); pay-per-use APIs compatible with Anthropic driven through Claude
 // Code (DeepSeek, Anthropic, or any other); and ACP agents (Gemini CLI, or any other).
 
 import path from 'node:path';
@@ -7,6 +7,7 @@ import { ClaudeSession, probe as claudeProbe } from './claude.mjs';
 import { CodexSession, codexProbe } from './codex.mjs';
 import { ACPSession, acpProbe } from './acp.mjs';
 import { AntigravitySession, antigravityProbe, antigravityEnv, tokenFile } from './antigravity.mjs';
+import { GROK_ARGS, GROK_LOGIN, authFile as grokAuthFile, grokAuthMethod, grokProbe } from './grok.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import { findCLI } from './platform.mjs';
@@ -46,14 +47,14 @@ export const ACP_PRESETS = {
   custom: { name: 'ACP agent', symbol: 'cpu', tint: '#6B7280', bin: null, args: [], homeVar: null, login: null },
 };
 
-export const TYPES = ['claude', 'codex', 'antigravity', 'api', 'acp'];
+export const TYPES = ['claude', 'codex', 'antigravity', 'grok', 'api', 'acp'];
 
 /** Providers whose accounts sign in with a subscription plan. The rest pay per use or keep their own login. */
-export const SUBSCRIPTION_TYPES = new Set(['claude', 'codex', 'antigravity']);
+export const SUBSCRIPTION_TYPES = new Set(['claude', 'codex', 'antigravity', 'grok']);
 
 /**
  * Whether an account signs in with a provider's subscription plan. A Codex account signed in with an OpenAI API
- * key pays per use, so it isn't one. Takes a stored definition or a runtime account.
+ * key, or a Grok Build account added with an API key, pays per use, so it isn't one. Takes a stored definition or a runtime account.
  *
  * Relevo runs one subscription per provider: a plan's limits are meant for one person's ordinary use, and work
  * is never spread over two subscriptions of the same provider to add them up.
@@ -94,6 +95,25 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
         // agy's sign-in is interactive and never exits on its own: it's done when the login file is written.
         // It needs a real terminal (with pipes it prints nothing), so the apps show the command to run in one.
         loginDone: (since) => started() > since, loginInTerminal: true };
+    }
+    case 'grok': {
+      // Its own GROK_HOME, so its sign-in and sessions are Relevo's alone. With an API key (`keyLogin`) Grok gets
+      // it as XAI_API_KEY; a subscription never inherits one from the host's environment, which would otherwise be
+      // billed in its place.
+      const env = { ...agentEnv, GROK_HOME: home };
+      delete env.XAI_API_KEY;
+      if (def.keyLogin) env.XAI_API_KEY = def.apiKey ?? '';
+      const since = () => { try { return fs.statSync(grokAuthFile(home)).mtimeMs; } catch { return 0; } };
+      return { ...base, kind: 'grok', agentName: 'Grok Build', symbol: 'slash.circle', tint: '#1F1F1F', Session: ACPSession,
+        probe: (o) => grokProbe({ ...o, home, keyLogin: !!def.keyLogin, apiKey: def.apiKey }), bin: bins.grok, args: GROK_ARGS, env, home,
+        models: [{ id: 'default', name: t('Default') }],
+        authenticate: (init) => grokAuthMethod(init, { apiKey: !!def.keyLogin }),
+        ...(def.keyLogin
+          ? { usesAPIKey: true, loginHint: t('The API key is missing or not valid: Settings › Subscriptions') }
+          // Signing in happens only in Grok Build's own flow, in a terminal on the host: done when it writes its
+          // sign-in file.
+          : { loginArgs: GROK_LOGIN, loginInTerminal: true, loginDone: (start) => since() > start,
+            loginHint: t('{name} needs to sign in: run {command} in a terminal on the host.', { name: def.name, command: 'relevo-host login grok' }) }) };
     }
     case 'api': {
       if (def.preset && !API_PRESETS[def.preset]) return null; // a provider Relevo no longer offers

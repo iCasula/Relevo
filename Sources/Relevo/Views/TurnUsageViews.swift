@@ -21,6 +21,7 @@ enum UsageColors {
         adaptive(0xeda100, 0xc98500),   // deepseek · yellow
         adaptive(0xe87ba4, 0xd55181),   // kimi · magenta
         adaptive(0x6250d6, 0x9085e9),   // zai · violet
+        adaptive(0x5f6672, 0x9aa1ad),   // grok · slate
     ]
     static let other = adaptive(0xe34948, 0xe66767)
 

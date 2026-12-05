@@ -6,6 +6,13 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 
 ## Unreleased
 
+### Added
+
+- **Grok Build.** SpaceXSI's coding agent CLI (`grok`) as a provider, over its ACP interface (`grok agent stdio`),
+  on the host and in the Mac app: your own Grok plan signed in with `grok login` in a terminal on the host
+  (one per host, like every subscription), or a Grok API key that pays per use. The README notes what Grok's
+  terms ask of its use.
+
 ### Changed
 
 - **One subscription per provider.** The host refuses a second subscription of the same provider, and never

@@ -140,7 +140,7 @@ struct Insight: Identifiable {
 @MainActor
 enum UsageAnalytics {
     /// Fixed order of providers in charts (and their palette slot): colour follows the provider, never its rank.
-    nonisolated static let providerOrder = ["gemini", "claude", "codex", "deepseek", "kimi", "zai"]
+    nonisolated static let providerOrder = ["gemini", "claude", "codex", "deepseek", "kimi", "zai", "grok"]
 
     nonisolated static func providerName(_ raw: String) -> String {
         ProviderRegistry.find(raw)?.info.shortName ?? raw

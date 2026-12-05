@@ -34,6 +34,7 @@ Relevo doesn't store tokens or call model APIs on its own: it drives each provid
 | Google (Gemini) | Antigravity CLI `agy` | `-p` stream-json + `--conversation` | `agy -p=/usage` (weekly) | `agy` |
 | Kimi Code | Kimi Code CLI `kimi` | ACP (`kimi acp`) | the CLI's local server (`kimi web` → `/oauth/usage`: 5 h, 7 days, month) | `kimi login` (device code) |
 | Z.ai GLM Coding Plan | ZCode CLI (`ZCode.app`) | `-p` stream-json + `--resume` | `monitor/usage/quota/limit` | `zcode login zai` |
+| Grok Build (your Grok plan) | Grok Build CLI `grok` | ACP (`grok agent stdio`, with `authenticate`) | none: Grok Build doesn't report its usage to other programs | `grok login` |
 | DeepSeek (API) | Claude Code against the Anthropic-compatible API | stream-json | balance (`/user/balance`) | API key (pay-per-use; no subscription or OAuth) |
 
 > Google no longer supports Gemini CLI with personal accounts ("migrate to Antigravity"), and in 2026 it suspended accounts that reused its OAuth tokens outside its own clients. That's why Relevo uses **only** the official Antigravity CLI and never reads or refreshes Google tokens.

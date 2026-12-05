@@ -127,6 +127,7 @@ const HELP = {
   claude: 'Open the link from <code>claude auth login</code> (OAuth for your Claude Pro/Max/Team subscription) and paste the code it shows you.',
   codex: 'Opens the ChatGPT sign-in (Plus/Pro/Team plan) through Codex, with a device code.',
   gemini: 'Sign in to Antigravity CLI (<code>agy</code>) with your Google account: open the link it shows.',
+  grok: 'Sign in to Grok Build (<code>grok login</code>) with your own Grok plan, in a terminal on the host: open the link it shows and enter the code there.',
 };
 
 function drawAccounts(body, state, redraw) {
@@ -158,25 +159,25 @@ function drawAccounts(body, state, redraw) {
   const detail = body.querySelector('[data-detail]');
   const a = accountOf(hostId, state.account);
   if (!a) {
-    detail.innerHTML = `<div class="center"><div>${t('Choose a subscription')}</div><div class="caption" style="max-width:300px;text-align:center">${t("Relevo uses each CLI's official sign-in: Claude Code, Codex and Antigravity. It also supports pay-per-use APIs such as DeepSeek.")}</div></div>`;
+    detail.innerHTML = `<div class="center"><div>${t('Choose a subscription')}</div><div class="caption" style="max-width:300px;text-align:center">${t("Relevo uses each CLI's official sign-in: Claude Code, Codex, Antigravity and Grok Build. It also supports pay-per-use APIs such as DeepSeek.")}</div></div>`;
     return;
   }
   const def = defs.find((d) => d.id === a.id) ?? {};
   const s = a.status ?? {};
   const isAPI = !!a.usesAPIKey;
   const kind = a.kind.split(':')[0];
-  const cliKey = { claude: 'claude', api: 'claude', codex: 'codex', antigravity: 'antigravity' }[def.type] ?? null;
-  const cliName = { claude: 'claude', codex: 'codex', antigravity: 'agy' }[cliKey];
+  const cliKey = { claude: 'claude', api: 'claude', codex: 'codex', antigravity: 'antigravity', grok: 'grok' }[def.type] ?? null;
+  const cliName = { claude: 'claude', codex: 'codex', antigravity: 'agy', grok: 'grok' }[cliKey];
   const custom = sn.hostSettings?.cliPaths?.[cliKey] ?? '';
   const found = cliKey ? sn.hostCLIs?.[cliKey] ?? null : null;
   const canLogin = has(hostId, 'login') && !isAPI && (def.type !== 'acp' || sn.hostProviders?.acp.find((p) => p.id === def.preset)?.login);
   detail.innerHTML = `
     <div class="form-group"><div class="form-row">${badge(a, 30)}<div class="l"><div style="font-weight:700">${esc(a.agentName)}</div>${statusLabel(a)}</div></div></div>
-    ${isAPI ? `<div class="form-section">API key</div><div class="form-group"><div class="form-row"><input type="password" class="field-input grow" data-key placeholder="${def.hasKey ? t('Saved on the host (paste another one to change it)') : 'sk-…'}" autocomplete="off"><button class="btn" data-save-key>${t('Save')}</button></div>
+    ${isAPI ? `<div class="form-section">API key</div><div class="form-group"><div class="form-row"><input type="password" class="field-input grow" data-key placeholder="${def.hasKey ? t('Saved on the host (paste another one to change it)') : def.type === 'grok' ? 'xai-…' : 'sk-…'}" autocomplete="off"><button class="btn" data-save-key>${t('Save')}</button></div>
       <div class="form-row"><div class="caption">${t('The key is stored only on the host and is sent only to the official {name} API.', { name: esc(a.name) })}</div></div></div>` : ''}
     <div class="form-section">${isAPI ? t('Account') : t('Session')}</div>
     <div class="form-group"><div class="form-row">${canLogin ? `<button class="btn" data-login>${icon('person.badge.key', { size: 13 })} ${s.loggedIn === false ? t('Sign in') : t('Sign in again')}</button>` : ''}<button class="btn" data-check>${icon('arrow.clockwise', { size: 12 })} ${t('Check')}</button></div>
-      ${HELP[kind] ? `<div class="form-row"><div class="caption">${t(HELP[kind])}</div></div>` : ''}
+      ${HELP[kind] && !isAPI ? `<div class="form-row"><div class="caption">${t(HELP[kind])}</div></div>` : ''}
       ${(s.windows ?? []).map((w) => `<div class="form-row">${usageBar(w, true)}</div>`).join('')}
       ${s.note ? `<div class="form-row"><div class="caption">${esc(s.note)}</div></div>` : ''}${s.error ? `<div class="form-row"><div class="caption orange">${esc(s.error)}</div></div>` : ''}</div>
     ${def.type === 'codex' && has(hostId, 'codexKey') ? `<div class="form-section">${t('OpenAI API key')}</div>
@@ -275,6 +276,28 @@ function addAccountMenu(anchor, hostId, state, redraw) {
       setTimeout(redraw, 500);
     };
   };
+  // Grok Build with an API key (pay per use) instead of a Grok plan's sign-in. Grok gets it as XAI_API_KEY.
+  const addGrokKey = () => {
+    const s = openSheet({ width: 440, body: `<div class="sheet-title">Grok API · Grok Build</div>
+      <div class="sheet-sub">${t('Paste a Grok API key. It is stored on the host and given only to Grok Build, which sends it to the official Grok API. Every token is paid for.')}</div>
+      <div class="form-group"><div class="form-row"><span style="width:90px">${t('Name')}</span><input class="field-input grow" data-name value="Grok API"></div>
+        <div class="form-row"><span style="width:90px">API key</span><input type="password" class="field-input grow" data-key placeholder="xai-…" autocomplete="off"></div></div>
+      <div class="caption red" data-err></div>
+      <div class="sheet-buttons"><span class="grow"></span><button class="btn" data-no>${t('Cancel')}</button><button class="btn primary" data-yes>${t('Add')}</button></div>` });
+    const $ = (q) => s.el.querySelector(q);
+    $('[data-no]').onclick = () => s.close();
+    $('[data-yes]').onclick = async () => {
+      const key = $('[data-key]').value.trim();
+      if (!key) { $('[data-err]').textContent = t('The API key is missing'); return; }
+      $('[data-yes]').disabled = true;
+      const r = await request(hostId, { addAccount: { account: { type: 'grok', keyLogin: true, apiKey: key, name: $('[data-name]').value.trim() || 'Grok API' } } });
+      if (!r.ok) { $('[data-err]').textContent = r.error; $('[data-yes]').disabled = false; return; }
+      state.account = r.accountId;
+      s.close();
+      toast(t('Added: Grok Build with your API key'));
+      setTimeout(redraw, 500);
+    };
+  };
   const add = async (account) => {
     let apiKey;
     if (account.type === 'api' && account.preset !== 'custom') {
@@ -315,6 +338,7 @@ function addAccountMenu(anchor, hostId, state, redraw) {
     { label: 'ChatGPT · Codex', action: () => add({ type: 'codex' }) },
     ...(has(hostId, 'codexKey') ? [{ label: 'OpenAI API · Codex (API key)', action: () => addCodexKey() }] : []),
     { label: 'Gemini (Antigravity)', action: () => add({ type: 'antigravity' }) },
+    ...(has(hostId, 'grok') ? [{ label: 'Grok Build', action: () => add({ type: 'grok' }) }, { label: 'Grok API · Grok Build (API key)', action: () => addGrokKey() }] : []),
     '-',
     ...prov.api.map((p) => ({ label: p.id === 'custom' ? t('Another Anthropic-compatible API…') : `${p.name} (API)`, action: () => add({ type: 'api', preset: p.id }) })),
     '-',

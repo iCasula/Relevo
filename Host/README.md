@@ -17,17 +17,19 @@ the English ones.
 **Agents and subscriptions**
 
 - Runs **Claude Code** (`claude -p` with stream-json and permission prompts over stdio), **Codex**
-  (`codex app-server`), **Google Antigravity** (`agy`), pay-per-use APIs compatible with Anthropic driven
-  through Claude Code (DeepSeek with its balance, the Anthropic API, or any other URL) and **ACP agents**
-  (Gemini CLI, DeepSeek Harness with `dsh --profile acp`, or any command).
+  (`codex app-server`), **Google Antigravity** (`agy`), **Grok Build** (`grok agent stdio`), pay-per-use APIs
+  compatible with Anthropic driven through Claude Code (DeepSeek with its balance, the Anthropic API, or any other
+  URL) and **ACP agents** (Gemini CLI, DeepSeek Harness with `dsh --profile acp`, or any command).
 - **One subscription per provider**, in its own sign-in folder, plus any pay-per-use API keys. The host refuses
   a second subscription of the same provider: a plan's limits are meant for one person's ordinary use, and work
   is never spread over two accounts of one provider to add them up. Accounts are added, edited and removed from
   the apps; keys stay on the host.
-- **Sign-in happens in the provider's own flow.** Claude Code and Antigravity sign in from a terminal on the
-  host: the app shows the command to run there (`relevo-host login claude`) and finishes on its own once the
-  session is saved. Codex signs in with a device code: the app shows the link and the code to type on OpenAI's
-  page. Nothing typed in an app is passed to a CLI's sign-in, and Relevo never sees or stores the credentials.
+- **Sign-in happens in the provider's own flow.** Claude Code, Antigravity and Grok Build sign in from a terminal
+  on the host: the app shows the command to run there (`relevo-host login claude`, `relevo-host login grok`)
+  and finishes on its own once the session is saved. Codex signs in with a device code: the app shows the link
+  and the code to type on OpenAI's page. Nothing typed in an app is passed to a CLI's sign-in, and Relevo never
+  sees or stores the credentials. A Grok Build account can instead use a Grok API key (pay per use), kept on the
+  host and passed to Grok Build as `XAI_API_KEY`.
 - The agents' programs are looked for in PATH, the user's and machine's PATH in the Windows registry and the
   usual install folders, again on every check (no restart after installing one), or set by hand in Settings ›
   Subscriptions › Program.

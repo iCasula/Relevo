@@ -8,6 +8,9 @@ struct ACPConfig {
     var modelFlag: String? = nil
     /// Message shown when the agent requires a login.
     var loginHint: String
+    /// For an agent that wants an `authenticate` call before a session (Grok Build): the method to use among those
+    /// `initialize` offers, or nil when the one it needs isn't offered (not signed in).
+    var authenticate: ((JSONObject?) -> String?)? = nil
     /// Keywords used to map Relevo's permission modes onto the agent's own session modes.
     var modeKeywords: [PermissionMode: [String]] = [
         .ask: ["default", "ask every", "manual", "ask"],
@@ -17,7 +20,7 @@ struct ACPConfig {
     ]
 }
 
-/// Generic Agent Client Protocol client (JSON-RPC over stdio). Any ACP agent (Kimi Code, Zed-style
+/// Generic Agent Client Protocol client (JSON-RPC over stdio). Any ACP agent (Kimi Code, Grok Build, Zed-style
 /// agents, …) can be plugged in by a provider with just an `ACPConfig`.
 @MainActor
 final class ACPAgent: AgentSession {
@@ -77,7 +80,16 @@ final class ACPAgent: AgentSession {
             switch result {
             case .success(let value):
                 self.loadSupported = (value as? JSONObject)?.obj("agentCapabilities")?.bool("loadSession") ?? false
-                self.openSession()
+                guard let pick = self.config.authenticate else { self.openSession(); return }
+                guard let method = pick(value as? JSONObject) else {
+                    self.fail(AgentFailure(kind: .auth, message: self.config.loginHint))
+                    return
+                }
+                self.rpc?.request("authenticate", ["methodId": method, "_meta": ["headless": true]]) { [weak self] result in
+                    guard let self else { return }
+                    if case .failure = result { self.fail(AgentFailure(kind: .auth, message: self.config.loginHint)); return }
+                    self.openSession()
+                }
             case .failure(let e):
                 self.fail(AgentFailure(kind: .other, message: String(localized: "\(self.account.kind.agentName) didn't start: \(e.message)")))
             }

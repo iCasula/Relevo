@@ -359,7 +359,7 @@ export const MODES = [
 export const PLAN_SUMMARY = { ask: 'tell me', mostQuota: 'the one with most quota', wait: 'wait for the reset', smart: 'automatic' };
 export const CHART_COLORS = {
   gemini: ['#2a78d6', '#3987e5'], claude: ['#eb6834', '#d95926'], codex: ['#1baf7a', '#199e70'], deepseek: ['#eda100', '#c98500'],
-  anthropic: ['#c96442', '#d4734f'], other: ['#e34948', '#e66767'],
+  anthropic: ['#c96442', '#d4734f'], grok: ['#5f6672', '#9aa1ad'], other: ['#e34948', '#e66767'],
 };
 export const isDark = () => matchMedia('(prefers-color-scheme: dark)').matches;
 export const chartColor = (provider) => (CHART_COLORS[provider] ?? CHART_COLORS.other)[isDark() ? 1 : 0];

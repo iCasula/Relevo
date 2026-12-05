@@ -159,6 +159,17 @@
 "Your current plan doesn't include Kimi Code" = "Tu plan actual no incluye Kimi Code";
 "No quota data" = "Sin datos de cuota";
 
+/* GrokProvider.swift */
+"Opens Terminal with `grok login` to sign in with your own Grok plan." = "Abre Terminal con `grok login` para iniciar sesión con tu propio plan de Grok.";
+"Configuration folder (GROK_HOME)" = "Carpeta de configuración (GROK_HOME)";
+"Can't find Grok Build (`grok`). Install it as its documentation says, at docs.grok.com." = "No encuentro Grok Build (`grok`). Instálalo como indica su documentación, en docs.grok.com.";
+"Grok Build needs you to sign in: Settings › Subscriptions › Grok › Sign in." = "Grok Build necesita iniciar sesión: Ajustes › Suscripciones › Grok › Iniciar sesión.";
+"Sign in to Grok Build (%@) with your own Grok plan." = "Iniciar sesión en Grok Build (%@) con tu propio plan de Grok.";
+"`grok` CLI not found" = "CLI `grok` no encontrada";
+"Grok Build doesn't report its quota to other programs" = "Grok Build no informa de su cuota a otros programas";
+"Couldn't ask Grok Build whether it is signed in" = "No se ha podido preguntar a Grok Build si tiene la sesión iniciada";
+"Sign in to Grok Build" = "Inicia sesión en Grok Build";
+
 /* Provider.swift */
 "Provider not available in this version of Relevo." = "Proveedor no disponible en esta versión de Relevo.";
 "Provider “%@” not available." = "Proveedor «%@» no disponible.";
@@ -672,7 +683,7 @@
 "You already have a subscription from each provider (one per provider)" = "Ya tienes una suscripción de cada proveedor (una por proveedor)";
 "Add provider" = "Añadir proveedor";
 "Detect CLIs" = "Detectar CLIs";
-"Relevo uses each CLI's official sign-in (OAuth): Claude Code, Codex, Antigravity and ZCode. One subscription per provider; you don't need API keys." = "Relevo usa el login oficial (OAuth) de cada CLI: Claude Code, Codex, Antigravity y ZCode. Una suscripción por proveedor; no necesitas API keys.";
+"Relevo uses each CLI's official sign-in (OAuth): Claude Code, Codex, Antigravity, Kimi Code, ZCode and Grok Build. One subscription per provider; you don't need API keys." = "Relevo usa el login oficial (OAuth) de cada CLI: Claude Code, Codex, Antigravity, Kimi Code, ZCode y Grok Build. Una suscripción por proveedor; no necesitas API keys.";
 "Enabled" = "Activa";
 "Saved in the Keychain (paste another one to change it)" = "Guardada en el Llavero (pega otra para cambiarla)";
 "Delete" = "Borrar";

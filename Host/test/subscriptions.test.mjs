@@ -25,11 +25,13 @@ const hostWith = (accounts) => {
 };
 
 test('a subscription is a sign-in with a provider plan; an API key or an ACP agent is not', () => {
-  assert.deepEqual([...SUBSCRIPTION_TYPES], ['claude', 'codex', 'antigravity']);
+  assert.deepEqual([...SUBSCRIPTION_TYPES], ['claude', 'codex', 'antigravity', 'grok']);
   assert.equal(isSubscription({ type: 'claude' }), true);
   assert.equal(isSubscription({ type: 'codex' }), true);
   assert.equal(isSubscription({ type: 'antigravity' }), true);
   assert.equal(isSubscription({ type: 'codex', keyLogin: true }), false, 'Codex with an OpenAI API key pays per use');
+  assert.equal(isSubscription({ type: 'grok' }), true);
+  assert.equal(isSubscription({ type: 'grok', keyLogin: true }), false, 'Grok Build with an API key pays per use');
   assert.equal(isSubscription({ type: 'api', preset: 'deepseek' }), false);
   assert.equal(isSubscription({ type: 'acp', preset: 'gemini' }), false);
   // A Codex account whose check says it is signed in with an API key, even without the stored mark.

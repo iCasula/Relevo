@@ -1,5 +1,5 @@
 // Agent Client Protocol (JSON-RPC 2.0 over stdio), like ACPAgent.swift on the Mac: any ACP agent — Gemini CLI
-// (`gemini --experimental-acp`) or another — with the same events as ClaudeSession.
+// (`gemini --experimental-acp`), Grok Build (`grok agent stdio`) or another — with the same events as ClaudeSession.
 
 import { EventEmitter } from 'node:events';
 import readline from 'node:readline';
@@ -62,9 +62,13 @@ class RPC extends EventEmitter {
 }
 
 export class ACPSession extends EventEmitter {
-  constructor({ bin, args = [], cwd, env, model, mode, resumeId, agentName = t('The agent'), loginHint, guarded = false }) {
+  /**
+   * `authenticate(initResult)`: for an agent that wants an `authenticate` call before a session (Grok Build),
+   * the id of the method to use among those `initialize` offers, or null when the one it needs isn't offered.
+   */
+  constructor({ bin, args = [], cwd, env, model, mode, resumeId, agentName = t('The agent'), loginHint, guarded = false, authenticate = null }) {
     super();
-    Object.assign(this, { bin, args, cwd, env, model: model === 'default' ? '' : model, mode, resumeId, agentName, loginHint, guarded });
+    Object.assign(this, { bin, args, cwd, env, model: model === 'default' ? '' : model, mode, resumeId, agentName, loginHint, guarded, authenticate });
     this.rpc = null;
     this.sessionId = null;
     this.ready = false;
@@ -95,9 +99,16 @@ export class ACPSession extends EventEmitter {
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       clientInfo: { name: 'relevo', title: 'Relevo', version: '1.0' },
-    }).then(({ error, result }) => {
+    }).then(async ({ error, result }) => {
       if (error) { this._fail('other', t("{agent} didn't start: {error}", { agent: this.agentName, error: error.message })); return; }
       this.loadSupported = !!result?.agentCapabilities?.loadSession;
+      if (this.authenticate) {
+        const methodId = this.authenticate(result);
+        if (!methodId) { this._fail('auth', this.loginHint ?? t('{agent} is not signed in', { agent: this.agentName })); return; }
+        const auth = await rpc.request('authenticate', { methodId, _meta: { headless: true } });
+        if (this.rpc !== rpc) return;
+        if (auth.error) { this._fail('auth', this.loginHint ?? auth.error.message); return; }
+      }
       this._openSession();
     });
   }

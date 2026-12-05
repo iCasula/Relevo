@@ -24,6 +24,7 @@ struct ProviderKind: RawRepresentable, Codable, Hashable, Identifiable {
     static let gemini = ProviderKind("gemini")
     static let zai = ProviderKind("zai")
     static let kimi = ProviderKind("kimi")
+    static let grok = ProviderKind("grok")
 
     var provider: Provider { ProviderRegistry.provider(for: self) }
     var info: ProviderInfo { provider.info }
@@ -127,6 +128,7 @@ enum ProviderRegistry {
         AntigravityProvider(),
         KimiProvider(),
         ZaiProvider(),
+        GrokProvider(),
     ] + AnthropicAPIConfig.builtIn.map { AnthropicAPIProvider(config: $0) }
 
     /// Extra Anthropic-compatible API providers declared by the user in providers.json (no code needed).

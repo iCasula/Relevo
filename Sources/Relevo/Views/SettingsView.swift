@@ -87,7 +87,7 @@ struct AccountsSettings: View {
                     VStack(spacing: 8) {
                         Text("Choose a subscription")
                             .foregroundStyle(.secondary)
-                        Text("Relevo uses each CLI's official sign-in (OAuth): Claude Code, Codex, Antigravity and ZCode. One subscription per provider; you don't need API keys.")
+                        Text("Relevo uses each CLI's official sign-in (OAuth): Claude Code, Codex, Antigravity, Kimi Code, ZCode and Grok Build. One subscription per provider; you don't need API keys.")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                             .multilineTextAlignment(.center)

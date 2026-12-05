@@ -61,6 +61,7 @@ function config() {
   const findBins = () => ({
     claude: cli('claude', env.RELEVO_CLAUDE, ['Claude']), codex: cli('codex', env.RELEVO_CODEX, ['Codex']),
     gemini: cli('gemini', env.RELEVO_GEMINI), antigravity: cli('agy', env.RELEVO_AGY, ['Antigravity', 'antigravity-cli', 'Google\\Antigravity']),
+    grok: cli('grok', env.RELEVO_GROK),
   });
   const bins = findBins();
   const c = {
