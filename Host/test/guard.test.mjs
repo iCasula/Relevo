@@ -281,7 +281,7 @@ test('code run by an interpreter is judged as code: quoted tool names, heredocs 
   assert.match(why("wsl -d Ubuntu -- bash <<'EOF'\ncd /tmp\nrm -rf build\nEOF", W), /recursivo/);
   assert.equal(why("bash <<'EOF'\necho hola\nmake -C runtime all\nEOF"), null);
   // Fed to Python, a recursive deletion is seen too (the orchestrator decides it, like any other).
-  assert.equal(why("python3 - <<'EOF'\nimport shutil\nshutil.rmtree('out/old')\nEOF"), 'borrado recursivo desde código');
+  assert.equal(why("python3 - <<'EOF'\nimport shutil\nshutil.rmtree('out/old')\nEOF"), 'borrado recursivo desde código (out/old)');
   assert.equal(why("python3 - <<'EOF'\nfrom pathlib import Path\nPath('out/x.txt').write_text('hola')\nEOF"), null);
 });
 
@@ -297,7 +297,7 @@ test("Python fed a here-string is code: a «'/'» in it is a string, so deleting
   ].join('\n');
   for (const sink of ['| wsl -d Ubuntu -- python3 -; python scripts/t2004/publish.py; git add scripts/t2004', '| python -', '| py -3 -']) {
     const v = checkCommand(`@'\n${cleanup}\n'@ ${sink}`, W);
-    assert.equal(v?.reason, 'borrado recursivo desde código', sink);
+    assert.equal(v?.reason, 'borrado recursivo desde código (/tmp/app-build/t2004)', sink);
     assert.equal(v.critical, true);
     assert.equal(v.userOnly, undefined, `${sink}: the orchestrator decides it`);
   }
@@ -315,7 +315,7 @@ test("Python fed a here-string is code: a «'/'» in it is a string, so deleting
   assert.equal(checkCommand(`@'\n${cleanup}\n'@ | python - | Invoke-Expression`, W)?.userOnly, true);
   // A heredoc to Python that deletes, followed by a root deletion: the root one is not missed any more.
   assert.equal(checkCommand(`python3 - <<'EOF'\nimport shutil\nshutil.rmtree('/home/u/proj/build')\nEOF\nrm -rf /`, U)?.userOnly, true);
-  assert.equal(checkCommand(`python3 - <<'EOF'\nimport shutil\nshutil.rmtree('/home/u/proj/build')\nEOF`, U)?.reason, 'borrado recursivo desde código');
+  assert.equal(checkCommand(`python3 - <<'EOF'\nimport shutil\nshutil.rmtree('/home/u/proj/build')\nEOF`, U)?.reason, 'borrado recursivo desde código (/home/u/proj/build)');
 });
 
 test('deleting inside /tmp is allowed by itself; /tmp itself, a wildcard right under it, «..» or a variable are not', () => {
@@ -333,8 +333,8 @@ test('deleting inside /tmp is allowed by itself; /tmp itself, a wildcard right u
     assert.ok(checkCommand(cmd, U)?.critical, cmd);
   }
   // Code: only when every deletion names a temp folder; a variable may hold anything.
-  assert.equal(checkCommand("@'\nimport shutil\nw='/tmp/x'\nshutil.rmtree(w)\n'@ | python -", W)?.reason, 'borrado recursivo desde código');
-  assert.equal(checkCommand("@'\nimport shutil\nshutil.rmtree('/tmp/x')\nshutil.rmtree('/home/dev/y')\n'@ | python -", W)?.reason, 'borrado recursivo desde código');
+  assert.equal(checkCommand("@'\nimport shutil\nw='/tmp/x'\nshutil.rmtree(w)\n'@ | python -", W)?.reason, 'borrado recursivo desde código (/tmp/x)');
+  assert.equal(checkCommand("@'\nimport shutil\nshutil.rmtree('/tmp/x')\nshutil.rmtree('/home/dev/y')\n'@ | python -", W)?.reason, 'borrado recursivo desde código (/home/dev/y)');
 });
 
 test('code that archives its temp folders and deletes them in a loop over a list it spells out is allowed, also as python -c', () => {
@@ -369,4 +369,28 @@ wsl -d Ubuntu -- df -h /`;
   // What comes after it on the line is still read.
   assert.ok(checkCommand(`python3 -c "import shutil; shutil.rmtree('/tmp/x')"; rm -rf /home/x`, U)?.critical);
   assert.equal(checkCommand(`python3 -c "import shutil; shutil.rmtree('/')"`, U)?.userOnly, true);
+});
+
+test('code that deletes is held naming what it deletes, not a disk root it only reads', () => {
+  // What reached the user on 5-dic: E1 cleaning up /tmp/app-build/t3609 from a one-liner, read as «a disk's root
+  // (/mnt/c)» because the code also measured free space on /mnt/c. It's the orchestrator's, named as it is.
+  const cleanup = (target, extra = '') => `wsl -d Ubuntu -- python3 -c "import pathlib,shutil,json${extra}; p=${target}; assert p.resolve()==p and p.is_dir(); files=list(p.rglob('*')); sizes=[x.stat().st_size for x in files if x.is_file()]; result=dict(path=str(p),files=len(sizes),bytes=sum(sizes),free_before={x:shutil.disk_usage(x).free for x in ['/mnt/c','/mnt/v','/']}); shutil.rmtree(p); result['removed']=not p.exists(); pathlib.Path('/mnt/v/acme/firmware/out/t3609/cleanup.json').write_text(json.dumps(result,indent=2)); print(json.dumps(result))"; git -C V:/acme/wt-e1 status --short; Get-PSDrive C,V | Select-Object Name,Free`;
+  const real = checkCommand(cleanup("pathlib.Path('/tmp/app-build/t3609')"), W);
+  assert.equal(real?.reason, 'borrado recursivo desde código (/tmp/app-build/t3609)');
+  assert.equal(real.critical, true);
+  assert.equal(real.userOnly, undefined, 'the orchestrator decides it');
+  // The variable holds a disk's root: only yours, naming it.
+  const root = checkCommand(cleanup("pathlib.Path('/mnt/c')"), W);
+  assert.equal(root?.reason, 'borrado recursivo desde código sobre la raíz de un disco (/mnt/c)');
+  assert.equal(root.userOnly, true);
+  // What it deletes is known only when it runs: said so, for the orchestrator to read the command.
+  assert.equal(checkCommand(cleanup('pathlib.Path(sys.argv[1])', ',sys'), W)?.reason, 'borrado recursivo desde código (el destino solo se sabe al ejecutarlo)');
+  // Deleting the project itself from code: only yours.
+  const project = checkCommand('python3 -c "import shutil; shutil.rmtree(\'.\')"', W);
+  assert.equal(project?.reason, 'borrado recursivo desde código de una carpeta de trabajo entera (.)');
+  assert.equal(project.userOnly, true);
+  // Code that can start processes is still read word by word: a root it names still waits for you, said as such.
+  const launches = checkCommand(`python3 -c "import shutil,subprocess; p='/tmp/x'; print(shutil.disk_usage('/mnt/c')); shutil.rmtree(p)"`, W);
+  assert.equal(launches?.reason, 'borrado recursivo desde código en un comando que también nombra la raíz de un disco (/mnt/c)');
+  assert.equal(launches.userOnly, true);
 });

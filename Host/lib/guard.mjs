@@ -96,7 +96,7 @@ const DISK_ANY = /(?:^|[^\w-])(?:mkfs[\w.]*|diskpart(?:\.exe)?|Format-Volume|Cle
 const CODE_LAUNCH = new RegExp(`${STARTS_PROCESS.source}|child_process|\\bspawn(?:Sync)?\\s*\\(|\\bexecSync\\b|\\bsystem\\s*\\(|\\bpopen\\b|shell_exec|proc_open|passthru|Process\\.Start|Start-Process|%x[\\[({]|\\bDeno\\.(?:run|Command)|\\bBun\\.spawn`, 'i');
 const CODE_DELETE = /shutil\.rmtree|\brimraf\b|fs\.rm(?:Sync)?\([^)]*recursive|Directory\.Delete\([^)]*true/;
 // Code that deletes a disk's root by name («shutil.rmtree('/')», «rmSync('C:\\', …)»): that one is still only yours.
-const CODE_ROOT_DELETE = /(?:rmtree|rimraf|rmSync|rm|Directory\.Delete|remove_tree)\s*\(\s*(?:(?:pathlib\.)?Path\(\s*)?[rRbBuU]?(["'`])(?:\/+|\/mnt(?:\/[a-zA-Z])?\/?|[A-Za-z]:(?:\\{1,2}|\/)?)\1/;
+const CODE_ROOT_DELETE = /(?:rmtree|rimraf|rmSync|rm|Directory\.Delete|remove_tree)\s*\(\s*(?:(?:pathlib\.)?Path\(\s*)?[rRbBuU]?(["'`])(\/+|\/mnt(?:\/[a-zA-Z])?\/?|[A-Za-z]:(?:\\{1,2}|\/)?)\1/;
 const INTERPRETER = String.raw`(?:python[\d.]*|py|node|deno|bun|perl|ruby|php)(?:\.exe)?`;
 // A PowerShell here-string piped straight to an interpreter that reads its program from there («@'…'@ | python -»,
 // also through «wsl … --»), with nothing after it but the next command: not a script file of its own, nor its
@@ -245,12 +245,17 @@ function deletesOnlyTemp(part, platform) {
 }
 const CODE_DELETE_CALL = /(?:shutil\.rmtree|\brimraf|fs\.rm(?:Sync)?|Directory\.Delete)\s*\(/g;
 const PATH_LITERAL = /(?:(?:pathlib\.)?Path\(\s*)?[rRbBuU]?(["'`])([^"'`\n]+)\1\s*\)?(?:\.resolve\(\s*\))?/g;
-/** A list (or one value) made only of spelled-out paths inside a temp folder: «[Path('/tmp/a').resolve(), '/tmp/b']». */
-function tempLiterals(text, platform) {
+/** The paths of a list (or one value) made only of spelled-out paths: «[Path('/tmp/a').resolve(), '/tmp/b']»; or null. */
+function literalPaths(text) {
   const paths = [...text.matchAll(PATH_LITERAL)].map((m) => m[2]);
   const rest = text.replace(PATH_LITERAL, '').replace(/[\s,]/g, '');
-  return paths.length > 0 && rest === '' && paths.every((p) => inTemp(p, platform));
+  return paths.length > 0 && rest === '' ? paths : null;
 }
+const esc = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+// Given a value other than by a loop: «p = …», «p += …», «a, p = …», «with … as p», «p := …», or by a function's
+// own scope rules.
+const ASSIGN = (n) => new RegExp(`(?<![\\w.])${esc(n)}\\s*(?:\\*\\*|//|>>|<<|[-+*/%|&^@:])?=(?!=)|(?:^|[;\\n])[ \\t]*(?:[\\w.]+[ \\t]*,[ \\t]*)+${esc(n)}\\b[^\\n=]*=(?!=)|(?:^|[;\\n])[ \\t]*${esc(n)}[ \\t]*,[^\\n=]*=(?!=)|\\bas\\s+${esc(n)}\\b|\\bglobal\\b|\\bnonlocal\\b|\\bdef\\b|\\blambda\\b`, 'g');
+const LOOPS = /\bfor\s+([^\n:]*?)\s+in\s+/g;
 /** The text of the list that starts at `at` (its brackets balanced), or null. */
 function listAt(body, at) {
   if (body[at] !== '[' && body[at] !== '(') return null;
@@ -263,31 +268,55 @@ function listAt(body, at) {
   return null;
 }
 /**
- * The loop variable of «for p in roots» (or «for p in [...]»), where the list holds only temp folders spelled out
- * and neither the list nor the variable is changed anywhere else (assigned, added to, unpacked into, «as p»…).
- * Any other name may hold anything.
+ * The paths the loop variable of «for p in roots» (or «for p in [...]») takes, where the list holds only paths
+ * spelled out and neither the list nor the variable is changed anywhere else (assigned, added to, unpacked into,
+ * «as p»…); or null.
  */
-function loopOverTemp(body, name, platform) {
-  const esc = (n) => n.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  // Given a value other than by our loop: «p = …», «p += …», «a, p = …», «with … as p», «p := …», or by a
-  // function's own scope rules.
-  const ASSIGN = (n) => new RegExp(`(?<![\\w.])${esc(n)}\\s*(?:\\*\\*|//|>>|<<|[-+*/%|&^@:])?=(?!=)|(?:^|[;\\n])[ \\t]*(?:[\\w.]+[ \\t]*,[ \\t]*)+${esc(n)}\\b[^\\n=]*=(?!=)|(?:^|[;\\n])[ \\t]*${esc(n)}[ \\t]*,[^\\n=]*=(?!=)|\\bas\\s+${esc(n)}\\b|\\bglobal\\b|\\bnonlocal\\b|\\bdef\\b|\\blambda\\b`, 'g');
+function loopPaths(body, name) {
   // Every loop that binds the name binds only it, over the same list.
-  const binds = [...body.matchAll(/\bfor\s+([^\n:]*?)\s+in\s+/g)].filter((m) => new RegExp(`(?<![\\w.])${esc(name)}\\b`).test(m[1]));
-  if (!binds.length || binds.some((m) => m[1].trim() !== name) || ASSIGN(name).test(body)) return false;
+  const binds = [...body.matchAll(LOOPS)].filter((m) => new RegExp(`(?<![\\w.])${esc(name)}\\b`).test(m[1]));
+  if (!binds.length || binds.some((m) => m[1].trim() !== name) || ASSIGN(name).test(body)) return null;
   const sources = binds.map((m) => body.slice(m.index + m[0].length));
   let list = listAt(sources[0], 0);
-  if (list != null) { if (binds.length > 1) return false; }
+  if (list != null) { if (binds.length > 1) return null; }
   else {
     const src = /^[A-Za-z_]\w*/.exec(sources[0])?.[0];
-    if (!src || sources.some((x) => /^[A-Za-z_]\w*/.exec(x)?.[0] !== src)) return false;
+    if (!src || sources.some((x) => /^[A-Za-z_]\w*/.exec(x)?.[0] !== src)) return null;
     const defs = [...body.matchAll(new RegExp(`(?<![\\w.])${esc(src)}\\s*=(?!=)\\s*`, 'g'))];
     // Defined once, and never added to or changed in place afterwards.
-    if (defs.length !== 1 || [...body.matchAll(ASSIGN(src))].length !== 1) return false;
-    if (new RegExp(`(?<![\\w.])${esc(src)}\\s*(?:\\.\\s*(?:append|extend|insert|__\\w+__)\\b|\\[[^\\]]*\\]\\s*=(?!=))`).test(body)) return false;
+    if (defs.length !== 1 || [...body.matchAll(ASSIGN(src))].length !== 1) return null;
+    if (new RegExp(`(?<![\\w.])${esc(src)}\\s*(?:\\.\\s*(?:append|extend|insert|__\\w+__)\\b|\\[[^\\]]*\\]\\s*=(?!=))`).test(body)) return null;
     list = listAt(body, defs[0].index + defs[0][0].length);
   }
-  return list != null && tempLiterals(list, platform);
+  return list == null ? null : literalPaths(list);
+}
+
+/** The one path a name is given, spelled out («w = Path('/tmp/x')»), if it's given nothing else and no loop binds it; or null. */
+function assignedPath(body, name) {
+  const given = [...body.matchAll(ASSIGN(name))];
+  if (given.length !== 1 || !/^[A-Za-z_]\w*\s*=$/.test(given[0][0])) return null;
+  if ([...body.matchAll(LOOPS)].some((m) => new RegExp(`(?<![\\w.])${esc(name)}\\b`).test(m[1]))) return null;
+  const value = body.slice(given[0].index + given[0][0].length);
+  return /^[ \t]*(?:(?:pathlib\.)?Path\(\s*)?[rRbBuU]?(["'`])([^"'`\n]+)\1\s*\)?(?:\.resolve\(\s*\))?[ \t]*(?:$|[;\n#])/.exec(value)?.[2] ?? null;
+}
+
+/**
+ * What each recursive deletion in the code deletes: `{ path, sure }` per folder, `sure` when it's spelled out in
+ * the call or in the list a loop runs over (enough for a temp folder to go by itself). A path given once to a
+ * variable is only named in the reason; `{ path: null }` where it's known only when the code runs.
+ */
+function codeDeleteTargets(body) {
+  const out = [];
+  for (const m of String(body).matchAll(CODE_DELETE_CALL)) {
+    const after = body.slice(m.index + m[0].length);
+    const arg = /^\s*(?:(?:pathlib\.)?Path\(\s*)?[rRbBuU]?(["'`])([^"'`\n]+)\1/.exec(after);
+    if (arg) { out.push({ path: arg[2], sure: true }); continue; }
+    const name = /^\s*([A-Za-z_]\w*)\s*[,)]/.exec(after)?.[1];
+    const list = name ? loopPaths(body, name) : null;
+    if (list) { out.push(...list.map((p) => ({ path: p, sure: true }))); continue; }
+    out.push({ path: name ? assignedPath(body, name) : null, sure: false });
+  }
+  return out;
 }
 
 /**
@@ -295,14 +324,27 @@ function loopOverTemp(body, name, platform) {
  * or through the variable of a loop over a list of such folders («for p in roots: shutil.rmtree(p)»).
  */
 function codeDeletesOnlyTemp(body, platform) {
-  const calls = [...String(body).matchAll(CODE_DELETE_CALL)];
-  return calls.length > 0 && calls.every((m) => {
-    const after = body.slice(m.index + m[0].length);
-    const arg = /^\s*(?:(?:pathlib\.)?Path\(\s*)?[rRbBuU]?(["'`])([^"'`\n]+)\1/.exec(after);
-    if (arg) return inTemp(arg[2], platform);
-    const name = /^\s*([A-Za-z_]\w*)\s*[,)]/.exec(after)?.[1];
-    return !!name && loopOverTemp(body, name, platform);
-  });
+  const all = codeDeleteTargets(body);
+  return all.length > 0 && all.every((x) => x.sure && inTemp(x.path, platform));
+}
+
+/**
+ * Why code that deletes recursively waits, naming what it deletes (not every path it mentions: a
+ * «shutil.disk_usage('/mnt/c')» next to it deletes nothing); null if every deletion is of a temp folder.
+ * A disk's root or a whole work folder is only yours; the rest the orchestrator decides.
+ */
+function codeDeleteVerdict(body, { roots = [], cwd = null, platform }) {
+  if (!CODE_DELETE.test(body) || codeDeletesOnlyTemp(body, platform)) return null;
+  const what = t('recursive deletion from code');
+  const known = codeDeleteTargets(body).filter((x) => x.path);
+  const full = (p) => (/^(?:[A-Za-z]:[\\/]|\/|~|\\\\)/.test(p) || !cwd ? p : resolveFrom(cwd, p));
+  const root = known.find((x) => isRoot(full(x.path), platform))?.path ?? CODE_ROOT_DELETE.exec(body)?.[2];
+  if (root) return { reason: t("{what} on a disk's root ({path})", { what, path: root }), critical: true, userOnly: true };
+  const whole = known.find((x) => roots.some((r) => inside(r, [full(x.path)], platform)));
+  if (whole) return { reason: t('{what} of a whole work folder ({path})', { what, path: whole.path }), critical: true, userOnly: true };
+  const named = [...new Set(known.filter((x) => !(x.sure && inTemp(x.path, platform))).map((x) => x.path))];
+  if (!named.length) return { reason: t('recursive deletion from code (its target is only known when it runs)'), critical: true };
+  return { reason: t('recursive deletion from code ({path})', { path: named.slice(0, 3).join(', ') + (named.length > 3 ? ', …' : '') }), critical: true };
 }
 
 // «/» is a root on Windows too: through WSL it's the whole Linux disk.
@@ -319,13 +361,15 @@ export function guardRoots({ projectPath, worktreePath, extra = [] }) {
 /** Why a shell command must wait for you, or null. `critical`: it can't be undone (only you decide those). */
 export function checkCommand(command, { roots = [], cwd = null, platform = process.platform } = {}) {
   const whole = String(command ?? '');
-  let formats = false, deletes = false;
+  let formats = false;
   // A heredoc's lines are text going into a file, not commands: «cat >> notes.md <<'EOF'» is judged, its body isn't.
   // Fed to a shell they are commands, judged line by line; fed to an interpreter they are code, judged as code.
-  let rootInCode = false;
+  let codeHold = null; // the weightiest reason the code's own recursive deletions give
+  const weightier = (a, b) => (!a ? b : b?.userOnly && !a.userOnly ? b : a);
   const launched = []; // the strings a program that can start processes may hand to a shell: «subprocess.run('rm -rf x', shell=True)»
   const asCode = (body) => {
-    formats ||= codeFormats(body); deletes ||= CODE_DELETE.test(body) && !codeDeletesOnlyTemp(body, platform); rootInCode ||= CODE_ROOT_DELETE.test(body);
+    formats ||= codeFormats(body);
+    codeHold = weightier(codeHold, codeDeleteVerdict(body, { roots, cwd, platform }));
     if (STARTS_PROCESS.test(body)) for (const m of body.matchAll(/(["'])((?:\\.|(?!\1)[^\\\n])*)\1/g)) if (/\s/.test(m[2])) launched.push(m[2]);
   };
   let flat = whole.replace(HEREDOC, (all, q, tag, tail, body, at) => {
@@ -343,19 +387,22 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
     asCode(body);
     return STARTS_PROCESS.test(body) ? `\n${body}\n${tail}` : `@'\n'@${tail}`;
   });
-  // A one-liner whose recursive deletions only ever reach temp folders it spells out (and that starts no process
-  // of its own): allowed, as the same deletion with rm would be. Any other keeps being read as before.
+  // A one-liner that starts no process of its own is judged as code too, by what its deletions delete: allowed if
+  // they only ever reach temp folders it spells out (as the same deletion with rm would be), and otherwise held
+  // naming those folders, not a path it only reads («shutil.disk_usage('/mnt/c')» is no deletion of C:).
+  // One that can start processes keeps being read word by word, as before.
   flat = flat.replace(INLINE_CODE, (all, q, body) => {
-    if (!CODE_DELETE.test(body) || STARTS_PROCESS.test(body) || !codeDeletesOnlyTemp(body, platform)) return all;
+    if (!CODE_DELETE.test(body) || STARTS_PROCESS.test(body)) return all;
+    codeHold = weightier(codeHold, codeDeleteVerdict(body, { roots, cwd, platform }));
     return all.replace(/shutil\.rmtree|\brimraf\b|fs\.rm(?:Sync)?|Directory\.Delete/g, (w) => `x_${w.replace(/\./g, '_')}`);
   });
   for (const m of whole.matchAll(/@(['"])[ \t]*\r?\n([\s\S]*?)\r?\n\1@/g)) formats ||= codeFormats(m[2]);
   for (const m of whole.matchAll(ONE_LINER)) formats ||= codeFormats(m[1]);
   if (formats) return { reason: t('disk formatting'), critical: true, userOnly: true };
-  if (rootInCode) return { reason: t("recursive deletion from code on a disk's root"), critical: true, userOnly: true };
+  if (codeHold?.userOnly) return codeHold;
   // Deleting from code goes to the orchestrator, but not before the rest of the command is read: what comes after
   // it on the line («; git push --force», «rm -rf /mnt/v») may be only yours.
-  let fromCode = deletes ? { reason: t('recursive deletion from code'), critical: true } : null;
+  let fromCode = codeHold;
   // A command the code hands to a shell that writes outside the project («subprocess.run('… > C:/x', shell=True)»)
   // waits too, if nothing weightier does.
   let launchedHold = null;
@@ -390,6 +437,17 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
     for (const [re, why] of DESTRUCTIVE) {
       if (!re.test(part)) continue;
       const paths = absolutePaths(part);
+      if (why === 'recursive deletion from code') {
+        // Code read word by word (it can start processes of its own): what it deletes is named when it can be
+        // known. A disk's root the command only mentions still waits for you, said as what it is.
+        const v = codeDeleteVerdict(part, { roots, cwd: from, platform });
+        if (v?.userOnly) return v;
+        const named = paths.find((p) => isRoot(p, platform));
+        if (named) return { reason: t("recursive deletion from code in a command that also names a disk's root ({path})", { path: named }), critical: true, userOnly: true };
+        const whole = paths.find((p) => roots.some((r) => inside(r, [p], platform)));
+        if (whole) return { reason: t('{what} of a whole work folder ({path})', { what: t(why), path: whole }), critical: true, userOnly: true };
+        return v ?? { reason: t(why), critical: true };
+      }
       const root = paths.find((p) => isRoot(p, platform));
       if (root) return { reason: t("{what} on a disk's root ({path})", { what: t(why), path: root }), critical: true, userOnly: true };
       // The project or a whole work folder (or what holds them): only you.

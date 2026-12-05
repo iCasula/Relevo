@@ -35,6 +35,14 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 
 - Unused helpers in the desktop page and the Mac app.
 
+### Fixed
+
+- **A deletion run from code is held for what it deletes.** A `python -c` that removed a folder under `/tmp`
+  while only reading a disk root (to check free space, say) went to you as a deletion on that disk's root, and
+  was denied when nobody answered. Now the notice names the folder the code removes and the orchestrator
+  decides it; a root or a whole work folder that the code really removes still goes to you, and a target that
+  is only known when the code runs is said so.
+
 ## 0.7.81 — 2026-12-04
 
 - You choose what notifies you, per host: a switch per kind of notification in Settings (iPhone and desktop).
