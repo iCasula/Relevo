@@ -255,10 +255,16 @@ function onEvent(ev) {
 
 // MARK: - Formatters (MainView.swift Formatters, TokenUsage.swift)
 
-const nf1 = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 1, minimumFractionDigits: 1 });
-const nf0 = new Intl.NumberFormat('es-ES', { maximumFractionDigits: 0 });
+// Numbers in the language in use: «4.2k» and «$1.25» in English, «4,2k» and «$1,25» in Spanish.
+const formats = new Map();
+const nf = (opts) => {
+  const key = `${locale()}|${JSON.stringify(opts)}`;
+  return formats.get(key) ?? formats.set(key, new Intl.NumberFormat(locale(), opts)).get(key);
+};
+const nf1 = { format: (v) => nf({ maximumFractionDigits: 1, minimumFractionDigits: 1 }).format(v) };
+const nf0 = { format: (v) => nf({ maximumFractionDigits: 0 }).format(v) };
 
-/** 950 · 4,2k · 12k · 350k · 4,2M */
+/** 950 · 4.2k · 12k · 350k · 4.2M */
 export function shortTokens(n) {
   n = Math.round(n || 0);
   if (n < 1000) return String(n);
@@ -266,13 +272,14 @@ export function shortTokens(n) {
   if (n < 1_000_000) return `${nf0.format(n / 1000)}k`;
   return `${nf1.format(n / 1_000_000)}M`;
 }
-/** $0,042 · $1,25 · $120 */
+/** $0.042 · $1.25 · $120 */
 export function usd(v) {
   v = v || 0;
   const digits = v < 0.1 ? 3 : v < 100 ? 2 : 0;
-  return `$${new Intl.NumberFormat('es-ES', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v)}`;
+  return `$${nf({ minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v)}`;
 }
-export const pct = (v) => `${Math.round(v)} %`;
+/** «42%» in English, «42 %» in Spanish. */
+export const pct = (v) => (language() === 'es' ? `${Math.round(v)} %` : `${Math.round(v)}%`);
 export const grouped = (n) => new Intl.NumberFormat(locale()).format(Math.round(n || 0));
 
 /** "available now" · "at 14:30" · "tomorrow 9:00" · "Mon 9:00" · "17 Nov 2026, 14:30" */

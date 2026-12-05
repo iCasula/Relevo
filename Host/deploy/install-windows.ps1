@@ -2,7 +2,7 @@
 <#
 .SYNOPSIS
   Installs or updates relevo-host on this Windows PC, as a scheduled task that starts when you sign in and
-  runs as you, hidden, so the agents use your logins and your projects. With -SinSesion it starts with Windows
+  runs as you, hidden, so the agents use your logins and your projects. With -NoSession it starts with Windows
   instead, before anyone signs in; but then Antigravity (agy) can't run terminal commands (they fail with
   -1073741502: a session without a desktop can't give them a console).
 
@@ -11,7 +11,7 @@
   with UAC: right-click PowerShell › Run as administrator). Administrator rights are needed once, for the
   firewall rule and for a task that starts without a session.
 
-    powershell -ExecutionPolicy Bypass -File Host\deploy\install-windows.ps1 [-Projects <folder>] [-Base <folder>] [-Name <name>] [-Port 47820] [-SinSesion]
+    powershell -ExecutionPolicy Bypass -File Host\deploy\install-windows.ps1 [-Projects <folder>] [-Base <folder>] [-Name <name>] [-Port 47820] [-NoSession]
     powershell -ExecutionPolicy Bypass -File Host\deploy\install-windows.ps1 -Uninstall
 
   <Base>\app          the program (a few files)
@@ -28,18 +28,23 @@ param(
   [string]$Base = (Join-Path $env:LOCALAPPDATA 'RelevoHost'),
   [string]$Name = $env:COMPUTERNAME,
   [int]$Port = 47820,
-  [switch]$SinSesion,
+  [Alias('SinSesion')][switch]$NoSession,
   [switch]$Uninstall
 )
 $ErrorActionPreference = 'Stop'
 $TaskName = 'Relevo host'
+# Messages in Spanish on a Spanish Windows, in English otherwise.
+$Spanish = (Get-UICulture).TwoLetterISOLanguageName -eq 'es'
+function L([string]$en, [string]$es) { if ($Spanish) { $es } else { $en } }
+$missing = L 'not found' 'no encontrado'
+$missingBash = L 'not found (Claude Code needs it)' 'no encontrado (Claude Code lo necesita)'
 # Absolute paths: the task, host.env and .NET calls don't resolve them against this terminal's folder.
 $Base = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Base)
 $Projects = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($Projects)
 
 $identity = [Security.Principal.WindowsIdentity]::GetCurrent()
 if (-not ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)) {
-  throw 'Abre PowerShell como administrador: hace falta para la regla del firewall y para la tarea que arranca con Windows.'
+  throw (L 'Open PowerShell as administrator: it is needed for the firewall rule and for the task that starts with Windows.' 'Abre PowerShell como administrador: hace falta para la regla del firewall y para la tarea que arranca con Windows.')
 }
 
 function Remove-FromUserPath([string]$dir) {
@@ -69,15 +74,15 @@ if ($Uninstall) {
   $shortcuts | Where-Object { Test-Path $_ } | Remove-Item -Force
   Get-NetFirewallRule -DisplayName $TaskName -ErrorAction SilentlyContinue | Remove-NetFirewallRule
   Remove-FromUserPath $Base
-  Write-Host "Quitados la tarea, la regla del firewall, la entrada del PATH y los accesos directos. Los datos siguen en $Base."
+  Write-Host (L "Removed the task, the firewall rule, the PATH entry and the shortcuts. The data is still in $Base." "Quitados la tarea, la regla del firewall, la entrada del PATH y los accesos directos. Los datos siguen en $Base.")
   return
 }
 
 # Node 20 or newer (fetch, fs.statfs); no npm install, the program has no dependencies.
 $node = (Get-Command node -CommandType Application -ErrorAction SilentlyContinue | Select-Object -First 1).Source
-if (-not $node) { throw 'No encuentro Node.js. Instálalo (versión 20 o posterior), por ejemplo: winget install OpenJS.NodeJS.LTS' }
+if (-not $node) { throw (L 'Node.js was not found. Install it (version 20 or later), for example: winget install OpenJS.NodeJS.LTS' 'No encuentro Node.js. Instálalo (versión 20 o posterior), por ejemplo: winget install OpenJS.NodeJS.LTS') }
 $major = [int](& $node -p "process.versions.node.split('.')[0]")
-if ($major -lt 20) { throw "Node $major es demasiado antiguo: hace falta la versión 20 o posterior." }
+if ($major -lt 20) { throw (L "Node $major is too old: version 20 or later is needed." "Node $major es demasiado antiguo: hace falta la versión 20 o posterior.") }
 
 $here = Split-Path -Parent $PSScriptRoot
 $app = Join-Path $Base 'app'
@@ -147,7 +152,7 @@ Get-NetFirewallRule -DisplayName $TaskName -ErrorAction SilentlyContinue | Remov
 New-NetFirewallRule -DisplayName $TaskName -Direction Inbound -Action Allow -Protocol TCP -LocalPort $Port -Profile Private, Domain | Out-Null
 
 # relevo-host supervises its own worker (restarts after an update or a crash); the task restarts the supervisor.
-if ($SinSesion) {
+if ($NoSession) {
   # S4U: runs as you without storing your password and without a window; starts with Windows. Its session has
   # no desktop, so agy's terminal commands fail there (Claude's and Codex's work).
   $action = New-ScheduledTaskAction -Execute $node -Argument "`"$app\relevo-host.mjs`" serve" -WorkingDirectory $Base
@@ -185,23 +190,23 @@ foreach ($path in $shortcuts) {
   $link = $shell.CreateShortcut($path)
   if ($edge) { $link.TargetPath = $edge; $link.Arguments = "--app=$appUrl" } else { $link.TargetPath = $appUrl }
   $link.IconLocation = Join-Path $app 'ui\relevo.ico'
-  $link.Description = 'Relevo: tus agentes en este PC y en tus otros hosts'
+  $link.Description = (L 'Relevo: your agents on this PC and on your other hosts' 'Relevo: tus agentes en este PC y en tus otros hosts')
   $link.Save()
 }
 Start-Sleep -Seconds 4
 
 $log = Join-Path $data 'logs\host.log'
 Write-Host ''
-Write-Host "Tarea «$TaskName»: $((Get-ScheduledTask -TaskName $TaskName).State)"
+Write-Host (L "Task «$TaskName»: $((Get-ScheduledTask -TaskName $TaskName).State)" "Tarea «$TaskName»: $((Get-ScheduledTask -TaskName $TaskName).State)")
 if (Test-Path $log) { Get-Content $log -Tail 4 }
 Write-Host ''
-Write-Host "Claude: $(if ($claude) { $claude } else { 'no encontrado' })   Codex: $(if ($codex) { $codex } else { 'no encontrado' })   Git Bash: $(if ($bash) { $bash } else { 'no encontrado (Claude Code lo necesita)' })"
+Write-Host "Claude: $(if ($claude) { $claude } else { $missing })   Codex: $(if ($codex) { $codex } else { $missing })   Git Bash: $(if ($bash) { $bash } else { $missingBash })"
 Write-Host ''
-Write-Host 'En una terminal nueva (para que coja el PATH), inicia sesión en cada agente para este host:'
+Write-Host (L 'In a new terminal (so that it picks up the PATH), sign in to each agent for this host:' 'En una terminal nueva (para que coja el PATH), inicia sesión en cada agente para este host:')
 Write-Host '  relevo-host login claude'
 Write-Host '  relevo-host login codex'
 Write-Host ''
-Write-Host 'La app: «Relevo» en el menú Inicio y en el escritorio (o «relevo-host app»).'
+Write-Host (L 'The app: «Relevo» in the Start menu and on the desktop (or «relevo-host app»).' 'La app: «Relevo» en el menú Inicio y en el escritorio (o «relevo-host app»).')
 Write-Host ''
-Write-Host 'Enlace de vinculación (ábrelo en el iPhone o pégalo en Relevo Companion; no lo compartas):'
+Write-Host (L 'Pairing link (open it on the iPhone or paste it in Relevo Companion; do not share it):' 'Enlace de vinculación (ábrelo en el iPhone o pégalo en Relevo Companion; no lo compartas):')
 & $node (Join-Path $app 'relevo-host.mjs') pair

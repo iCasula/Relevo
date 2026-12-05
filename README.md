@@ -114,7 +114,7 @@ node Host/relevo-host.mjs app --url   # open the link it prints in your browser
 
 ### Windows
 
-Download **`Instalar-Relevo.cmd`** from the [latest release](https://github.com/iCasula/Relevo/releases/latest)
+Download **`Install-Relevo.cmd`** from the [latest release](https://github.com/iCasula/Relevo/releases/latest)
 and open it. It installs the host as a service and the desktop app, and offers to install Node.js if it's
 missing.
 

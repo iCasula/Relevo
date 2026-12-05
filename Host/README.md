@@ -141,7 +141,7 @@ journalctl --user -u relevo-host -f
 
 ## Install or update (Windows)
 
-The simplest way: download **`Instalar-Relevo.cmd`** from the repository's latest
+The simplest way: download **`Install-Relevo.cmd`** from the repository's latest
 [release](https://github.com/iCasula/Relevo/releases/latest) and open it. It asks for administrator rights,
 offers to install Node.js with winget if it's missing, downloads the newest release and runs the installer
 below (asking for your projects folder the first time). SmartScreen may warn about a downloaded script: «Más
@@ -223,7 +223,7 @@ is installed.
   or `tar` needed; each file replaces the old one only once downloaded.
 - To publish a version: bump `Host/VERSION`, commit, push a tag (`git tag v1.2.3 && git push origin v1.2.3`),
   wait for the `Release` workflow (tests, then the release with the archive, the manifest,
-  `Instalar-Relevo.cmd` and a zip of `Host/`), and sign it: `node Host/deploy/release.mjs sign v1.2.3`. That
+  `Install-Relevo.cmd` and a zip of `Host/`), and sign it: `node Host/deploy/release.mjs sign v1.2.3`. That
   checks the published files against your local tag before signing and uploads `manifest.sig`; until then
   installed hosts don't see the release.
 

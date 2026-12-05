@@ -36,17 +36,17 @@ jobs:
           mkdir -p dist/zip/relevo-host
           cp -R Host/relevo-host.mjs Host/lib Host/ui Host/deploy Host/VERSION Host/README.md dist/zip/relevo-host/
           (cd dist/zip && zip -qr "../Relevo-Host-${GITHUB_REF_NAME}.zip" relevo-host)
-          cp Host/deploy/Instalar-Relevo.cmd dist/
+          cp Host/deploy/Install-Relevo.cmd dist/
 
       - name: Publish
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           cat > notes.md <<NOTES
-          **Windows:** download \`Instalar-Relevo.cmd\` and open it (double-click). It installs Relevo as a service together with the desktop app, and asks for administrator rights. If Windows says it protected your PC, choose "More info" › "Run anyway".
+          **Windows:** download \`Install-Relevo.cmd\` and open it (double-click). It installs Relevo as a service together with the desktop app, and asks for administrator rights. If Windows says it protected your PC, choose "More info" › "Run anyway".
 
           **Already installed:** the app tells you about the new version (Hosts › Actualizaciones), or run \`relevo-host update\`. A release is installed only once it is signed (\`manifest.sig\`).
           NOTES
-          gh release create "$GITHUB_REF_NAME" dist/Instalar-Relevo.cmd "dist/Relevo-Host-${GITHUB_REF_NAME}.zip" \
+          gh release create "$GITHUB_REF_NAME" dist/Install-Relevo.cmd "dist/Relevo-Host-${GITHUB_REF_NAME}.zip" \
             "dist/relevo-host-${GITHUB_REF_NAME}.tar.gz" dist/manifest.json \
             --title "Relevo ${GITHUB_REF_NAME}" --notes-file notes.md --generate-notes
