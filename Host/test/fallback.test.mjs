@@ -21,7 +21,7 @@ function stand(accounts, extra = {}) {
     select(t, accountId, model, carryOn, auto) { selects.push({ accountId, model, auto }); t.accountId = accountId; t.model = model; },
     _clearLimitTimers() {}, ...extra,
   };
-  for (const k of ['_carriedEffort', '_outOfQuota', '_account', '_exhausted', '_used', '_usableTarget', '_limitedUntil', '_noteLimit', '_smartTarget', '_planTarget', '_onLimit', '_preTurnSwitch', '_relayNow', '_waitForQuota', '_checkQuotaBack', '_limitAction']) h[k] = P[k];
+  for (const k of ['_carriedEffort', '_outOfQuota', '_account', '_exhausted', '_used', '_usableTarget', '_extraSubscription', '_limitedUntil', '_noteLimit', '_smartTarget', '_planTarget', '_onLimit', '_preTurnSwitch', '_relayNow', '_waitForQuota', '_checkQuotaBack', '_limitAction']) h[k] = P[k];
   return { h, notices, selects };
 }
 const acct = (id, kind, models, percent = 10) => ({ id, kind, name: id, models: models.map((m) => ({ id: m, name: m })), defaultModel: models[0], status: { loggedIn: true, windows: [{ percent }] } });

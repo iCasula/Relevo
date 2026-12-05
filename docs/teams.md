@@ -5,7 +5,9 @@ agent. You give the team a goal; the orchestrator breaks it into milestones and 
 the results and asks you only when it needs you.
 
 Teams run on a [Relevo host](../Host/README.md) and work with any agent it supports (Claude Code, Codex,
-Antigravity, ACP agents), because they only need text in and text out. You can mix providers in one team.
+Antigravity, ACP agents), because they only need text in and text out. You can mix providers in one team, with
+one subscription of each: a team is a way to share out and coordinate work, not to add up several accounts of
+the same provider.
 
 ```mermaid
 flowchart TD

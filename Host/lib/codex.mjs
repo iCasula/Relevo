@@ -446,6 +446,7 @@ export async function codexProbe({ bin, env, cwd }) {
       status.loggedIn = true;
       status.email = acc.result.account.email ?? null;
       status.plan = keyed ? 'API de OpenAI · pago por uso' : planName(acc.result.account.planType);
+      if (keyed) status.payPerUse = true;
       // OpenAI doesn't tell an API key its balance: what it spent is in Uso (estimated from the tokens).
       if (keyed) status.note = 'Sin límites de 5 h ni semanales: cada token se cobra. OpenAI no da el saldo a una API key; el gasto estimado está en Uso y en esta ficha.';
     } else {

@@ -206,10 +206,15 @@ switch (command) {
       console.error(`Unknown subscription: ${want || '(none)'}. Available: ${loginable.map((a) => `${a.provider} («${a.name}»)`).join(', ') || 'none'}`);
       process.exit(2);
     }
+    const second = host._secondSubscription(account);
+    if (second) {
+      console.error(`${account.name}: Relevo runs one subscription per provider, and «${second.name}» is already this host's. Plan limits are meant for one person's ordinary use.`);
+      process.exit(2);
+    }
     fs.mkdirSync(account.home, { recursive: true });
     if (!account.bin) { console.error(`${account.name}: program not found (set its path in Ajustes › Suscripciones › Programa).`); process.exit(1); }
     console.log(`${account.name} login for this host (${account.home}).`);
-    if (account.loginInTerminal) console.log('Open the link it shows, sign in, and paste the code here if it asks for one. This window closes the program on its own once the session is saved.');
+    if (account.loginInTerminal) console.log('Open the link it shows, sign in, and paste the code here if it asks for one. The sign-in happens between you and the provider: Relevo only starts its program.');
     const child = spawnCLI(account.bin, account.loginArgs, { env: account.env, stdio: 'inherit' });
     child.on('error', (e) => { console.error(e.message); process.exit(1); });
     // agy never exits after signing in: done when its login file is written.

@@ -12,6 +12,9 @@ each part, and what a change needs before it is merged.
   transcripts of real sessions. Tests and screenshots use made-up examples.
 - **Behaviour first.** Say what changes for the person using Relevo, in the commit message and in the pull
   request.
+- **Stay within providers' terms.** Relevo shares out and coordinates work. No change may let it run more than
+  one subscription of a provider, handle a provider's credentials or sign-in codes, modify a provider's CLI, or
+  otherwise get around a provider's limits. See [Responsible use](README.md#responsible-use).
 
 ## Repository layout
 

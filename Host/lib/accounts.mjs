@@ -1,5 +1,5 @@
-// Subscriptions this host can run, several per provider (each with its own sign-in folder), as on the Mac:
-// Claude and Codex with their CLI logins; pay-per-use APIs compatible with Anthropic driven through Claude
+// Accounts this host can run: one subscription per provider (Claude, Codex and Antigravity with their CLI
+// logins, each in its own sign-in folder); pay-per-use APIs compatible with Anthropic driven through Claude
 // Code (DeepSeek, Anthropic, or any other); and ACP agents (Gemini CLI, or any other).
 
 import path from 'node:path';
@@ -45,6 +45,22 @@ export const ACP_PRESETS = {
 };
 
 export const TYPES = ['claude', 'codex', 'antigravity', 'api', 'acp'];
+
+/** Providers whose accounts sign in with a subscription plan. The rest pay per use or keep their own login. */
+export const SUBSCRIPTION_TYPES = new Set(['claude', 'codex', 'antigravity']);
+
+/**
+ * Whether an account signs in with a provider's subscription plan. A Codex account signed in with an OpenAI API
+ * key pays per use, so it isn't one. Takes a stored definition or a runtime account.
+ *
+ * Relevo runs one subscription per provider: a plan's limits are meant for one person's ordinary use, and work
+ * is never spread over two subscriptions of the same provider to add them up.
+ */
+export function isSubscription(account) {
+  const def = account?.def ?? account;
+  if (!def || !SUBSCRIPTION_TYPES.has(def.type)) return false;
+  return !(def.keyLogin || account?.status?.payPerUse);
+}
 const GEMINI_MODELS = ['high', 'medium', 'low'].map((e) => ({ id: `gemini-3.8-flash-${e}`, name: `Gemini 3.8 Flash (${e[0].toUpperCase()}${e.slice(1)})`, efforts: ['low', 'medium', 'high'] }));
 
 /**
@@ -58,12 +74,16 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
   switch (def.type) {
     case 'claude':
       return { ...base, kind: 'claude', agentName: 'Claude Code', symbol: 'asterisk', tint: '#D97857', Session: ClaudeSession, probe: claudeProbe,
-        bin: bins.claude, env: { ...agentEnv, CLAUDE_CONFIG_DIR: home }, home, models: CLAUDE_MODELS, loginArgs: ['auth', 'login'] };
+        bin: bins.claude, env: { ...agentEnv, CLAUDE_CONFIG_DIR: home }, home, models: CLAUDE_MODELS, loginArgs: ['auth', 'login'],
+        // Signing in to a Claude account happens only in Claude Code's own flow, in a terminal on the host: Relevo
+        // never sees, relays or stores the sign-in code or the credentials.
+        loginInTerminal: true };
     case 'codex':
       return { ...base, kind: 'codex', agentName: 'Codex', symbol: 'hexagon', tint: '#12A380', Session: CodexSession, probe: codexProbe,
         bin: bins.codex, env: { ...agentEnv, CODEX_HOME: home }, home, models: [{ id: 'default', name: 'Predeterminado' }], loginArgs: ['login', '--device-auth'] };
     case 'antigravity': {
-      // The first Gemini account uses your own agy login; others get their own HOME (another Google login).
+      // The Gemini account uses your own agy login. (`isolated`: a second Google login from before Relevo allowed
+      // one subscription per provider; it keeps its own HOME.)
       const agyHome = def.isolated ? home : os.homedir();
       const started = () => { try { return fs.statSync(tokenFile(agyHome)).mtimeMs; } catch { return 0; } };
       return { ...base, kind: 'gemini', agentName: 'Antigravity', symbol: 'sparkle', tint: '#4585F5', Session: AntigravitySession,

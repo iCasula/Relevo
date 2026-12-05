@@ -8,6 +8,12 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 
 ### Changed
 
+- **One subscription per provider.** The host refuses a second subscription of the same provider, and never
+  starts a turn on one or moves work to one that exists from before. Pay-per-use API keys can still be added
+  next to a subscription.
+- **A Claude account signs in only in Claude Code's own flow**, in a terminal on the host: the apps show the
+  command to run. Nothing typed in an app is passed to a CLI's sign-in any more.
+- The project is released under the MIT License.
 - The repository's documentation was reorganised: a short README, and separate pages for the architecture,
   teams, the Mac app and the iPhone app.
 - Added contribution, security and conduct guidelines, issue and pull request templates, third-party notices

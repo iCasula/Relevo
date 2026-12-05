@@ -89,6 +89,10 @@ The alternatives don't fit:
 A second, simpler use: thread titles and commit messages come from a one-shot `claude -p --model haiku`
 (`Host/lib/quick.mjs`).
 
+One thing to watch: Claude Code's documentation says that `--bare` will become the default for `-p` in a future
+release, and bare mode doesn't use a subscription sign-in. Relevo will have to follow that change when it
+arrives.
+
 ## Threads and handoffs
 
 - A **project** is a folder. A **thread** is a conversation in a project, optionally in its own git worktree.
@@ -106,6 +110,21 @@ A second, simpler use: thread titles and commit messages come from a one-shot `c
 
 Several agents on one project, coordinated by an orchestrator agent that hands out tasks. See
 [Teams of agents](teams.md).
+
+## Staying within providers' terms
+
+Relevo shares out and coordinates work. It is designed so that it can't be used to get around a provider's
+limits or to handle its credentials:
+
+- **One subscription per provider.** `isSubscription` in `Host/lib/accounts.mjs` says which accounts sign in
+  with a plan. The host refuses to add or sign in a second one of the same provider, and never starts a turn on
+  one or moves work to one (`_extraSubscription` in `Host/lib/host.mjs`). Pay-per-use API keys don't count.
+- **Unmodified official CLIs.** Each agent is the provider's own program, started as published.
+- **Sign-in outside Relevo.** A Claude account signs in only in Claude Code's own flow, in a terminal on the
+  host (`relevo-host login claude`). Nothing typed in an app is passed to a CLI's sign-in, and Relevo doesn't
+  read, store or refresh any provider's credentials.
+- **Limits are respected.** A thread that reaches a limit waits, or continues with a different provider or an
+  API key. It is never moved to another subscription of the same provider.
 
 ## Safety
 

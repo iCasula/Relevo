@@ -265,7 +265,7 @@ function addAccountMenu(anchor, hostId, state, redraw) {
       if (!/^sk-/.test(key)) { $('[data-err]').textContent = 'Una API key de OpenAI empieza por sk-'; return; }
       $('[data-yes]').disabled = true;
       $('[data-yes]').innerHTML = '<span class="spinner"></span> Iniciando sesión…';
-      const r = await request(hostId, { addAccount: { account: { type: 'codex', name: $('[data-name]').value.trim() || 'Codex API' } } });
+      const r = await request(hostId, { addAccount: { account: { type: 'codex', keyLogin: true, name: $('[data-name]').value.trim() || 'Codex API' } } });
       if (!r.ok) { $('[data-err]').textContent = r.error; $('[data-yes]').disabled = false; $('[data-yes]').textContent = 'Añadir'; return; }
       const k = await request(hostId, { loginWithKey: { accountId: r.accountId, key } });
       state.account = r.accountId;
@@ -541,22 +541,21 @@ export function openLogin(hostId, accountId) {
   let finished = false;
   const s = openSheet({ width: 620, onClose: () => { app.logins.delete(requestId); app.requests.delete(requestId); if (!finished) sendTo(hostId, { loginCancel: { requestId } }); }, body: `
     <div class="sheet-title">Iniciar sesión en ${esc(account?.name ?? 'la suscripción')}</div>
-    <div class="sheet-sub" data-intro>Abre el enlace, entra con tu cuenta y, si te muestra un código, pégalo abajo. La sesión queda guardada en ${esc(nameOf(host(hostId)))}.</div>
+    <div class="sheet-sub" data-intro>Abre el enlace y entra con tu cuenta en la página del proveedor; si te pide un código, es el que aparece abajo. La sesión queda guardada en ${esc(nameOf(host(hostId)))}.</div>
     <div class="sheet-buttons" data-link-row><button class="btn primary" data-open disabled>Abrir el enlace</button><button class="btn" data-copy disabled>Copiar enlace</button></div>
     <div class="sheet-buttons" data-state-row><span class="caption grow" data-state>Arrancando…</span></div>
     <pre class="out-log" data-out style="min-height:120px;max-height:240px;white-space:pre-wrap"></pre>
-    <div class="sheet-buttons" data-code-row><input class="field-input grow mono" data-code placeholder="Código (si te lo pide)" autocomplete="off"><button class="btn" data-send>Enviar</button></div>
     <div class="sheet-buttons"><span class="grow"></span><button class="btn" data-close>Cerrar</button></div>` });
   const $ = (q) => s.el.querySelector(q);
   let output = '', link = null;
   app.logins.set(requestId, (m) => {
     if (m.terminal) {
-      // agy only signs in from a real terminal: the command to run on that machine, and this sheet waits.
-      $('[data-intro]').innerHTML = `${esc(account?.agentName ?? 'Este agente')} solo inicia sesión desde una terminal. En <b>${esc(nameOf(host(hostId)))}</b>, abre ${host(hostId)?.data.snapshot?.hostPlatform === 'win32' ? 'PowerShell' : 'una terminal'} y ejecuta:`;
+      // Claude Code and agy sign in from a terminal on the host, in their own flow: the command to run there, and
+      // this sheet waits. Nothing of the sign-in passes through Relevo.
+      $('[data-intro]').innerHTML = `${esc(account?.agentName ?? 'Este agente')} inicia sesión en su propio programa, desde una terminal. En <b>${esc(nameOf(host(hostId)))}</b>, abre ${host(hostId)?.data.snapshot?.hostPlatform === 'win32' ? 'PowerShell' : 'una terminal'} y ejecuta:`;
       $('[data-link-row]').innerHTML = `<code class="term-cmd grow">${esc(m.terminal)}</code><button class="btn primary" data-copy-cmd>Copiar</button>`;
       $('[data-copy-cmd]').onclick = () => copyText(m.terminal, 'Comando copiado');
-      $('[data-out]').textContent = 'Abre el enlace que te muestre, entra con tu cuenta de Google y, si te da un código, pégalo en esa terminal. Cuando la sesión quede guardada se cierra sola y esta ventana también.';
-      $('[data-code-row]').remove();
+      $('[data-out]').textContent = 'Abre el enlace que te muestre, entra con tu cuenta y, si te da un código, pégalo en esa terminal. Cuando la sesión quede guardada, esta ventana se cierra sola.';
       $('[data-state-row]').innerHTML = '<span class="spinner" data-spin></span><span class="caption grow" data-state>Esperando a que inicies sesión en la terminal…</span>';
       return;
     }
@@ -583,9 +582,6 @@ export function openLogin(hostId, accountId) {
   $('[data-open]').onclick = () => window.open(link, '_blank', 'noopener');
   $('[data-copy]').onclick = () => copyText(link, 'Enlace copiado');
   $('[data-close]').onclick = s.close;
-  const sendCode = () => { const v = $('[data-code]').value.trim(); if (!v) return; sendTo(hostId, { loginInput: { requestId, text: v } }); $('[data-code]').value = ''; $('[data-state]').textContent = 'Código enviado…'; };
-  $('[data-send]').onclick = sendCode;
-  $('[data-code]').onkeydown = (e) => { if (e.key === 'Enter') sendCode(); };
   sendTo(hostId, { login: { requestId, accountId } });
 }
 

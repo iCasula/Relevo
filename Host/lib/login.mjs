@@ -1,6 +1,8 @@
-// Signing in to an agent from any client (the desktop app, the iPhone) instead of a terminal on the host:
-// the CLI's login runs with its output streamed to the client, which shows the link to open and sends back
-// what it asks for (Claude: the code shown after signing in; Codex: nothing, it uses a device code).
+// Signing in to an agent from a client (the desktop app, the iPhone) instead of a terminal on the host, for
+// CLIs that sign in with a device code (Codex): the CLI's login runs here with its output streamed to the
+// client, which shows the link to open and the code to type on the provider's own page. Nothing goes the other
+// way: no code or credential typed in a client is passed to a CLI. Claude Code signs in only in its own flow in
+// a terminal on the host (see `_terminalLogin` in host.mjs).
 
 import { EventEmitter } from 'node:events';
 import { spawnCLI, killTree } from './platform.mjs';
@@ -14,7 +16,7 @@ export class LoginSession extends EventEmitter {
     this.output = '';
     this.done = false;
     // No browser to open from a service: the link goes to the client instead.
-    this.proc = spawnCLI(bin, args, { env: { ...env, BROWSER: 'none' }, cwd, stdio: ['pipe', 'pipe', 'pipe'] });
+    this.proc = spawnCLI(bin, args, { env: { ...env, BROWSER: 'none' }, cwd, stdio: ['ignore', 'pipe', 'pipe'] });
     const onData = (d) => {
       const text = d.toString().replace(ANSI, '').replace(/\r(?!\n)/g, '\n');
       this.output = (this.output + text).slice(-16_000);
@@ -22,7 +24,6 @@ export class LoginSession extends EventEmitter {
     };
     this.proc.stdout.on('data', onData);
     this.proc.stderr.on('data', onData);
-    this.proc.stdin.on('error', () => {});
     this.proc.on('error', (e) => this._finish(false, e.message));
     this.proc.on('exit', (code) => this._finish(code === 0, code === 0 ? null : `El inicio de sesión terminó con código ${code}`));
     this.timer = setTimeout(() => { this.cancel(); }, TIMEOUT_MS);
@@ -30,10 +31,6 @@ export class LoginSession extends EventEmitter {
       const since = Date.now();
       this.poll = setInterval(() => { if (doneWhen(since)) { killTree(this.proc); this._finish(true, null); } }, 1500);
     }
-  }
-
-  input(text) {
-    if (!this.done && this.proc.stdin.writable) this.proc.stdin.write(`${String(text).trim()}\n`);
   }
 
   cancel() {

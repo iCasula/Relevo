@@ -22,8 +22,9 @@ Relevo runs AI agents on your machine, so it is built around a few rules. More d
 
 - **No cloud service.** Clients connect straight to your host. Traffic is encrypted with TLS using a key shared
   at pairing; a device that wasn't paired can't complete the handshake.
-- **No provider tokens.** Relevo drives each provider's official CLI with your own sign-in. It doesn't read,
-  store or refresh the providers' credentials.
+- **No provider credentials.** Relevo starts each provider's official CLI, unmodified. You sign in to a Claude
+  account in Claude Code's own flow, in a terminal on the host; Relevo doesn't see, store, relay or refresh
+  credentials, sign-in codes or session tokens.
 - **A guard for what can't be undone.** Mass deletions, destructive git commands, formatting disks and writes
   outside the project wait for a decision, whatever the permission mode.
 - **Signed updates.** Hosts install only releases whose manifest has a valid ed25519 signature. The private key

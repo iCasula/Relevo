@@ -18,11 +18,14 @@ The interface is in Spanish, so menu and button names below appear as they are o
   (`codex app-server`), **Google Antigravity** (`agy`), pay-per-use APIs compatible with Anthropic driven
   through Claude Code (DeepSeek with its balance, the Anthropic API, or any other URL) and **ACP agents**
   (Gemini CLI, DeepSeek Harness with `dsh --profile acp`, or any command).
-- Several subscriptions per provider, each with its own sign-in folder. They are added, edited and removed from
+- **One subscription per provider**, in its own sign-in folder, plus any pay-per-use API keys. The host refuses
+  a second subscription of the same provider: a plan's limits are meant for one person's ordinary use, and work
+  is never spread over two accounts of one provider to add them up. Accounts are added, edited and removed from
   the apps; keys stay on the host.
-- Signing in to each agent from the apps (the link to open and the code to paste, no terminal). Antigravity only
-  signs in from a real terminal: the app shows `relevo-host login antigravity` to run on the host and finishes
-  on its own once `agy` saves the session.
+- **Sign-in happens in the provider's own flow.** Claude Code and Antigravity sign in from a terminal on the
+  host: the app shows the command to run there (`relevo-host login claude`) and finishes on its own once the
+  session is saved. Codex signs in with a device code: the app shows the link and the code to type on OpenAI's
+  page. Nothing typed in an app is passed to a CLI's sign-in, and Relevo never sees or stores the credentials.
 - The agents' programs are looked for in PATH, the user's and machine's PATH in the Windows registry and the
   usual install folders, again on every check (no restart after installing one), or set by hand in Ajustes ›
   Suscripciones › Programa.
@@ -128,7 +131,7 @@ Host/deploy/install.sh user@server /path/on/a/data/disk/relevo-host /path/to/pro
 Then on the server:
 
 ```sh
-relevo-host login claude   # Claude Code sign-in for this host (its own config folder)
+relevo-host login claude   # Claude Code's own sign-in for this host (its own config folder)
 relevo-host login codex    # ChatGPT sign-in for Codex with a device code (no browser needed on the server)
 relevo-host pair     # pairing link: open it on the iPhone, paste it in the app, or turn it into a QR code
 relevo-host status   # login, plan, limits and models, without calling a model
@@ -183,8 +186,8 @@ reasoning, permission mode, what to do when the quota runs out, queue, stop and 
 suggestions, limits of every account, and Windows notifications when a thread finishes or needs you. Also:
 thread search; projects added from any folder (a folder browser over the host's disks) or created, and
 removed; the projects folder, default subscription and permissions, what to do when the quota runs out, how
-many agents at once and AI titles, in Ajustes; signing in to each agent (the link to open and the code to
-paste, no terminal); «Cambios» with each file's diff, commit and push and a message written with AI;
+many agents at once and AI titles, in Ajustes; starting each agent's sign-in (the command to run on the host,
+or the link and device code); «Cambios» with each file's diff, commit and push and a message written with AI;
 «Consumo» per thread and per period, model and thread; images the agents mention; older history; several
 agents on the same task at once (Comparar agentes); «Abrir en VS Code» for this PC's projects.
 

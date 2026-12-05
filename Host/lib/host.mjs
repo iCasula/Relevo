@@ -18,7 +18,7 @@ import { listDirectory, readThreadImage } from './files.mjs';
 import { usageReport } from './usage.mjs';
 import { LoginSession } from './login.mjs';
 import { quickCompletion, cleanTitle } from './quick.mjs';
-import { buildAccount, API_PRESETS, ACP_PRESETS, TYPES } from './accounts.mjs';
+import { buildAccount, API_PRESETS, ACP_PRESETS, TYPES, SUBSCRIPTION_TYPES, isSubscription } from './accounts.mjs';
 import { Teams, fallbackOf, REFRESH, orderFlood, taskEffortFor, blankCommands } from './team.mjs';
 import { checkRequest, guardRoots } from './guard.mjs';
 import { APNs, validKey } from './apns.mjs';
@@ -128,6 +128,12 @@ const uuidFrom = (s) => {
   const h = crypto.createHash('sha1').update(s).digest('hex');
   return `${h.slice(0, 8)}-${h.slice(8, 12)}-5${h.slice(13, 16)}-a${h.slice(17, 20)}-${h.slice(20, 32)}`.toUpperCase();
 };
+/**
+ * Why a second subscription of a provider is refused. A plan's limits are meant for one person's ordinary use,
+ * so Relevo runs one subscription per provider; pay-per-use API keys are a different thing and can be added.
+ */
+const oneSubscription = (existing) => `Relevo admite una sola suscripción por proveedor, y ya tienes «${existing}». Los límites de un plan son para el uso normal de una persona: no se reparte trabajo entre dos suscripciones del mismo proveedor. Si necesitas más capacidad, añade una API key de pago por uso.`;
+
 /** Drops null/undefined fields so optionals are simply absent, as Swift encodes them. */
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
 /** Antigravity's family for a model: Claude and GPT share a quota, Gemini (and the default) has its own. */
@@ -658,10 +664,13 @@ export class Host {
         const account = this.accountsById.get(String(a.accountId).toUpperCase());
         if (!account) { fail(new Error('Suscripción desconocida')); break; }
         if (!account.loginArgs) { fail(new Error(account.usesAPIKey ? 'Esta suscripción usa una API key: cámbiala en sus ajustes' : `${account.name} no inicia sesión desde Relevo: ábrelo una vez en una terminal del host`)); break; }
+        const second = this._secondSubscription(account);
+        if (second) { fail(new Error(oneSubscription(second.name))); break; }
         this._startLogin(peer, a.requestId, account);
         break;
       }
-      case 'loginInput': this.logins?.get(a.requestId)?.input(a.text ?? ''); break;
+      // Nothing typed in a client is passed to a CLI's sign-in: older apps may still send this, and it is ignored.
+      case 'loginInput': break;
       case 'loginCancel': this.logins?.get(a.requestId)?.cancel(); break;
       case 'setDraft': if (t) this._suggestSoon(t, a.text ?? ''); break;
       case 'suggestion': if (t) this._suggestionAction(t, a.action); break;
@@ -1067,8 +1076,12 @@ export class Host {
     const preset = presets ? (presets[changes.preset] ? changes.preset : 'custom') : undefined;
     const count = this.state.accountList.filter((d) => d.type === type && d.preset === preset).length;
     const baseName = presets ? presets[preset].name : PROVIDERS[type].name;
+    // A Codex account that will sign in with an OpenAI API key next (pay per use) isn't a second subscription.
+    const keyLogin = type === 'codex' && !!changes.keyLogin;
+    const first = SUBSCRIPTION_TYPES.has(type) && !keyLogin ? this._subscriptionOf(type) : null;
+    if (first) throw new Error(oneSubscription(first.name));
     const def = this._defFrom(changes, { id: uuid(), type, preset, name: count ? `${baseName} ${count + 1}` : baseName });
-    if (type === 'antigravity' && count) def.isolated = true; // a second Google login needs its own HOME
+    if (keyLogin) def.keyLogin = true;
     if (type === 'api' && preset === 'custom' && !def.baseURL) throw new Error('Falta la URL de la API');
     if (type === 'acp' && preset === 'custom' && !def.command) throw new Error('Falta el comando del agente');
     this.state.accountList.push(def);
@@ -1160,7 +1173,7 @@ export class Host {
 
   _startLogin(peer, requestId, account) {
     this.logins ??= new Map();
-    if (account.loginInTerminal && account.loginDone && !this.config.fakeAgent) return this._terminalLogin(peer, requestId, account);
+    if (account.loginInTerminal && !this.config.fakeAgent) return this._terminalLogin(peer, requestId, account);
     for (const dir of [this.config.claudeConfigDir, this.config.codexHome]) fs.mkdirSync(dir, { recursive: true });
     fs.mkdirSync(account.home, { recursive: true });
     const session = new LoginSession({ bin: account.bin, args: account.loginArgs, env: account.env, cwd: this.config.dataDir, doneWhen: account.loginDone });
@@ -1177,8 +1190,10 @@ export class Host {
   }
 
   /**
-   * A sign-in that only works in a real terminal (agy): the apps show the command to run on this machine, and
-   * the sign-in is done when the CLI writes its login file.
+   * A sign-in that happens in a terminal on this machine, in the CLI's own flow: Claude Code (so that nothing of
+   * a Claude account's sign-in passes through Relevo) and agy (which only works in a real terminal). The apps
+   * show the command to run, and the sign-in is done when the CLI writes its login file or, for a CLI that
+   * leaves none to watch, when the account is found signed in after `relevo-host login` asks to check it again.
    */
   _terminalLogin(peer, requestId, account) {
     const same = this.accounts.filter((a) => a.provider === account.provider);
@@ -1196,9 +1211,14 @@ export class Host {
       send({ done: true, ok, error });
       if (ok) this._refreshAccount(account);
     };
-    const poll = setInterval(() => { if (account.loginDone(since)) finish(true, null); }, 1500);
+    const signedIn = () => {
+      if (account.loginDone) return account.loginDone(since);
+      const status = this.accountsById.get(account.id)?.status;
+      return status?.loggedIn === true && status.updatedAt * 1000 > since;
+    };
+    const poll = setInterval(() => { if (signedIn()) finish(true, null); }, 1500);
     const timer = setTimeout(() => finish(false, 'Se ha agotado el tiempo'), 30 * 60_000);
-    this.logins.set(requestId, { input() {}, cancel: () => finish(false, 'Cancelado') });
+    this.logins.set(requestId, { cancel: () => finish(false, 'Cancelado') });
     peer.once('close', () => finish(false, 'Cancelado'));
     send({ terminal: command, text: '' });
   }
@@ -1695,6 +1715,12 @@ export class Host {
     }
     if (!this.config.fakeAgent && !account.bin && (this._rescanCLIs(true), !this._account(t)?.bin)) {
       this._append(t, { id: uuid(), kind: 'error', text: `No puedo arrancar ${account.agentName}: ${this._missingCLI(account)}` });
+      this._changed(t);
+      return;
+    }
+    const duplicated = this._extraSubscription(account);
+    if (duplicated) {
+      this._append(t, { id: uuid(), kind: 'error', text: `«${account.name}» no se usa: ${oneSubscription(duplicated.name)} Quítala en Ajustes › Suscripciones y pasa este hilo a otra.` });
       this._changed(t);
       return;
     }
@@ -2281,10 +2307,33 @@ export class Host {
     return Math.max(0, ...windowsFor(a, model).map((w) => w.percent));
   }
 
+  /** The account that holds a provider's subscription: the first of its kind that signs in with a plan. */
+  _subscriptionOf(provider) {
+    return this.accounts.find((a) => a.provider === provider && isSubscription(a)) ?? null;
+  }
+
+  /** The subscription `account` would duplicate if it signed in with its provider's plan (null: none). */
+  _secondSubscription(account) {
+    if (!SUBSCRIPTION_TYPES.has(account?.provider)) return null;
+    const first = this._subscriptionOf(account.provider);
+    return first && first.id !== account.id ? first : null;
+  }
+
+  /**
+   * One subscription per provider. An account signed in with a provider's plan next to an earlier one (possible
+   * only in data from before this rule) is never used: no turn starts on it and no work moves to it. Returns the
+   * subscription it duplicates, or null.
+   */
+  _extraSubscription(account) {
+    if (!account || !isSubscription(account) || account.status?.loggedIn !== true) return null;
+    const first = this.accounts.find((a) => a.provider === account.provider && isSubscription(a) && a.status?.loggedIn === true);
+    return first && first.id !== account.id ? first : null;
+  }
+
   /** A subscription and model a thread can move to now (signed in, with quota, under `maxUsed` %). */
   _usableTarget(accountId, model, maxUsed = 100) {
     const a = this.accountsById.get(accountId);
-    if (!a || a.def?.hidden || a.status?.loggedIn === false || this._exhausted(a, model) || this._limitedUntil(a.id, model)) return false;
+    if (!a || a.def?.hidden || a.status?.loggedIn === false || this._extraSubscription(a) || this._exhausted(a, model) || this._limitedUntil(a.id, model)) return false;
     return this._used(a, model) < maxUsed;
   }
 
@@ -2511,7 +2560,7 @@ export class Host {
     if (result.models) cur.models = result.models;
     cur.status = {
       loggedIn: result.loggedIn, plan: result.plan, email: result.email, windows: result.windows ?? [],
-      error: result.error, note: result.note ?? null, updatedAt: now(),
+      error: result.error, note: result.note ?? null, payPerUse: result.payPerUse || undefined, updatedAt: now(),
     };
     this._saveState();
     this._broadcastSnapshot();
