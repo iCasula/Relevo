@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="es">
+<html lang="en">
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
@@ -11,10 +11,10 @@
 <body>
   <div id="menubar">
     <button class="app-name" data-menu="app">Relevo</button>
-    <button data-menu="file">Archivo</button>
-    <button data-menu="agents">Agentes</button>
-    <button data-menu="actions">Acciones</button>
-    <button data-menu="view">Visualización</button>
+    <button data-menu="file" data-i18n>File</button>
+    <button data-menu="agents" data-i18n>Agents</button>
+    <button data-menu="actions" data-i18n>Actions</button>
+    <button data-menu="view" data-i18n>View</button>
   </div>
   <div id="app">
     <aside id="sidebar">
@@ -26,7 +26,7 @@
     </aside>
     <main id="detail"></main>
   </div>
-  <div id="offline" hidden>Reconectando con el servicio de Relevo de este equipo…</div>
+  <div id="offline" hidden data-i18n>Reconnecting to this computer's Relevo service…</div>
   <script type="module" src="app.mjs"></script>
 </body>
 </html>

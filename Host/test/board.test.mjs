@@ -3,6 +3,7 @@
 // the course are pinned; an auditor reviews the course; you can send a pending order now from the agent's chat.
 // Teams methods on a small stand-in host, with the ledger in memory.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

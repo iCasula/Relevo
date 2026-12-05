@@ -1,5 +1,6 @@
 // What a host sends after the first snapshot: only what changed, and the client rebuilds the same snapshot.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { diffSnapshot, applySnapshotPatch } from '../ui/state.mjs';

@@ -2,6 +2,7 @@
 // both, on the whole host with the echo agent (RELEVO_FAKE_AGENT=1). The echo agent repeats each message,
 // so a message with an order makes the orchestrator «give» that order.
 
+import './spanish.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

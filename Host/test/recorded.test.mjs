@@ -1,6 +1,7 @@
 // The parsers against what the real CLIs print (test/fixtures/cli, recorded byte for byte), not against what we
 // remember them printing: a task effort that agy refuses reached a team before any test here knew agy refused it.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

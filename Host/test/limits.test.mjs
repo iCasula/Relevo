@@ -1,5 +1,6 @@
 // Quota errors from each agent are recognised as limits (so a thread relays or waits), with when they reset.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { classify, resetFromText } from '../lib/claude.mjs';

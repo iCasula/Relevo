@@ -1,6 +1,7 @@
 // A Codex subscription signed in with an OpenAI API key: `codex login --with-api-key` in its own folder, the key
 // through stdin (never in the arguments), and Relevo doesn't keep it.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

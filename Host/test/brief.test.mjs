@@ -1,6 +1,7 @@
 // The handoff brief: short however long the thread, code left out, the essentials kept.
 // `node --test 'Host/test/*.test.mjs'`
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

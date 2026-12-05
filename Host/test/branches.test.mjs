@@ -3,6 +3,7 @@
 // what's out of hand. The rest of the repository's branches are never touched. A real git repository in a temp
 // folder; Teams methods on a small stand-in host.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -4,6 +4,7 @@
 // same provider, never moves work to one that exists from before the rule, and leaves signing in to a Claude
 // account to Claude Code's own flow in a terminal. Pay-per-use API keys are a different thing and can be added.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Host } from '../lib/host.mjs';

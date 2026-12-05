@@ -2,6 +2,7 @@
 // model, waiting when nothing has quota, the way home, and a relay before a turn that would be cut short.
 // Host methods on a small stand-in, without starting a host.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Host, modelScore } from '../lib/host.mjs';

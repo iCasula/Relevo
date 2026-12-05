@@ -1,5 +1,6 @@
 // Push notifications: the provider token APNs accepts, the key you give the host, and the iPhones it reaches.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import crypto from 'node:crypto';

@@ -1,3 +1,4 @@
+import './spanish.mjs';
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readableStatus, looksLikeCommand } from '../lib/statusline.mjs';

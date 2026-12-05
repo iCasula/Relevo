@@ -1,5 +1,6 @@
 // The guard: ordinary work goes on by itself, what can't be undone waits for you.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { checkCommand, checkRequest, normalize } from '../lib/guard.mjs';

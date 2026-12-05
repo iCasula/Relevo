@@ -1,6 +1,7 @@
 // Updating without cutting the agents: the restart waits while an agent works, new messages wait in their
 // queue, and they go out on their own after the restart. On the whole host with the echo agent.
 
+import './spanish.mjs';
 import { test, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

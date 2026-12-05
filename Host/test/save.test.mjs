@@ -1,6 +1,7 @@
 // When a thread reaches the disk: a moment after it goes quiet, and in any case a few seconds after its first
 // unsaved change, so an agent that never stops writing is saved as well.
 
+import './spanish.mjs';
 import { test, mock } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

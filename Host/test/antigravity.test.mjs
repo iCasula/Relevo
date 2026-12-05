@@ -1,5 +1,6 @@
 // agy gets the message on stdin, whatever its length: as an argument, a long one doesn't fit a Windows command line.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

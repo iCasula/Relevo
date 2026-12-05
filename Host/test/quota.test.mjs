@@ -1,6 +1,7 @@
 // Antigravity has four quotas: Gemini's and Claude/GPT's, each with a weekly and a 5-hour window. A thread shows
 // the two of its model's family.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { parseUsage } from '../lib/antigravity.mjs';

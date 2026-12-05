@@ -3,8 +3,10 @@
 
 import { applyServerMessage, emptyHostData, Client, uuid } from './state.mjs';
 import { toast } from './kit.mjs';
+import { t, tn, tc, language, setLanguage, locale, LANGUAGES } from './i18n.mjs';
+import './i18n-es.mjs';
 
-export { Client, uuid, toast };
+export { Client, uuid, toast, t, tn, tc, language, setLanguage, locale, LANGUAGES };
 
 export const app = {
   hosts: new Map(), // id → { info, data }
@@ -32,6 +34,15 @@ export const app = {
   sidebarHidden: load('sidebarHidden', false),
 };
 
+/** The text written in index.html (marked data-i18n), in the language in use. */
+export function localizePage() {
+  document.documentElement.lang = language();
+  for (const el of document.querySelectorAll('[data-i18n]')) {
+    el.dataset.i18n ||= el.textContent.trim();
+    el.textContent = t(el.dataset.i18n);
+  }
+}
+
 export function load(key, fallback) {
   try { const v = localStorage.getItem(key); return v === null ? fallback : JSON.parse(v); } catch { return fallback; }
 }
@@ -46,13 +57,14 @@ export const hooks = { render() {}, renderThread() {}, onServer() {}, onInit() {
 
 export const host = (id) => app.hosts.get(id);
 export const snap = (id) => host(id)?.data.snapshot;
-export const nameOf = (h) => h?.data.snapshot?.macName ?? h?.info.name ?? 'el host';
+export const nameOf = (h) => h?.data.snapshot?.macName ?? h?.info.name ?? t('the host');
 export const has = (hostId, feature) => snap(hostId)?.hostFeatures?.includes(feature) ?? false;
 export const accountOf = (hostId, id) => snap(hostId)?.accounts.find((a) => a.id === id);
 export const modelOf = (account, id) => account?.models.find((m) => m.id === id);
 export function modelName(account, id) {
-  const name = modelOf(account, id)?.name ?? (!id || id === 'default' ? 'Predeterminado' : id);
-  return /^Predeterminado \((.+)\)$/.exec(name)?.[1] ?? name;
+  const name = modelOf(account, id)?.name ?? (!id || id === 'default' ? t('Default') : id);
+  // A host names its default model «Default (Opus)» in its own language: only the model's name is shown.
+  return /^(?:Default|Predeterminado) \((.+)\)$/.exec(name)?.[1] ?? name;
 }
 export const visibleModels = (account) => (account?.models ?? []).filter((m) => !m.hidden);
 // Antigravity's families (Gemini, Claude/GPT) have their own quotas, each with a weekly and a 5-hour window.
@@ -69,11 +81,11 @@ export const maxPercent = (account) => {
   if (account?.kind === 'gemini' && ws.length > 1) return Math.max(0, Math.min(...familyPercents(ws).map(([, p]) => p)));
   return Math.max(0, ...ws.map((w) => w.percent));
 };
-/** «40% usado», or per family on Antigravity («Gemini 26% · Claude/GPT 100%»). */
+/** «40% used», or per family on Antigravity («Gemini 26% · Claude/GPT 100%»). */
 export const usageText = (account) => {
   const ws = account?.status?.windows ?? [];
   if (account?.kind === 'gemini' && ws.length > 1) return familyPercents(ws).map(([f, p]) => `${f} ${Math.round(p)}%`).join(' · ');
-  return `${Math.round(maxPercent(account))}% usado`;
+  return t('{percent}% used', { percent: Math.round(maxPercent(account)) });
 };
 export const threadOf = (hostId, threadId) => host(hostId)?.data.threads.get(threadId);
 export const summaryOf = (hostId, threadId) => snap(hostId)?.threads.find((t) => t.id === threadId);
@@ -99,7 +111,7 @@ export function connect() {
 
 export function post(event) {
   if (app.ws?.readyState === WebSocket.OPEN) app.ws.send(JSON.stringify(event));
-  else toast('Sin conexión con el servicio de Relevo de este equipo');
+  else toast(t("No connection to this computer's Relevo service"));
 }
 export const sendTo = (hostId, message) => post({ type: 'client', host: hostId, message });
 
@@ -116,7 +128,7 @@ export function sendMessage(hostId, { threadId, text, ask = null, now = false })
   const up = linkUp(hostId);
   if (!up || has(hostId, 'sendAck')) app.outbox.push(m);
   if (up) transmit(m);
-  else toast(`Sin conexión con ${host(hostId)?.info.name ?? 'el host'}: el mensaje se enviará en cuanto vuelva`);
+  else toast(t('No connection to {host}: the message will be sent as soon as it is back', { host: host(hostId)?.info.name ?? t('the host') }));
   saveOutbox();
 }
 
@@ -261,24 +273,26 @@ export function usd(v) {
   return `$${new Intl.NumberFormat('es-ES', { minimumFractionDigits: digits, maximumFractionDigits: digits }).format(v)}`;
 }
 export const pct = (v) => `${Math.round(v)} %`;
-export const grouped = (n) => new Intl.NumberFormat('es-ES').format(Math.round(n || 0));
+export const grouped = (n) => new Intl.NumberFormat(locale()).format(Math.round(n || 0));
 
-/** "ya disponible" · "a las 14:30" · "mañana 9:00" · "lun 9:00" · "17 nov 2026, 14:30" */
+/** "available now" · "at 14:30" · "tomorrow 9:00" · "Mon 9:00" · "17 Nov 2026, 14:30" */
 export function reset(at) {
   if (!at) return null;
   const d = new Date(at * 1000), now = new Date();
-  if (d <= now) return 'ya disponible';
-  const time = d.toLocaleTimeString('es-ES', { hour: 'numeric', minute: '2-digit' });
+  if (d <= now) return t('available now');
+  const time = d.toLocaleTimeString(locale(), { hour: 'numeric', minute: '2-digit' });
   const tomorrow = new Date(now); tomorrow.setDate(now.getDate() + 1);
-  if (d.toDateString() === now.toDateString()) return `a las ${time}`;
-  if (d.toDateString() === tomorrow.toDateString()) return `mañana ${time}`;
-  if (d - now < 7 * 86_400_000) return `${d.toLocaleDateString('es-ES', { weekday: 'short' }).replace('.', '')} ${time}`;
-  return d.toLocaleString('es-ES', { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
+  if (d.toDateString() === now.toDateString()) return t('at {time}', { time });
+  if (d.toDateString() === tomorrow.toDateString()) return t('tomorrow {time}', { time });
+  if (d - now < 7 * 86_400_000) return `${d.toLocaleDateString(locale(), { weekday: 'short' }).replace('.', '')} ${time}`;
+  return d.toLocaleString(locale(), { day: 'numeric', month: 'short', year: 'numeric', hour: 'numeric', minute: '2-digit' });
 }
 
-const rtf = new Intl.RelativeTimeFormat('es', { style: 'short', numeric: 'auto' });
-/** "hace 5 min", "hace 2 h", "hace 3 días" (RelativeDateTimeFormatter .short) */
+const relativeFormats = new Map();
+/** "5 min. ago", "2 hr. ago", "3 days ago" (RelativeDateTimeFormatter .short) */
 export function relative(at) {
+  const code = language();
+  const rtf = relativeFormats.get(code) ?? relativeFormats.set(code, new Intl.RelativeTimeFormat(code, { style: 'short', numeric: 'auto' })).get(code);
   const s = at - Date.now() / 1000;
   const a = Math.abs(s);
   if (a < 60) return rtf.format(Math.round(s), 'second');
@@ -288,30 +302,31 @@ export function relative(at) {
   return rtf.format(Math.round(s / (30 * 86_400)), 'month');
 }
 
-/** Time of a message: "14:05" today, "ayer 14:05", "12 nov 14:05" (seconds since 1970). */
+/** Time of a message: "14:05" today, "yesterday 14:05", "12 Nov 14:05" (seconds since 1970). */
 export function clock(at) {
   if (!at) return '';
   const d = new Date(at * 1000), today = new Date();
-  const hm = d.toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' });
+  const hm = d.toLocaleTimeString(locale(), { hour: '2-digit', minute: '2-digit' });
   const day = (x) => new Date(x.getFullYear(), x.getMonth(), x.getDate()).getTime();
   const diff = Math.round((day(today) - day(d)) / 86_400_000);
   if (diff === 0) return hm;
-  if (diff === 1) return `ayer ${hm}`;
-  return `${d.toLocaleDateString('es-ES', { day: 'numeric', month: 'short', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) })} ${hm}`;
+  if (diff === 1) return t('yesterday {time}', { time: hm });
+  return `${d.toLocaleDateString(locale(), { day: 'numeric', month: 'short', ...(d.getFullYear() !== today.getFullYear() ? { year: 'numeric' } : {}) })} ${hm}`;
 }
-export const fullDate = (at) => (at ? new Date(at * 1000).toLocaleString('es-ES', { dateStyle: 'full', timeStyle: 'medium' }) : '');
+export const fullDate = (at) => (at ? new Date(at * 1000).toLocaleString(locale(), { dateStyle: 'full', timeStyle: 'medium' }) : '');
 
 export const usageColor = (p) => (p >= 90 ? 'var(--red)' : p >= 70 ? 'var(--orange)' : 'var(--usage-green)');
 
-export const EFFORTS = { none: 'Sin razonamiento', minimal: 'Mínimo', low: 'Bajo', medium: 'Medio', high: 'Alto', xhigh: 'Muy alto', max: 'Máximo', ultra: 'Ultra', disabled: 'Desactivado', enabled: 'Activado' };
-export const effortName = (e) => EFFORTS[String(e).toLowerCase()] ?? (e ? e[0].toUpperCase() + e.slice(1) : 'Auto');
+// Labels in these tables are English: translate them where they are shown, with t().
+export const EFFORTS = { none: 'No reasoning', minimal: 'Minimal', low: 'Low', medium: 'Medium', high: 'High', xhigh: 'Very high', max: 'Maximum', ultra: 'Ultra', disabled: 'Off', enabled: 'On' };
+export const effortName = (e) => (EFFORTS[String(e).toLowerCase()] ? t(EFFORTS[String(e).toLowerCase()]) : e ? e[0].toUpperCase() + e.slice(1) : 'Auto');
 export const MODES = [
-  ['ask', 'Pedir permiso', 'hand.raised', 'El agente pide aprobación antes de ejecutar comandos o editar.'],
-  ['autoEdit', 'Auto-editar', 'pencil.line', 'Edita ficheros del proyecto sin preguntar; pide permiso para comandos.'],
-  ['full', 'Acceso total', 'bolt.shield', 'Sin confirmaciones. Úsalo solo en proyectos de confianza.'],
-  ['plan', 'Solo planificar', 'list.bullet.clipboard', 'Solo lectura: analiza y propone un plan sin tocar nada.'],
+  ['ask', 'Ask permission', 'hand.raised', 'The agent asks for approval before running commands or editing.'],
+  ['autoEdit', 'Auto-edit', 'pencil.line', 'Edits project files without asking; asks permission for commands.'],
+  ['full', 'Full access', 'bolt.shield', 'No confirmations. Use it only in projects you trust.'],
+  ['plan', 'Plan only', 'list.bullet.clipboard', 'Read-only: analyses and proposes a plan without touching anything.'],
 ];
-export const PLAN_SUMMARY = { ask: 'avisarme', mostQuota: 'la de más cuota', wait: 'esperar al reinicio', smart: 'automático' };
+export const PLAN_SUMMARY = { ask: 'tell me', mostQuota: 'the one with most quota', wait: 'wait for the reset', smart: 'automatic' };
 export const CHART_COLORS = {
   gemini: ['#2a78d6', '#3987e5'], claude: ['#eb6834', '#d95926'], codex: ['#1baf7a', '#199e70'], deepseek: ['#eda100', '#c98500'],
   anthropic: ['#c96442', '#d4734f'], other: ['#e34948', '#e66767'],
@@ -321,6 +336,6 @@ export const chartColor = (provider) => (CHART_COLORS[provider] ?? CHART_COLORS.
 export const providerOf = (kind = '') => (kind.startsWith('api:') ? kind.slice(4) : kind.split(':')[0]) || 'other';
 
 /** Copy text to the clipboard with the Mac's toast. */
-export async function copyText(text, done = 'Copiado') {
-  try { await navigator.clipboard.writeText(text); toast(done); } catch { toast('No he podido copiarlo'); }
+export async function copyText(text, done = t('Copied')) {
+  try { await navigator.clipboard.writeText(text); toast(done); } catch { toast(t("Couldn't copy it")); }
 }

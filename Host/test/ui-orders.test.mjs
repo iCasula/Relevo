@@ -1,6 +1,7 @@
 // How the window draws the orchestrator's orders: the very code of ui/app.mjs (the part that folds orders),
 // run here with the page's own markdown and icons. app.mjs itself needs a browser; this slice doesn't.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

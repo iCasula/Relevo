@@ -2,6 +2,7 @@
 // The handoff text, a manual switch Claude → Codex, and the automatic relay when the quota runs out, on the
 // whole host with the echo agent (RELEVO_FAKE_AGENT=1).
 
+import './spanish.mjs';
 import { test, before, after } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';

@@ -3,13 +3,14 @@
 
 import { esc } from './markdown.mjs';
 import { icon } from './icons.mjs';
+import { t } from './i18n.mjs';
 
 // MARK: - Menus
 
 let menus = [];
 
 /**
- * A menu at an anchor (an element, or {x, y}). Items: '-' (divider), { section: 'Título' }, or
+ * A menu at an anchor (an element, or {x, y}). Items: '-' (divider), { section: 'Title' }, or
  * { label, icon, checked, disabled, danger, shortcut, help, action, submenu: [...] }.
  */
 export function showMenu(anchor, items, { level = 0, alignRight = false } = {}) {
@@ -145,13 +146,13 @@ export function alertSheet({ title, message = '', buttons = [{ label: 'OK', role
 }
 
 /** An alert with a text field ("Renombrar hilo"): resolves the text or null. */
-export function promptSheet({ title, placeholder = '', value = '', confirm = 'Guardar' }) {
+export function promptSheet({ title, placeholder = '', value = '', confirm = t('Save') }) {
   return new Promise((resolve) => {
     let answered = false;
     const s = openSheet({ width: 300, className: 'alert', onClose: () => { if (!answered) resolve(null); }, body: `
       <div class="alert-title">${esc(title)}</div>
       <input type="text" class="field-input" placeholder="${esc(placeholder)}" value="${esc(value)}" autofocus>
-      <div class="alert-buttons"><button class="btn" data-no>Cancelar</button><button class="btn primary" data-yes>${esc(confirm)}</button></div>` });
+      <div class="alert-buttons"><button class="btn" data-no>${t('Cancel')}</button><button class="btn primary" data-yes>${esc(confirm)}</button></div>` });
     const input = s.el.querySelector('input');
     const done = (v) => { answered = true; resolve(v); s.close(); };
     s.el.querySelector('[data-no]').onclick = () => done(null);
@@ -161,15 +162,15 @@ export function promptSheet({ title, placeholder = '', value = '', confirm = 'Gu
   });
 }
 
-/** A message to rewrite before it goes: a text box (Intro saves, Mayús+Intro is a new line); resolves the text or null. */
-export function editSheet({ title, value = '', note = '', confirm = 'Guardar' }) {
+/** A message to rewrite before it goes: a text box (Enter saves, Shift+Enter is a new line); resolves the text or null. */
+export function editSheet({ title, value = '', note = '', confirm = t('Save') }) {
   return new Promise((resolve) => {
     let answered = false;
     const s = openSheet({ width: 520, onClose: () => { if (!answered) resolve(null); }, body: `
       <div class="alert-title">${esc(title)}</div>
       ${note ? `<div class="caption">${esc(note)}</div>` : ''}
       <textarea class="field-input edit-text" rows="6">${esc(value)}</textarea>
-      <div class="alert-buttons"><button class="btn" data-no>Cancelar</button><button class="btn primary" data-yes>${esc(confirm)}</button></div>` });
+      <div class="alert-buttons"><button class="btn" data-no>${t('Cancel')}</button><button class="btn primary" data-yes>${esc(confirm)}</button></div>` });
     const input = s.el.querySelector('textarea');
     const done = (v) => { answered = true; resolve(v); s.close(); };
     s.el.querySelector('[data-no]').onclick = () => done(null);
@@ -200,20 +201,20 @@ export function toast(text) {
 // MARK: - Folder browser
 
 /** Picks a folder on the host (listDirectory requests). Resolves the path or null. */
-export function chooseFolder({ title = 'Elegir carpeta', start, confirm = 'Elegir', request }) {
+export function chooseFolder({ title = t('Choose a folder'), start, confirm = t('Choose'), request }) {
   return new Promise((resolve) => {
     let answered = false, current = null;
     const s = openSheet({ width: 620, onClose: () => { if (!answered) resolve(null); }, body: `
       <div class="sheet-title">${esc(title)}</div>
       <div class="browser">
-        <div class="browser-bar"><button class="btn" data-up title="Carpeta superior">${icon('arrow.up', { size: 13 })}</button><input type="text" class="field-input path" spellcheck="false"><button class="btn" data-go>Ir</button></div>
+        <div class="browser-bar"><button class="btn" data-up title="${t('Parent folder')}">${icon('arrow.up', { size: 13 })}</button><input type="text" class="field-input path" spellcheck="false"><button class="btn" data-go>${t('Go')}</button></div>
         <div class="browser-roots"></div>
         <div class="browser-list"></div>
       </div>
-      <div class="sheet-buttons"><span class="grow"></span><button class="btn" data-no>Cancelar</button><button class="btn primary" data-yes>${esc(confirm)}</button></div>` });
+      <div class="sheet-buttons"><span class="grow"></span><button class="btn" data-no>${t('Cancel')}</button><button class="btn primary" data-yes>${esc(confirm)}</button></div>` });
     const $ = (q) => s.el.querySelector(q);
     const load = async (p) => {
-      $('.browser-list').innerHTML = '<div class="muted pad">Cargando…</div>';
+      $('.browser-list').innerHTML = `<div class="muted pad">${t('Loading…')}</div>`;
       const r = await request({ listDirectory: { path: p ?? null } });
       if (!r.ok) { $('.browser-list').innerHTML = `<div class="red pad">${esc(r.error)}</div>`; return; }
       const dir = r.directory;
@@ -223,7 +224,7 @@ export function chooseFolder({ title = 'Elegir carpeta', start, confirm = 'Elegi
       $('.browser-roots').innerHTML = dir.roots.map((root) => `<button class="chip" data-path="${esc(root)}">${esc(root)}</button>`).join('');
       $('.browser-list').innerHTML = dir.folders.length
         ? dir.folders.map((f) => `<button class="folder-row" data-path="${esc(f.path)}">${icon('folder', { size: 15 })}<span>${esc(f.name)}</span>${f.git ? '<span class="pill">git</span>' : ''}</button>`).join('')
-        : '<div class="muted pad">Sin subcarpetas</div>';
+        : `<div class="muted pad">${t('No subfolders')}</div>`;
     };
     s.el.addEventListener('click', (e) => { const b = e.target.closest('[data-path]'); if (b) load(b.dataset.path); });
     $('[data-up]').onclick = () => current?.parent && load(current.parent);

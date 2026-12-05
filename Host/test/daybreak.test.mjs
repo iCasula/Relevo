@@ -1,6 +1,7 @@
 // Daybreak (OpenAI's access for cyber work): a per-member switch that asks Codex, turn by turn, for the program
 // the member's model accepts with its account.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { Host } from '../lib/host.mjs';

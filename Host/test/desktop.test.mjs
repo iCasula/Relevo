@@ -1,6 +1,7 @@
 // The desktop app's background part makes way for a new one after an update. An open window keeps its socket,
 // so stopping must not wait for the window to leave: it used to, and the update never came back.
 
+import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import fs from 'node:fs';
