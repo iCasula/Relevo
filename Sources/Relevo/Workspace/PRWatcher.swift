@@ -74,7 +74,8 @@ final class PRWatcher {
         store.save(thread)
         let runtime = store.runtime(for: thread)
         if !outcome.tellAgent.isEmpty {
-            runtime.noteFromWatcher("PR #\(pr.number): " + (outcome.checksFailed ? "checks fallando" : "novedades") + "; aviso al agente")
+            runtime.noteFromWatcher(outcome.checksFailed ? String(localized: "PR #\(pr.number): checks failing; telling the agent")
+                                                    : String(localized: "PR #\(pr.number): updates; telling the agent"))
             runtime.send("[Relevo vigila el PR #\(pr.number)]\n\n" + outcome.tellAgent.joined(separator: "\n\n") + "\n\nAtiende lo que proceda.")
             store.notifyWatcher(thread: thread, text: outcome.tellAgent.first ?? "")
         }
@@ -121,8 +122,11 @@ final class PRWatcher {
         if now.conflict && !seen.contains("conflict:true") {
             outcome.tellAgent.append("El PR #\(pr.number) tiene conflictos con su rama base. Resuélvelos (rebase o merge), comprueba que compila y empuja.")
         }
-        if allGreen && !seen.contains("all-green") { outcome.notes.append("PR #\(pr.number): todos los checks en verde") }
-        if now.state != "OPEN" { outcome.notes.append("PR #\(pr.number) \(now.state == "MERGED" ? "fusionado" : "cerrado"); dejo de vigilarlo") }
+        if allGreen && !seen.contains("all-green") { outcome.notes.append(String(localized: "PR #\(pr.number): all checks green")) }
+        if now.state != "OPEN" {
+            outcome.notes.append(now.state == "MERGED" ? String(localized: "PR #\(pr.number) merged; no longer watching it")
+                                                       : String(localized: "PR #\(pr.number) closed; no longer watching it"))
+        }
         return outcome
     }
 }

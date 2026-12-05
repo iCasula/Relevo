@@ -87,7 +87,7 @@ extension SelfTest {
         let start = await AntigravityRuns.beginTurn(account, home: home)
         guard case .go(true) = start else {
             check(false, "expired token: turn holds the gate")
-            print(failures == 0 ? "TODO OK" : "\(failures) FALLOS")
+            print(failures == 0 ? "ALL OK" : "\(failures) FAILURES")
             return
         }
         check(true, "expired token: turn holds the gate")
@@ -120,6 +120,6 @@ extension SelfTest {
             check(out == "\(NSHomeDirectory())|none", "\((shell as NSString).lastPathComponent) commands: real HOME, no SSH marker (\(out))")
         }
 
-        print(failures == 0 ? "TODO OK" : "\(failures) FALLOS")
+        print(failures == 0 ? "ALL OK" : "\(failures) FAILURES")
     }
 }

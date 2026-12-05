@@ -155,22 +155,22 @@ enum ToolSummary {
         let lower = name.lowercased()
         switch name {
         case "TaskCreate", "TodoWrite":
-            if let subject = i.str("subject") ?? i.str("description") { return "Nueva tarea: \(subject)" }
+            if let subject = i.str("subject") ?? i.str("description") { return String(localized: "New task: \(subject)") }
             let todos = i.objs("todos")
-            if !todos.isEmpty { return "Plan actualizado (\(todos.filter { $0.str("status") == "completed" }.count)/\(todos.count) hecho)" }
+            if !todos.isEmpty { return String(localized: "Plan updated (\(todos.filter { $0.str("status") == "completed" }.count)/\(todos.count) done)") }
         case "TaskUpdate":
             let id = i.str("taskId") ?? i.str("id") ?? "?"
             let status: String
             switch i.str("status") {
-            case "in_progress": status = " → en curso"
-            case "completed": status = " → completada"
-            case "pending": status = " → pendiente"
-            case "deleted": status = " → descartada"
+            case "in_progress": status = String(localized: " → in progress")
+            case "completed": status = String(localized: " → completed")
+            case "pending": status = String(localized: " → pending")
+            case "deleted": status = String(localized: " → discarded")
             default: status = ""
             }
-            return "Tarea #\(id)\(status)" + (i.str("subject").map { ": \($0)" } ?? "")
+            return String(localized: "Task #\(id)\(status)") + (i.str("subject").map { ": \($0)" } ?? "")
         case "TaskList", "TaskGet":
-            return "Consultar tareas"
+            return String(localized: "Check tasks")
         default:
             break
         }
@@ -199,6 +199,6 @@ enum ToolSummary {
     }
 
     static func cap(_ s: String, _ limit: Int = 24_000) -> String {
-        s.count > limit ? String(s.prefix(limit)) + "\n… (salida truncada)" : s
+        s.count > limit ? String(s.prefix(limit)) + String(localized: "\n… (output truncated)") : s
     }
 }

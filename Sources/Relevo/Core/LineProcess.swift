@@ -172,7 +172,7 @@ final class RPCClient {
             let callbacks = self.pending
             self.pending.removeAll()
             for (_, cb) in callbacks {
-                cb(.failure(RPCError(code: -32099, message: "El proceso terminó (\(code)). \(tail.suffix(400))", data: nil)))
+                cb(.failure(RPCError(code: -32099, message: String(localized: "The process exited (\(code)). \(String(tail.suffix(400)))"), data: nil)))
             }
             self.onExit?(code, tail)
         }
@@ -189,7 +189,7 @@ final class RPCClient {
         pending[id] = completion
         if !process.write(json: message) {
             pending.removeValue(forKey: id)
-            completion(.failure(RPCError(code: -32098, message: "No se pudo escribir en el proceso", data: nil)))
+            completion(.failure(RPCError(code: -32098, message: String(localized: "Couldn't write to the process"), data: nil)))
         }
     }
 

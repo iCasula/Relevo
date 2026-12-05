@@ -49,16 +49,16 @@ struct MainTabView: View {
     var body: some View {
         @Bindable var router = router
         TabView(selection: $router.tab) {
-            Tab("Hilos", systemImage: "bubble.left.and.text.bubble.right", value: AppTab.threads) {
+            Tab("Threads", systemImage: "bubble.left.and.text.bubble.right", value: AppTab.threads) {
                 ThreadListView(client: client)
             }
             .badge(client.pendingApprovals)
 
-            Tab("Límites", systemImage: "gauge.with.dots.needle.50percent", value: AppTab.limits) {
+            Tab("Limits", systemImage: "gauge.with.dots.needle.50percent", value: AppTab.limits) {
                 LimitsView(client: client)
             }
 
-            Tab("Ajustes", systemImage: "gearshape", value: AppTab.settings) {
+            Tab("Settings", systemImage: "gearshape", value: AppTab.settings) {
                 SettingsView(client: client)
             }
         }
@@ -66,7 +66,7 @@ struct MainTabView: View {
     }
 }
 
-/// Short messages from the Mac or the connection ("Sin conexión con el Mac"…).
+/// Short messages from the Mac or the connection ("No connection to the Mac"…).
 struct ToastView: View {
     @Environment(CompanionClient.self) private var client
 

@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Toolbar menu with the project's quick actions (⌃1…⌃9 from the Acciones menu), their output and the editor.
+/// Toolbar menu with the project's quick actions (⌃1…⌃9 from the Actions menu), their output and the editor.
 struct QuickActionsMenu: View {
     @Environment(AppStore.self) private var store
     let thread: ThreadModel
@@ -17,13 +17,13 @@ struct QuickActionsMenu: View {
                     .help(action.command)
             }
             if !actions.isEmpty { Divider() }
-            Button("Ver salida…", systemImage: "terminal") { showRuns = true }
+            Button("Show output…", systemImage: "terminal") { showRuns = true }
                 .disabled(store.actions.runs(for: thread.id).isEmpty)
-            Button("Editar acciones…", systemImage: "slider.horizontal.3") { editing = true }
+            Button("Edit actions…", systemImage: "slider.horizontal.3") { editing = true }
         } label: {
-            Label("Acciones", systemImage: running ? "gearshape.arrow.triangle.2.circlepath" : "play.rectangle")
+            Label("Actions", systemImage: running ? "gearshape.arrow.triangle.2.circlepath" : "play.rectangle")
         }
-        .help("Acciones del proyecto: compilar, tests… (⌃1…⌃9)")
+        .help("Project actions: build, tests… (⌃1…⌃9)")
         .sheet(isPresented: $editing) {
             if let project { QuickActionsEditor(project: project) }
         }
@@ -48,7 +48,7 @@ struct ActionRunsSheet: View {
         let run = runs.first { $0.id == selected } ?? runs.first
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Picker("Ejecución", selection: Binding(get: { run?.id }, set: { selected = $0 })) {
+                Picker("Run", selection: Binding(get: { run?.id }, set: { selected = $0 })) {
                     ForEach(runs) { r in
                         Text("\(r.action.name) · \(r.started.formatted(date: .omitted, time: .shortened))").tag(Optional(r.id))
                     }
@@ -57,15 +57,15 @@ struct ActionRunsSheet: View {
                 Spacer()
                 if let run {
                     status(run)
-                    if run.isRunning { Button("Detener") { store.actions.stop(run) } }
-                    Button("Enviar al agente") {
+                    if run.isRunning { Button("Stop") { store.actions.stop(run) } }
+                    Button("Send to the agent") {
                         store.runtime(for: thread).send(QuickActionRunner.message(for: run))
                         dismiss()
                     }
                     .disabled(run.isRunning)
-                    .help("Manda el final de la salida al agente (útil con errores de compilación o tests)")
+                    .help("Sends the end of the output to the agent (useful with build or test errors)")
                 }
-                Button("Cerrar") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             if let run {
                 Text(run.action.command).font(.caption.monospaced()).foregroundStyle(.secondary)
@@ -82,7 +82,7 @@ struct ActionRunsSheet: View {
                     .onChange(of: run.output.count) { proxy.scrollTo("end", anchor: .bottom) }
                 }
             } else {
-                ContentUnavailableView("Sin ejecuciones", systemImage: "terminal")
+                ContentUnavailableView("No runs", systemImage: "terminal")
             }
         }
         .padding(16)
@@ -91,9 +91,9 @@ struct ActionRunsSheet: View {
 
     @ViewBuilder private func status(_ run: ActionRun) -> some View {
         switch run.state {
-        case .running: HStack(spacing: 6) { ProgressView().controlSize(.small); Text("En curso") }
-        case .succeeded: Label("Terminó bien", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
-        case .failed(let code): Label("Falló (\(code))", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
+        case .running: HStack(spacing: 6) { ProgressView().controlSize(.small); Text("Running") }
+        case .succeeded: Label("Succeeded", systemImage: "checkmark.circle.fill").foregroundStyle(.green)
+        case .failed(let code): Label("Failed (\(code))", systemImage: "xmark.octagon.fill").foregroundStyle(.red)
         }
     }
 }
@@ -107,20 +107,20 @@ struct QuickActionsEditor: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Text("Acciones de \(project.name)").font(.title2.weight(.semibold))
-            Text("Comandos que lanzas desde la barra del hilo, en su carpeta (o su worktree), con tu shell. Las nueve primeras tienen atajo ⌃1…⌃9.")
+            Text("Actions for \(project.name)").font(.title2.weight(.semibold))
+            Text("Commands you run from the thread's toolbar, in its folder (or its worktree), with your shell. The first nine have the shortcuts ⌃1…⌃9.")
                 .foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             ScrollView {
                 VStack(spacing: 10) {
                     ForEach($actions) { $a in
                         VStack(alignment: .leading, spacing: 6) {
                             HStack {
-                                TextField("Nombre", text: $a.name).frame(width: 180)
-                                TextField("Comando", text: $a.command).font(.body.monospaced())
+                                TextField("Name", text: $a.name).frame(width: 180)
+                                TextField("Command", text: $a.command).font(.body.monospaced())
                                 Button { actions.removeAll { $0.id == a.id } } label: { Image(systemName: "trash") }
                                     .buttonStyle(.borderless)
                             }
-                            Toggle("Ejecutar al crear un worktree", isOn: $a.runOnWorktreeCreate).font(.caption)
+                            Toggle("Run when a worktree is created", isOn: $a.runOnWorktreeCreate).font(.caption)
                         }
                         .padding(10)
                         .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 8))
@@ -129,15 +129,15 @@ struct QuickActionsEditor: View {
             }
             .frame(minHeight: 160, maxHeight: 360)
             HStack {
-                Menu("Añadir") {
-                    Button("Vacía") { actions.append(QuickAction(name: "Nueva acción", command: "")) }
+                Menu("Add") {
+                    Button("Empty") { actions.append(QuickAction(name: String(localized: "New action"), command: "")) }
                     Divider()
                     ForEach(Self.templates, id: \.name) { t in Button(t.name) { actions.append(t) } }
                 }
                 .fixedSize()
                 Spacer()
-                Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Guardar") {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") {
                     project.actions = actions.filter { !$0.command.trimmingCharacters(in: .whitespaces).isEmpty }
                     store.updateProject(project)
                     dismiss()
@@ -151,7 +151,7 @@ struct QuickActionsEditor: View {
     }
 
     static let templates: [QuickAction] = [
-        QuickAction(name: "Compilar (Xcode)", command: "xcodebuild -scheme \"$(basename \"$PWD\")\" -destination 'generic/platform=iOS Simulator' build | tail -40", symbol: "hammer"),
+        QuickAction(name: String(localized: "Build (Xcode)"), command: "xcodebuild -scheme \"$(basename \"$PWD\")\" -destination 'generic/platform=iOS Simulator' build | tail -40", symbol: "hammer"),
         QuickAction(name: "Tests (Xcode)", command: "xcodebuild test -scheme \"$(basename \"$PWD\")\" -destination 'platform=iOS Simulator,name=iPhone 17' | tail -60", symbol: "checkmark.seal"),
         QuickAction(name: "XcodeGen", command: "xcodegen generate", symbol: "gearshape.2", runOnWorktreeCreate: true),
         QuickAction(name: "Swift build", command: "swift build 2>&1 | tail -40", symbol: "hammer"),
@@ -160,7 +160,7 @@ struct QuickActionsEditor: View {
     ]
 }
 
-/// "Acciones" menu in the menu bar: the selected thread's project actions with ⌃1…⌃9.
+/// "Actions" menu in the menu bar: the selected thread's project actions with ⌃1…⌃9.
 struct QuickActionCommands: View {
     @Environment(AppStore.self) private var store
 
@@ -171,7 +171,7 @@ struct QuickActionCommands: View {
                     .keyboardShortcut(KeyEquivalent(Character("\(i + 1)")), modifiers: .control)
             }
         } else {
-            Text("Este proyecto no tiene acciones")
+            Text("This project has no actions")
         }
     }
 }

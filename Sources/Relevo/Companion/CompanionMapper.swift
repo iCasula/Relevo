@@ -82,22 +82,22 @@ enum CompanionMapper {
                 let approval = RelevoActivityState.Approval(
                     itemId: item.id, title: first.question,
                     detail: first.options.map(\.label).joined(separator: " · "), options: [])
-                return state(t, .needsYou, status: "Te ha hecho una pregunta · toca para responder", approval: approval)
+                return state(t, .needsYou, status: String(localized: "Asked you a question · tap to answer"), approval: approval)
             }
             let approval = RelevoActivityState.Approval(
-                itemId: item.id, title: item.title ?? "Permiso", detail: item.text.isEmpty ? nil : String(item.text.prefix(240)),
+                itemId: item.id, title: item.title ?? String(localized: "Permission"), detail: item.text.isEmpty ? nil : String(item.text.prefix(240)),
                 options: (item.options ?? []).prefix(3).map { RemoteOption(id: $0.id, label: $0.label, isAllow: $0.isAllow) })
-            return state(t, .needsYou, status: "Esperando tu aprobación", approval: approval)
+            return state(t, .needsYou, status: String(localized: "Waiting for your approval"), approval: approval)
         }
         if let t = threads.first(where: { store.existingRuntime($0.id)?.limit != nil }), let limit = store.existingRuntime(t.id)?.limit {
-            let reset = Formatters.reset(limit.resetsAt).map { " · se reinicia \($0)" } ?? ""
-            let what = limit.isNoPlan ? "El plan no incluye el servicio" : limit.isCapacity ? "Modelo saturado" : "Límite alcanzado"
-            return state(t, .limit, status: what + reset + " · relévalo a otro agente")
+            let reset = Formatters.reset(limit.resetsAt).map { String(localized: " · resets \($0)") } ?? ""
+            let what = limit.isNoPlan ? String(localized: "The plan doesn't include the service") : limit.isCapacity ? String(localized: "Model overloaded") : String(localized: "Limit reached")
+            return state(t, .limit, status: what + reset + String(localized: " · hand it over to another agent"))
         }
         if let t = running.first {
             let rt = store.existingRuntime(t.id)
             let lastTool = t.items.suffix(20).last { $0.kind == .tool }?.title
-            return state(t, .working, status: rt?.statusLine ?? lastTool ?? "Trabajando…")
+            return state(t, .working, status: rt?.statusLine ?? lastTool ?? String(localized: "Working…"))
         }
         if let t = threads.first, now.timeIntervalSince(t.updatedAt) < 15 * 60, t.items.last?.kind == .assistant {
             return state(t, .finished, status: t.items.last?.text)

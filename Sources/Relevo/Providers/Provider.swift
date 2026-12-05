@@ -149,8 +149,8 @@ final class UnknownProvider: Provider {
     init(kind: ProviderKind) { self.kind = kind }
     var info: ProviderInfo {
         ProviderInfo(displayName: kind.rawValue, shortName: kind.rawValue, agentName: kind.rawValue, symbol: "questionmark",
-                     tint: .gray, auth: .cliLogin(help: "Proveedor no disponible en esta versión de Relevo."),
-                     missingBinaryHelp: "Proveedor «\(kind.rawValue)» no disponible.", autoDetect: false)
+                     tint: .gray, auth: .cliLogin(help: String(localized: "Provider not available in this version of Relevo.")),
+                     missingBinaryHelp: String(localized: "Provider “\(kind.rawValue)” not available."), autoDetect: false)
     }
     var fallbackModels: [ModelOption] { [] }
     func launch(for account: Account, env: [String: String], executableOverride: String?) -> Launch? { nil }

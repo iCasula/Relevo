@@ -12,14 +12,14 @@ struct SelectableTranscriptSheet: View {
         NavigationStack {
             SelectableTextView(text: text)
                 .ignoresSafeArea(edges: .bottom)
-                .navigationTitle("Seleccionar texto")
+                .navigationTitle("Select text")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .topBarLeading) {
-                        Button("Copiar todo", systemImage: "doc.on.doc") { UIPasteboard.general.string = text.string }
+                        Button("Copy all", systemImage: "doc.on.doc") { UIPasteboard.general.string = text.string }
                     }
                     ToolbarItem(placement: .confirmationAction) {
-                        Button("Listo") { dismiss() }
+                        Button("Done") { dismiss() }
                     }
                 }
         }
@@ -58,12 +58,12 @@ extension ThreadViewModel {
         for item in items {
             let who: String
             switch item.kind {
-            case .user: who = item.from.map { "\($0.name)" } ?? "Tú"
+            case .user: who = item.from.map { "\($0.name)" } ?? String(localized: "You")
             case .assistant:
-                let name = account(item.accountId)?.name ?? "Agente"
+                let name = account(item.accountId)?.name ?? String(localized: "Agent")
                 who = item.to.map { "\(name) → \($0.name)" } ?? name
             case .error: who = "Error"
-            case .notice: who = "Aviso"
+            case .notice: who = String(localized: "Notice")
             default: continue
             }
             let text = item.text.trimmingCharacters(in: .whitespacesAndNewlines)

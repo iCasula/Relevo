@@ -12,12 +12,12 @@ struct ComposerMockupScreen: View {
         NavigationStack {
             ScrollView {
                 VStack(alignment: .leading, spacing: 16) {
-                    MockBubble(text: "Revisa por qué falla el test de login en el simulador", mine: true)
+                    MockBubble(text: "Find out why the login test fails in the simulator", mine: true)
                     MockReply()
                     if running {
                         HStack(spacing: 8) {
                             ProgressView().controlSize(.small)
-                            Text("Ejecutando xcodebuild test…").font(.subheadline).foregroundStyle(.secondary)
+                            Text("Running xcodebuild test…").font(.subheadline).foregroundStyle(.secondary)
                         }
                     }
                 }
@@ -39,7 +39,7 @@ struct ComposerMockupScreen: View {
                 ToolbarItem(placement: .principal) {
                     VStack(spacing: 1) {
                         Text("Proclubs-iOS").font(.headline)
-                        Text("Propuesta \(variant)" + (running ? " · trabajando" : " · en reposo"))
+                        Text("Option \(variant)" + (running ? " · working" : " · idle"))
                             .font(.caption2.weight(.semibold))
                             .padding(.horizontal, 8).padding(.vertical, 2)
                             .background(.yellow.opacity(0.85), in: .capsule)
@@ -73,8 +73,8 @@ private struct MockReply: View {
                 MockAvatar(size: 18)
                 Text("Claude · Opus 5.5").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
             }
-            Text("El test falla porque `LoginViewModel` espera la respuesta antes de que el mock de red la publique. Lo arreglo esperando al publisher y vuelvo a pasar los tests.")
-            Text("38k tokens · 96 % caché · ≈ $0,04").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
+            Text("The test fails because `LoginViewModel` waits for the response before the network mock publishes it. I'll fix it by waiting for the publisher and run the tests again.")
+            Text("38k tokens · 96% cache · ≈ $0.04").font(.caption2.monospacedDigit()).foregroundStyle(.tertiary)
         }
     }
 }
@@ -117,14 +117,14 @@ private struct SendButton: View {
             .foregroundStyle(.white)
             .frame(width: size, height: size)
             .background(Color.accentColor, in: .circle)
-            .accessibilityLabel(running ? "Añadir a la cola (mantén para enviar ya)" : "Enviar")
+            .accessibilityLabel(running ? "Add to the queue (hold to send now)" : "Send")
     }
 }
 
 // MARK: - A: one capsule
 
 /// Everything in one line: the badge with its quota ring opens model, reasoning and permissions;
-/// the field; send inside the capsule. While working, a small strip above says so and has "Detener".
+/// the field; send inside the capsule. While working, a small strip above says so and has "Stop".
 private struct MockComposerA: View {
     let running: Bool
     @Binding var draft: String
@@ -134,10 +134,10 @@ private struct MockComposerA: View {
             if running {
                 HStack(spacing: 8) {
                     Circle().fill(.orange).frame(width: 7, height: 7)
-                    Text("Trabajando · 1 min").font(.footnote.weight(.medium))
-                    Text("· 1 en cola").font(.footnote).foregroundStyle(.secondary)
+                    Text("Working · 1 min").font(.footnote.weight(.medium))
+                    Text("· 1 queued").font(.footnote).foregroundStyle(.secondary)
                     Spacer()
-                    Button("Detener", systemImage: "stop.fill") {}
+                    Button("Stop", systemImage: "stop.fill") {}
                         .font(.footnote.weight(.semibold))
                         .tint(.red)
                         .buttonStyle(.glass)
@@ -151,7 +151,7 @@ private struct MockComposerA: View {
             HStack(alignment: .bottom, spacing: 8) {
                 AvatarRing(size: 38)
                     .padding(.bottom, 3)
-                TextField("Responde o pide algo más", text: $draft, axis: .vertical)
+                TextField("Reply or ask for something else", text: $draft, axis: .vertical)
                     .lineLimit(1...6)
                     .padding(.vertical, 12)
                 SendButton(running: running, size: 34)
@@ -174,7 +174,7 @@ private struct MockComposerB: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 6) {
-            TextField("Responde o pide algo más", text: $draft, axis: .vertical)
+            TextField("Reply or ask for something else", text: $draft, axis: .vertical)
                 .lineLimit(1...6)
                 .padding(.horizontal, 14)
                 .padding(.top, 12)
@@ -183,7 +183,7 @@ private struct MockComposerB: View {
                     AvatarRing(size: 30, fraction: 0.66)
                     VStack(alignment: .leading, spacing: 0) {
                         Text("Opus 5.5").font(.footnote.weight(.semibold))
-                        Text("66 % semana").font(.caption2).foregroundStyle(.secondary)
+                        Text("66% week").font(.caption2).foregroundStyle(.secondary)
                     }
                     Image(systemName: "chevron.up.chevron.down").font(.caption2).foregroundStyle(.secondary)
                 }
@@ -199,7 +199,7 @@ private struct MockComposerB: View {
                         .foregroundStyle(.red)
                         .frame(width: 36, height: 36)
                         .glassEffect(.regular.interactive(), in: .circle)
-                        .accessibilityLabel("Detener")
+                        .accessibilityLabel("Stop")
                 }
                 SendButton(running: running, size: 36)
             }
@@ -212,7 +212,7 @@ private struct MockComposerB: View {
 
 // MARK: - C: status on top, labelled chips
 
-/// Explicit over compact: while working, a status bar with what the agent is doing and a clear "Detener";
+/// Explicit over compact: while working, a status bar with what the agent is doing and a clear "Stop";
 /// labelled chips (model with a quota bar, reasoning, permissions) above a roomy field.
 private struct MockComposerC: View {
     let running: Bool
@@ -224,11 +224,11 @@ private struct MockComposerC: View {
                 HStack(spacing: 10) {
                     ProgressView().controlSize(.small)
                     VStack(alignment: .leading, spacing: 1) {
-                        Text("Trabajando · 1 min").font(.footnote.weight(.semibold))
-                        Text("xcodebuild test · 1 mensaje en cola").font(.caption2).foregroundStyle(.secondary)
+                        Text("Working · 1 min").font(.footnote.weight(.semibold))
+                        Text("xcodebuild test · 1 message queued").font(.caption2).foregroundStyle(.secondary)
                     }
                     Spacer()
-                    Button("Detener", role: .destructive) {}
+                    Button("Stop", role: .destructive) {}
                         .buttonStyle(.bordered)
                         .tint(.red)
                         .controlSize(.small)
@@ -243,21 +243,21 @@ private struct MockComposerC: View {
                         Text("Opus 5.5").font(.footnote.weight(.semibold))
                         Capsule().fill(.quaternary).frame(width: 30, height: 5)
                             .overlay(alignment: .leading) { Capsule().fill(.green).frame(width: 20, height: 5) }
-                        Text("66 %").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
+                        Text("66%").font(.caption2.monospacedDigit()).foregroundStyle(.secondary)
                     }
                     .padding(.horizontal, 10).frame(height: 34)
                     .glassEffect(.regular.interactive(), in: .capsule)
-                    Label("Alto", systemImage: "brain").font(.footnote)
+                    Label("High", systemImage: "brain").font(.footnote)
                         .padding(.horizontal, 10).frame(height: 34)
                         .glassEffect(.regular.interactive(), in: .capsule)
-                    Label("Permisos", systemImage: "lock.shield").font(.footnote)
+                    Label("Permissions", systemImage: "lock.shield").font(.footnote)
                         .padding(.horizontal, 10).frame(height: 34)
                         .glassEffect(.regular.interactive(), in: .capsule)
                     Spacer(minLength: 0)
                 }
             }
             HStack(alignment: .bottom, spacing: 8) {
-                TextField(running ? "Siguiente mensaje (va a la cola)" : "Responde o pide algo más", text: $draft, axis: .vertical)
+                TextField(running ? "Next message (goes to the queue)" : "Reply or ask for something else", text: $draft, axis: .vertical)
                     .lineLimit(1...6)
                     .padding(.horizontal, 16).padding(.vertical, 12)
                     .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 24))

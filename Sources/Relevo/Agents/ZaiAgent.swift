@@ -55,7 +55,7 @@ final class ZaiAgent: AgentSession {
         lastWasTool = false
         turnCounter += 1
         textSegment = 0
-        onEvent?(.status("GLM está trabajando…"))
+        onEvent?(.status(String(localized: "GLM is working…")))
         var args = launch.prefixArgs + ["-p", text, "--output-format", "stream-json", "--cwd", cwd, "--mode", cliMode]
         if let sessionId { args += ["--resume", sessionId] }
         let p = LineProcess(executable: launch.executable, arguments: args, cwd: cwd, environment: launch.environment)
@@ -126,11 +126,11 @@ final class ZaiAgent: AgentSession {
             finishTurn()
         case "turn.failed":
             let err = payload.obj("error")
-            let message = err?.str("message") ?? payload.str("message") ?? payload.str("error") ?? "GLM devolvió un error."
+            let message = err?.str("message") ?? payload.str("message") ?? payload.str("error") ?? String(localized: "GLM returned an error.")
             let code = err?.str("code") ?? payload.str("code") ?? ""
             report(AgentFailure(kind: LimitDetector.classify(message + " " + code), message: message))
         case "permission.requested":
-            onEvent?(.notice("ZCode pidió un permiso que no puede mostrarse en modo headless; cambia a «Auto-editar» o «Acceso total» si se bloquea."))
+            onEvent?(.notice(String(localized: "ZCode asked for a permission that can't be shown in headless mode; switch to “Auto-edit” or “Full access” if it gets stuck.")))
         default:
             break
         }
@@ -139,7 +139,7 @@ final class ZaiAgent: AgentSession {
     private func handleTool(_ p: JSONObject) {
         let id = p.str("toolCallId") ?? p.str("callId") ?? p.str("id") ?? p.str("toolUseId")
         guard let id else { return }
-        let name = p.str("toolName") ?? p.str("name") ?? p.str("tool") ?? "Herramienta"
+        let name = p.str("toolName") ?? p.str("name") ?? p.str("tool") ?? String(localized: "Tool")
         let input = p.obj("input") ?? p.obj("args") ?? p.obj("arguments") ?? p.obj("parameters")
         switch p.str("kind") ?? "" {
         case "scheduled", "started":
@@ -176,9 +176,9 @@ final class ZaiAgent: AgentSession {
         guard !closed else { return }
         if code != 0 && code != 2 && code != 15 {
             var message = tail.trimmingCharacters(in: .whitespacesAndNewlines)
-            if message.isEmpty { message = "ZCode terminó con código \(code)." }
+            if message.isEmpty { message = String(localized: "ZCode exited with code \(code).") }
             if message.contains("Select a model") {
-                message = "ZCode no tiene un modelo disponible. Inicia sesión con «zcode login zai» desde Ajustes › Suscripciones."
+                message = String(localized: "ZCode has no model available. Sign in with “zcode login zai” from Settings › Subscriptions.")
                 report(AgentFailure(kind: .auth, message: message))
             } else {
                 report(AgentFailure(kind: LimitDetector.classify(message), message: String(message.suffix(1200))))

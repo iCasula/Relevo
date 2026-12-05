@@ -63,7 +63,7 @@ struct ComposerBar: View {
         }
         .buttonStyle(.plain)
         .disabled(!viewModel.isConnected)
-        .accessibilityLabel("Adjuntar imágenes")
+        .accessibilityLabel("Attach images")
         .onChange(of: picked) { _, items in
             guard !items.isEmpty else { return }
             picked = []
@@ -76,21 +76,21 @@ struct ComposerBar: View {
     }
 
     private var placeholder: String {
-        if viewModel.isRunning { return "Siguiente mensaje (se envía al terminar)" }
-        return viewModel.items.isEmpty ? "Pide un cambio o haz una pregunta" : "Responde o pide algo más"
+        if viewModel.isRunning { return String(localized: "Next message (sent when it finishes)") }
+        return viewModel.items.isEmpty ? String(localized: "Ask for a change or ask a question") : String(localized: "Reply or ask for something else")
     }
 
     // Stop has its own place: the send button never turns into it, so a second tap after sending
     // can't interrupt the agent by accident. Stopping also asks first.
     private var stopButton: some View {
-        Button("Detener", systemImage: "stop.fill") { confirmStop = true }
+        Button("Stop", systemImage: "stop.fill") { confirmStop = true }
             .labelStyle(.iconOnly)
             .buttonStyle(RoundIconButtonStyle(fill: Color.red.opacity(0.15), foreground: .red, iconSize: 13))
             .disabled(!viewModel.isConnected)
-            .confirmationDialog("¿Detener al agente?", isPresented: $confirmStop, titleVisibility: .visible) {
-                Button("Detener", role: .destructive, action: viewModel.stop)
+            .confirmationDialog("Stop the agent?", isPresented: $confirmStop, titleVisibility: .visible) {
+                Button("Stop", role: .destructive, action: viewModel.stop)
             } message: {
-                Text("Interrumpe lo que esté haciendo ahora mismo. Los mensajes en cola se quedan en pausa.")
+                Text("It interrupts whatever it's doing right now. Queued messages stay paused.")
             }
     }
 
@@ -99,19 +99,19 @@ struct ComposerBar: View {
         if viewModel.isRunning {
             // Tap: queue it. Hold: send it now, interrupting the agent to redirect it.
             Menu {
-                Button("Enviar ya (sin esperar a que termine)", systemImage: "bolt.fill", action: viewModel.sendNow)
-                Button("Añadir a la cola", systemImage: "text.append", action: viewModel.send)
+                Button("Send now (without waiting for it to finish)", systemImage: "bolt.fill", action: viewModel.sendNow)
+                Button("Add to the queue", systemImage: "text.append", action: viewModel.send)
             } label: {
-                Label("Añadir a la cola", systemImage: "text.append").labelStyle(.iconOnly)
+                Label("Add to the queue", systemImage: "text.append").labelStyle(.iconOnly)
             } primaryAction: {
                 viewModel.send()
             }
             .menuStyle(.button)
             .buttonStyle(RoundIconButtonStyle(fill: .accentColor))
             .disabled(!viewModel.canSend)
-            .accessibilityHint("Se enviará al terminar el turno. Mantén pulsado para enviarlo ya.")
+            .accessibilityHint("It will be sent when the turn ends. Touch and hold to send it now.")
         } else {
-            Button("Enviar", systemImage: "arrow.up", action: viewModel.send)
+            Button("Send", systemImage: "arrow.up", action: viewModel.send)
                 .labelStyle(.iconOnly)
                 .buttonStyle(RoundIconButtonStyle(fill: .accentColor))
                 .disabled(!viewModel.canSend)
@@ -146,7 +146,7 @@ private struct AttachmentStrip: View {
                                 ProgressView().tint(.white)
                             }
                         }
-                        Button("Quitar", systemImage: "xmark.circle.fill") { viewModel.removeAttachment(a.id) }
+                        Button("Remove", systemImage: "xmark.circle.fill") { viewModel.removeAttachment(a.id) }
                             .labelStyle(.iconOnly)
                             .font(.system(size: 20))
                             .symbolRenderingMode(.palette)
@@ -156,7 +156,7 @@ private struct AttachmentStrip: View {
                             .offset(x: 10, y: -10)
                     }
                     .accessibilityElement(children: .combine)
-                    .accessibilityLabel(a.failed ? "Imagen sin subir" : a.path == nil ? "Subiendo imagen" : "Imagen adjunta")
+                    .accessibilityLabel(a.failed ? "Image not uploaded" : a.path == nil ? "Uploading image" : "Attached image")
                 }
             }
             .padding(.horizontal, 16)
@@ -199,7 +199,7 @@ private struct ModelButton: View {
             HStack(spacing: 8) {
                 QuotaBadge(account: viewModel.selectedAccount, window: viewModel.tightestWindow)
                 VStack(alignment: .leading, spacing: 0) {
-                    Text(viewModel.selectedAccount?.shortModelName(viewModel.runtime?.selectedModel) ?? "Elige un modelo")
+                    Text(viewModel.selectedAccount?.shortModelName(viewModel.runtime?.selectedModel) ?? String(localized: "Choose a model"))
                         .font(.footnote.weight(.semibold))
                         .foregroundStyle(.primary)
                     Text(caption)
@@ -217,16 +217,16 @@ private struct ModelButton: View {
             .contentShape(.rect)
         }
         .buttonStyle(.plain)
-        .accessibilityLabel("Suscripción y modelo: \(viewModel.subtitle). \(caption)")
+        .accessibilityLabel("Subscription and model: \(viewModel.subtitle). \(caption)")
         .sheet(isPresented: $showing) {
             ModelPickerSheet(viewModel: viewModel)
                 .presentationDetents([.medium, .large])
         }
     }
 
-    /// "66 % · Semana": what's left of the window that runs out first.
+    /// "66% · Week": what's left of the window that runs out first.
     private var caption: String {
-        if let w = viewModel.tightestWindow { return "\(Int(max(0, 100 - w.percent).rounded())) % · \(w.label)" }
+        if let w = viewModel.tightestWindow { return String(localized: "\(Int(max(0, 100 - w.percent).rounded()))% · \(w.label)") }
         return viewModel.usageNote ?? viewModel.selectedAccount?.name ?? ""
     }
 
@@ -245,24 +245,24 @@ private struct ModelPickerSheet: View {
         NavigationStack {
             List {
                 if !viewModel.usage.isEmpty {
-                    Section(viewModel.selectedAccount.map { "Cuota de \($0.name)" } ?? "Cuota") {
+                    Section(viewModel.selectedAccount.map { String(localized: "\($0.name) quota") } ?? String(localized: "Quota")) {
                         ForEach(viewModel.usage) { w in
                             LabeledContent(w.label) {
-                                Text("\(Int(max(0, 100 - w.percent).rounded())) % libre"
-                                     + (ResetFormatter.string(w.resetsAt).map { " · se reinicia \($0)" } ?? ""))
+                                Text(String(localized: "\(Int(max(0, 100 - w.percent).rounded()))% left")
+                                     + (ResetFormatter.string(w.resetsAt).map { String(localized: " · resets \($0)") } ?? ""))
                             }
                             .font(.footnote)
                         }
                     }
                 } else if let note = viewModel.usageNote {
-                    Section("Cuota") { Text(note).font(.footnote) }
+                    Section("Quota") { Text(note).font(.footnote) }
                 }
                 if viewModel.runtime?.defaultLimitPlan != nil {   // older Macs don't support it
                     Section {
                         NavigationLink {
                             LimitPlanPage(viewModel: viewModel)
                         } label: {
-                            LabeledContent("Si se acaba la cuota") {
+                            LabeledContent("If the quota runs out") {
                                 Text((viewModel.runtime?.limitPlan ?? viewModel.runtime?.defaultLimitPlan)?.summary ?? "")
                                     .lineLimit(2)
                             }
@@ -272,14 +272,14 @@ private struct ModelPickerSheet: View {
                 if viewModel.canRenewNow {
                     let waiting = viewModel.runtime?.renewWanted == true
                     Section {
-                        Button(waiting ? "Renovación pendiente: cancelar" : "Renovar la sesión ahora") {
+                        Button(waiting ? "Renewal pending: cancel" : "Renew the session now") {
                             viewModel.renewNow(!waiting)
                             dismiss()
                         }
                     } footer: {
                         Text(waiting
-                             ? "Se renovará cuando el agente termine su turno."
-                             : "El agente escribe su nota de traspaso y sigue en una sesión nueva con la nota, un resumen y la traza. Si está trabajando, se hace cuando termine su turno.")
+                             ? "It will be renewed when the agent finishes its turn."
+                             : "The agent writes its handoff note and continues in a new session with the note, a summary and the trace. If it's working, this happens when its turn ends.")
                     }
                 }
                 ForEach(viewModel.accounts) { account in
@@ -308,9 +308,9 @@ private struct ModelPickerSheet: View {
                     }
                 }
             }
-            .navigationTitle("Modelo")
+            .navigationTitle("Model")
             .navigationBarTitleDisplayMode(.inline)
-            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } } }
+            .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } } }
         }
     }
 
@@ -320,7 +320,7 @@ private struct ModelPickerSheet: View {
     }
 }
 
-/// "Si se acaba la cuota": the host's default, the subscription with most quota, one subscription·model,
+/// "If the quota runs out": the host's default, the subscription with most quota, one subscription·model,
 /// waiting here for the quota (or balance) to come back, or asking. Lists of several are edited on the computer.
 private struct LimitPlanPage: View {
     let viewModel: ThreadViewModel
@@ -330,23 +330,23 @@ private struct LimitPlanPage: View {
         let own = viewModel.runtime?.limitPlan
         List {
             Section {
-                pick("Como en el host (\(viewModel.runtime?.defaultLimitPlan?.summary ?? ""))", own == nil) { viewModel.setLimitPlan(nil) }
-                pick("Esperar aquí: seguir con este mismo modelo cuando vuelva a haber cuota o saldo", own?.mode == "wait") {
+                pick(String(localized: "As on the host (\(viewModel.runtime?.defaultLimitPlan?.summary ?? ""))"), own == nil) { viewModel.setLimitPlan(nil) }
+                pick(String(localized: "Wait here: continue with this same model when there is quota or balance again"), own?.mode == "wait") {
                     viewModel.setLimitPlan(RemoteLimitPlan(mode: "wait"))
                 }
                 if viewModel.runtime?.canWait == true {   // Relevo hosts
-                    pick("Automático: el mejor modelo con cuota, y volver a este cuando la recupere", own?.mode == "smart") {
+                    pick(String(localized: "Automatic: the best model with quota, and back to this one when it recovers"), own?.mode == "smart") {
                         viewModel.setLimitPlan(RemoteLimitPlan(mode: "smart"))
                     }
                 }
-                pick("Pasar a la suscripción con más cuota", own?.mode == "mostQuota") { viewModel.setLimitPlan(RemoteLimitPlan(mode: "mostQuota")) }
-                pick("Avisarme y decidir yo", own?.mode == "ask") { viewModel.setLimitPlan(RemoteLimitPlan(mode: "ask")) }
+                pick(String(localized: "Move to the subscription with the most quota"), own?.mode == "mostQuota") { viewModel.setLimitPlan(RemoteLimitPlan(mode: "mostQuota")) }
+                pick(String(localized: "Tell me and let me decide"), own?.mode == "ask") { viewModel.setLimitPlan(RemoteLimitPlan(mode: "ask")) }
                 if let own, own.mode == "chain", own.targets.count > 1 {
-                    pick("En orden: \(own.summary ?? "")", true) {}
+                    pick(String(localized: "In order: \(own.summary ?? "")"), true) {}
                 }
             }
             ForEach(viewModel.accounts) { account in
-                Section("Pasar a \(account.name)") {
+                Section("Switch to \(account.name)") {
                     ForEach(account.models.filter { $0.hidden != true }) { model in
                         let target = RemoteCandidate(accountId: account.id, model: model.id)
                         pick(model.name, own?.mode == "chain" && own?.targets == [target]) {
@@ -356,7 +356,7 @@ private struct LimitPlanPage: View {
                 }
             }
         }
-        .navigationTitle("Si se acaba la cuota")
+        .navigationTitle("If the quota runs out")
         .navigationBarTitleDisplayMode(.inline)
     }
 
@@ -411,11 +411,11 @@ private struct EffortMenu: View, Equatable {
 
     var body: some View {
         Menu {
-            Section("Nivel de razonamiento") {
+            Section("Reasoning level") {
                 Button {
                     viewModel.setEffort(nil)
                 } label: {
-                    let text = "Predeterminado" + (defaultEffort.map { " (\(EffortLabel.name($0)))" } ?? "")
+                    let text = String(localized: "Default") + (defaultEffort.map { " (\(EffortLabel.name($0)))" } ?? "")
                     if selected == nil { Label(text, systemImage: "checkmark") } else { Text(text) }
                 }
                 ForEach(efforts, id: \.self) { effort in
@@ -439,7 +439,7 @@ private struct EffortMenu: View, Equatable {
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        .accessibilityLabel("Nivel de razonamiento: \(title)")
+        .accessibilityLabel("Reasoning level: \(title)")
     }
 }
 
@@ -472,6 +472,6 @@ private struct ModeMenu: View, Equatable {
         }
         .menuStyle(.button)
         .buttonStyle(.plain)
-        .accessibilityLabel("Permisos: \(current.label)")
+        .accessibilityLabel("Permissions: \(current.label)")
     }
 }

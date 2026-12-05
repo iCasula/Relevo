@@ -61,7 +61,7 @@ struct ConnectionStatusRow: View {
             EmptyView()
         case .connecting:
             Label {
-                Text("Conectando con \(macName)…")
+                Text("Connecting to \(macName)…")
             } icon: {
                 ProgressView()
             }
@@ -71,7 +71,7 @@ struct ConnectionStatusRow: View {
                 Label(reason, systemImage: "wifi.exclamationmark")
                     .foregroundStyle(.orange)
                 Spacer()
-                Button("Reintentar", action: retry)
+                Button("Retry", action: retry)
                     .buttonStyle(.glass)
                     .controlSize(.small)
             }
@@ -89,7 +89,7 @@ struct UsageWindowView: View {
             HStack {
                 Text(window.label)
                 Spacer()
-                Text("\(Int(window.percent.rounded())) %")
+                Text("\(Int(window.percent.rounded()))%")
                     .monospacedDigit()
                     .foregroundStyle(window.percent >= 90 ? .red : .secondary)
             }
@@ -97,7 +97,7 @@ struct UsageWindowView: View {
             ProgressView(value: min(window.percent, 100), total: 100)
                 .tint(window.tint)
             if !compact, let reset = ResetFormatter.string(window.resetsAt) {
-                Text("Se reinicia \(reset)")
+                Text("Resets \(reset)")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }

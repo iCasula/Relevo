@@ -86,7 +86,7 @@ public struct RemoteAccount: Codable, Hashable, Identifiable, Sendable {
     public var models: [RemoteModel]
     public var defaultModel: String
     public var refreshing: Bool
-    /// You hid it in Ajustes › Suscripciones (Relevo hosts): it isn't offered, but threads on it keep it.
+    /// You hid it in Settings › Subscriptions (Relevo hosts): it isn't offered, but threads on it keep it.
     public var hidden: Bool?
 
     public init(id: UUID, kind: String, name: String, agentName: String, symbol: String, tint: String, usesAPIKey: Bool,
@@ -160,11 +160,11 @@ public enum RemoteTeamRole: String, Codable, Hashable, Sendable {
     }
     public var label: String {
         switch self {
-        case .orchestrator: "Orquestador"
-        case .executor: "Ejecutor"
-        case .researcher: "Investigador"
+        case .orchestrator: String(localized: "Orchestrator")
+        case .executor: String(localized: "Executor")
+        case .researcher: String(localized: "Researcher")
         case .relevo: "Relevo"
-        case .team: "Equipo"
+        case .team: String(localized: "Team")
         }
     }
     /// SF Symbol.
@@ -334,7 +334,7 @@ public struct RemoteSnapshot: Codable, Hashable, Sendable {
     /// The host's program version, and where its updates stand (Relevo hosts that list "hostUpdate").
     public var hostVersion: String?
     public var hostUpdate: RemoteHostUpdate?
-    /// The host's settings the iPhone shows (Relevo hosts): its «Avisos» switches.
+    /// The host's settings the iPhone shows (Relevo hosts): its Notifications switches.
     public var hostSettings: RemoteHostSettings?
 
     public init(macName: String, accounts: [RemoteAccount], projects: [RemoteProject], threads: [RemoteThreadSummary], autoRelay: Bool,
@@ -371,7 +371,7 @@ extension RemoteSnapshot {
 
 /// What the iPhone reads of a Relevo host's settings (the host sends more; the rest is the desktop's).
 public struct RemoteHostSettings: Codable, Hashable, Sendable {
-    /// The «Avisos» switches (hosts that list "notifyKinds"): kind → whether it notifies you.
+    /// The Notifications switches (hosts that list "notifyKinds"): kind → whether it notifies you.
     public var notify: [String: Bool]?
 }
 
@@ -394,12 +394,15 @@ public struct RemoteHostUpdate: Codable, Hashable, Sendable {
     public var summary: String {
         if let p = pendingRestart {
             let busy = p.busy ?? 0
-            return "\(p.version ?? "La nueva versión") instalada: se reinicia cuando \(busy == 0 ? "pueda" : busy == 1 ? "termine el agente que trabaja" : "terminen los \(busy) agentes que trabajan")"
+            let version = p.version ?? String(localized: "The new version")
+            if busy == 0 { return String(localized: "\(version) installed: restarts as soon as it can") }
+            if busy == 1 { return String(localized: "\(version) installed: restarts when the working agent finishes") }
+            return String(localized: "\(version) installed: restarts when the \(busy) working agents finish")
         }
-        if applying == true { return "Instalando…" }
-        if available == true, let latest { return "Hay una versión nueva: \(latest)" }
-        if let latest { return "Al día (última publicada: \(latest))" }
-        return "Sin comprobar todavía"
+        if applying == true { return String(localized: "Installing…") }
+        if available == true, let latest { return String(localized: "A new version is available: \(latest)") }
+        if let latest { return String(localized: "Up to date (latest released: \(latest))") }
+        return String(localized: "Not checked yet")
     }
 }
 
@@ -582,7 +585,7 @@ public struct RemoteQueuedMessage: Codable, Hashable, Identifiable, Sendable {
 
 /// Live state of a thread on the Mac: the agent, the banner, the suggestion and the composer selection.
 public struct RemoteRuntime: Codable, Hashable, Sendable {
-    /// The host can wait for this model's quota and carry on there (the «Esperar aquí» option).
+    /// The host can wait for this model's quota and carry on there (the “Wait here” option).
     public var canWait: Bool?
     /// Waiting with no known reset time: the host checks every few minutes.
     public var resumeUnknown: Bool?

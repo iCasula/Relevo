@@ -65,11 +65,11 @@ final class CodexAgent: AgentSession {
         client.onExit = { [weak self] code, tail in self?.exited(code, tail) }
         try client.start()
         rpc = client
-        onEvent?(.status("Conectando con Codex…"))
+        onEvent?(.status(String(localized: "Connecting to Codex…")))
         client.request("initialize", ["clientInfo": ["name": "relevo", "title": "Relevo", "version": "1.0"]]) { [weak self] result in
             guard let self else { return }
             if case .failure(let e) = result {
-                self.fail(AgentFailure(kind: LimitDetector.classify(e.message), message: "Codex no arrancó: \(e.message)"))
+                self.fail(AgentFailure(kind: LimitDetector.classify(e.message), message: String(localized: "Codex didn't start: \(e.message)")))
                 return
             }
             self.rpc?.notify("initialized")
@@ -97,7 +97,7 @@ final class CodexAgent: AgentSession {
             switch result {
             case .success(let value):
                 guard let thread = (value as? JSONObject)?.obj("thread"), let id = thread.str("id") else {
-                    self.fail(AgentFailure(kind: .other, message: "Respuesta inesperada de Codex al crear el hilo."))
+                    self.fail(AgentFailure(kind: .other, message: String(localized: "Unexpected response from Codex when creating the thread.")))
                     return
                 }
                 self.threadId = id
@@ -108,7 +108,7 @@ final class CodexAgent: AgentSession {
                 pending.forEach { self.startTurn($0) }
             case .failure(let e):
                 if self.resumeId != nil {
-                    self.onEvent?(.failure(AgentFailure(kind: .sessionLost, message: "No se pudo reanudar el hilo de Codex: \(e.message)")))
+                    self.onEvent?(.failure(AgentFailure(kind: .sessionLost, message: String(localized: "Couldn't resume the Codex thread: \(e.message)"))))
                 } else {
                     self.fail(AgentFailure(kind: LimitDetector.classify(e.message), message: e.message))
                 }
@@ -121,7 +121,7 @@ final class CodexAgent: AgentSession {
     func send(_ text: String) {
         turnActive = true
         turnFailureReported = false
-        onEvent?(.status("Codex está trabajando…"))
+        onEvent?(.status(String(localized: "Codex is working…")))
         if ready { startTurn(text) } else { queued.append(text) }
     }
 
@@ -223,7 +223,7 @@ final class CodexAgent: AgentSession {
             if let last { onEvent?(.context(used: last.input + last.output, window: usage.int("modelContextWindow"))) }
         case "error":
             if params.bool("willRetry") == true {
-                onEvent?(.status("Codex reintenta: \(params.obj("error")?.str("message") ?? "")"))
+                onEvent?(.status(String(localized: "Codex is retrying: \(params.obj("error")?.str("message") ?? "")")))
             } else {
                 reportTurnError(params.obj("error"))
             }
@@ -240,11 +240,11 @@ final class CodexAgent: AgentSession {
             }
             if !steps.isEmpty { onEvent?(.plan(steps)) }
         case "thread/compacted":
-            onEvent?(.notice("Codex ha compactado el contexto"))
+            onEvent?(.notice(String(localized: "Codex compacted the context")))
         case "model/rerouted":
             if let to = params.str("toModel") ?? params.str("model") {
                 reroutedModel = to
-                onEvent?(.notice("Codex cambió al modelo \(to)"))
+                onEvent?(.notice(String(localized: "Codex switched to model \(to)")))
             }
         default:
             break
@@ -270,7 +270,7 @@ final class CodexAgent: AgentSession {
     private func reportTurnError(_ err: JSONObject?) {
         guard !turnFailureReported else { return }
         turnFailureReported = true
-        let message = err?.str("message") ?? "Codex devolvió un error."
+        let message = err?.str("message") ?? String(localized: "Codex returned an error.")
         var kind = LimitDetector.classify(message)
         let info = err?["codexErrorInfo"]
         if let s = info as? String {
@@ -285,19 +285,19 @@ final class CodexAgent: AgentSession {
         guard let id = item.str("id") else { return }
         switch item.str("type") {
         case "commandExecution":
-            onEvent?(.toolStarted(key: id, name: "Shell", title: item.str("command") ?? "comando", input: nil))
+            onEvent?(.toolStarted(key: id, name: "Shell", title: item.str("command") ?? String(localized: "command"), input: nil))
         case "fileChange":
             let paths = item.objs("changes").compactMap { $0.str("path") }.map(abbreviateHome)
-            onEvent?(.toolStarted(key: id, name: "Edición", title: paths.isEmpty ? "Editar ficheros" : "Editar " + paths.joined(separator: ", "), input: nil))
+            onEvent?(.toolStarted(key: id, name: String(localized: "File edit"), title: paths.isEmpty ? String(localized: "Edit files") : String(localized: "Edit \(paths.joined(separator: ", "))"), input: nil))
         case "mcpToolCall":
             let name = "\(item.str("server") ?? "mcp").\(item.str("tool") ?? "tool")"
             onEvent?(.toolStarted(key: id, name: "MCP", title: name, input: JSONUtil.text(item["arguments"])))
         case "dynamicToolCall":
-            onEvent?(.toolStarted(key: id, name: item.str("tool") ?? "Herramienta", title: item.str("tool") ?? "Herramienta", input: JSONUtil.text(item["arguments"])))
+            onEvent?(.toolStarted(key: id, name: item.str("tool") ?? String(localized: "Tool"), title: item.str("tool") ?? String(localized: "Tool"), input: JSONUtil.text(item["arguments"])))
         case "webSearch":
-            onEvent?(.toolStarted(key: id, name: "Web", title: "Buscar “\(item.str("query") ?? "")”", input: nil))
+            onEvent?(.toolStarted(key: id, name: "Web", title: String(localized: "Search “\(item.str("query") ?? "")”"), input: nil))
         case "imageGeneration":
-            onEvent?(.toolStarted(key: id, name: "Imagen", title: "Generando imagen", input: nil))
+            onEvent?(.toolStarted(key: id, name: String(localized: "Image"), title: String(localized: "Generating image"), input: nil))
         default:
             break
         }
@@ -317,7 +317,7 @@ final class CodexAgent: AgentSession {
             let exit = item.int("exitCode")
             let status: ToolStatus = (item.str("status") == "failed" || (exit ?? 0) != 0 || item.str("status") == "declined") ? .failed : .done
             var output = item.str("aggregatedOutput") ?? ""
-            if let exit, exit != 0 { output += "\n(código de salida \(exit))" }
+            if let exit, exit != 0 { output += String(localized: "\n(exit code \(exit))") }
             onEvent?(.toolFinished(key: id, status: status, output: ToolSummary.cap(output)))
         case "fileChange":
             let diff = item.objs("changes").map { c -> String in
@@ -338,7 +338,7 @@ final class CodexAgent: AgentSession {
         case "imageGeneration":
             onEvent?(.toolFinished(key: id, status: item.has("failure") ? .failed : .done, output: item.str("savedPath")))
         case "contextCompaction":
-            onEvent?(.notice("Codex ha compactado el contexto"))
+            onEvent?(.notice(String(localized: "Codex compacted the context")))
         default:
             break
         }
@@ -349,17 +349,17 @@ final class CodexAgent: AgentSession {
     private func handleRequest(_ id: Any, _ method: String, _ params: JSONObject) {
         switch method {
         case "item/commandExecution/requestApproval":
-            let command = params.str("command") ?? "comando"
+            let command = params.str("command") ?? String(localized: "command")
             var detail: [String] = []
             if let reason = params.str("reason") { detail.append(reason) }
-            if let cwd = params.str("cwd") { detail.append("En \(abbreviateHome(cwd))") }
+            if let cwd = params.str("cwd") { detail.append(String(localized: "In \(abbreviateHome(cwd))")) }
             approval(id: id, key: params.str("approvalId") ?? params.str("itemId") ?? UUID().uuidString,
-                     title: "Ejecutar: \(command)", detail: detail.joined(separator: "\n"))
+                     title: String(localized: "Run: \(command)"), detail: detail.joined(separator: "\n"))
         case "item/fileChange/requestApproval":
             var detail: [String] = []
             if let reason = params.str("reason") { detail.append(reason) }
-            if let root = params.str("grantRoot") { detail.append("Permitir escritura en \(abbreviateHome(root))") }
-            approval(id: id, key: params.str("itemId") ?? UUID().uuidString, title: "Aplicar cambios en ficheros", detail: detail.joined(separator: "\n"))
+            if let root = params.str("grantRoot") { detail.append(String(localized: "Allow writing to \(abbreviateHome(root))")) }
+            approval(id: id, key: params.str("itemId") ?? UUID().uuidString, title: String(localized: "Apply file changes"), detail: detail.joined(separator: "\n"))
         case "execCommandApproval", "applyPatchApproval":
             // Legacy v1 approvals: answer conservatively.
             rpc?.respond(id: id, result: ["decision": "denied"])
@@ -372,9 +372,9 @@ final class CodexAgent: AgentSession {
         let request = ApprovalRequest(
             key: key, title: title, detail: detail,
             options: [
-                ApprovalOption(id: "accept", label: "Permitir", isAllow: true),
-                ApprovalOption(id: "acceptForSession", label: "Permitir en esta sesión", isAllow: true),
-                ApprovalOption(id: "decline", label: "Denegar", isAllow: false),
+                ApprovalOption(id: "accept", label: String(localized: "Allow"), isAllow: true),
+                ApprovalOption(id: "acceptForSession", label: String(localized: "Allow for this session"), isAllow: true),
+                ApprovalOption(id: "decline", label: String(localized: "Deny"), isAllow: false),
             ]
         ) { [weak self] choice in
             self?.rpc?.respond(id: id, result: ["decision": choice])
@@ -387,7 +387,7 @@ final class CodexAgent: AgentSession {
         rpc = nil
         ready = false
         if turnActive || code != 0 {
-            let message = tail.isEmpty ? "Codex terminó inesperadamente (código \(code))." : String(tail.suffix(1200))
+            let message = tail.isEmpty ? String(localized: "Codex exited unexpectedly (code \(code)).") : String(tail.suffix(1200))
             fail(AgentFailure(kind: LimitDetector.classify(message), message: message))
         }
     }
@@ -405,7 +405,7 @@ enum CodexUsage {
     }
 
     static func label(minutes: Int) -> String {
-        if minutes >= 10_000 && minutes <= 10_100 { return "Semana" }
+        if minutes >= 10_000 && minutes <= 10_100 { return String(localized: "Week") }
         if minutes % 1440 == 0 { return "\(minutes / 1440) d" }
         if minutes % 60 == 0 { return "\(minutes / 60) h" }
         return "\(minutes) min"

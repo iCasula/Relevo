@@ -67,7 +67,7 @@ final class ACPAgent: AgentSession {
         try client.start()
         rpc = client
         ready = false
-        onEvent?(.status("Conectando con \(account.kind.agentName)…"))
+        onEvent?(.status(String(localized: "Connecting to \(account.kind.agentName)…")))
         client.request("initialize", [
             "protocolVersion": 1,
             "clientCapabilities": ["fs": ["readTextFile": false, "writeTextFile": false], "terminal": false],
@@ -79,7 +79,7 @@ final class ACPAgent: AgentSession {
                 self.loadSupported = (value as? JSONObject)?.obj("agentCapabilities")?.bool("loadSession") ?? false
                 self.openSession()
             case .failure(let e):
-                self.fail(AgentFailure(kind: .other, message: "\(self.account.kind.agentName) no arrancó: \(e.message)"))
+                self.fail(AgentFailure(kind: .other, message: String(localized: "\(self.account.kind.agentName) didn't start: \(e.message)")))
             }
         }
     }
@@ -102,13 +102,13 @@ final class ACPAgent: AgentSession {
                 case .success(let value): self.sessionReady(id: resumeId, info: value as? JSONObject)
                 case .failure(let e):
                     if self.isAuthError(e) { self.fail(AgentFailure(kind: .auth, message: self.config.loginHint)) }
-                    else { self.onEvent?(.failure(AgentFailure(kind: .sessionLost, message: "No se pudo reanudar la sesión: \(e.message)"))) }
+                    else { self.onEvent?(.failure(AgentFailure(kind: .sessionLost, message: String(localized: "Couldn't resume the session: \(e.message)")))) }
                 }
             }
             return
         }
         if resumeId != nil && !loadSupported {
-            onEvent?(.failure(AgentFailure(kind: .sessionLost, message: "\(account.kind.agentName) no permite reanudar sesiones.")))
+            onEvent?(.failure(AgentFailure(kind: .sessionLost, message: String(localized: "\(account.kind.agentName) can't resume sessions."))))
             return
         }
         rpc?.request("session/new", base) { [weak self] result in
@@ -116,7 +116,7 @@ final class ACPAgent: AgentSession {
             switch result {
             case .success(let value):
                 guard let o = value as? JSONObject, let id = o.str("sessionId") else {
-                    self.fail(AgentFailure(kind: .other, message: "Respuesta inesperada de \(self.account.kind.agentName)."))
+                    self.fail(AgentFailure(kind: .other, message: String(localized: "Unexpected response from \(self.account.kind.agentName).")))
                     return
                 }
                 self.sessionReady(id: id, info: o)
@@ -189,7 +189,7 @@ final class ACPAgent: AgentSession {
 
     func send(_ text: String) {
         turnActive = true
-        onEvent?(.status("\(account.kind.agentName) está trabajando…"))
+        onEvent?(.status(String(localized: "\(account.kind.agentName) is working…")))
         if ready { prompt(text) } else { queued.append(text) }
     }
 
@@ -211,8 +211,8 @@ final class ACPAgent: AgentSession {
                                                       total: u.int("totalTokens"), inputIncludesCache: true)
                     if !usage.isEmpty { self.onEvent?(.tokens([usage])) }
                 }
-                if reason == "refusal" { self.onEvent?(.notice("\(self.account.kind.agentName) rechazó la petición")) }
-                if reason == "max_tokens" { self.onEvent?(.notice("Se alcanzó el máximo de tokens")) }
+                if reason == "refusal" { self.onEvent?(.notice(String(localized: "\(self.account.kind.agentName) refused the request"))) }
+                if reason == "max_tokens" { self.onEvent?(.notice(String(localized: "Reached the maximum number of tokens"))) }
             case .failure(let e):
                 let text = e.message + " " + JSONUtil.text(e.data)
                 self.onEvent?(.failure(AgentFailure(kind: LimitDetector.classify(text), message: e.message)))
@@ -274,7 +274,7 @@ final class ACPAgent: AgentSession {
         case "tool_call":
             lastChunkKind = "tool"
             guard let id = update.str("toolCallId") else { return }
-            let title = update.str("title") ?? "Herramienta"
+            let title = update.str("title") ?? String(localized: "Tool")
             let input = update.obj("rawInput")
             onEvent?(.toolStarted(key: key(id), name: update.str("kind") ?? title, title: title, input: input.map { JSONUtil.text($0) }))
             if let status = update.str("status"), status == "completed" || status == "failed" {
@@ -327,9 +327,9 @@ final class ACPAgent: AgentSession {
         }
         let request = ApprovalRequest(
             key: tool.str("toolCallId").map(key) ?? UUID().uuidString,
-            title: tool.str("title") ?? "\(account.kind.agentName) quiere usar una herramienta",
+            title: tool.str("title") ?? String(localized: "\(account.kind.agentName) wants to use a tool"),
             detail: tool["rawInput"].map { String(JSONUtil.text($0).prefix(1500)) } ?? "",
-            options: options.isEmpty ? [ApprovalOption(id: "cancel", label: "Cancelar", isAllow: false)] : options
+            options: options.isEmpty ? [ApprovalOption(id: "cancel", label: String(localized: "Cancel"), isAllow: false)] : options
         ) { [weak self] choice in
             let outcome: JSONObject = choice == "cancel" || choice == "deny"
                 ? ["outcome": "cancelled"] : ["outcome": "selected", "optionId": choice]
@@ -343,7 +343,7 @@ final class ACPAgent: AgentSession {
         rpc = nil
         ready = false
         if turnActive || code != 0 {
-            let message = tail.isEmpty ? "\(account.kind.agentName) terminó inesperadamente (código \(code))." : String(tail.suffix(1200))
+            let message = tail.isEmpty ? String(localized: "\(account.kind.agentName) exited unexpectedly (code \(code)).") : String(tail.suffix(1200))
             fail(AgentFailure(kind: LimitDetector.classify(message), message: message))
         }
     }

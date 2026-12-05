@@ -5,8 +5,8 @@ composer with subscription, model and permission pickers. It runs the agents on 
 paired with the iPhone app and with [Relevo hosts](../Host/README.md) on other machines.
 
 This page is the reference for the Mac app. For the big picture see the [README](../README.md) and
-[Architecture](architecture.md). The app's interface is in Spanish, so menu and button names below appear as
-they are on screen.
+[Architecture](architecture.md). The app follows the system's language (English or Spanish); menu and button
+names below are the English ones.
 
 ## Contents
 
@@ -38,7 +38,7 @@ Relevo doesn't store tokens or call model APIs on its own: it drives each provid
 
 > Google no longer supports Gemini CLI with personal accounts ("migrate to Antigravity"), and in 2026 it suspended accounts that reused its OAuth tokens outside its own clients. That's why Relevo uses **only** the official Antigravity CLI and never reads or refreshes Google tokens.
 
-**Models.** Each subscription's model list comes from its provider: Claude Code's `list_models`, Codex's `model/list`, `agy models`, the API's `/models` for DeepSeek, and the ZCode app's bundled list for Z.ai. It's fetched again every time Relevo starts and with every quota check, and new models are pointed out ("Nuevo" in Settings, and a note when they appear). In Settings › Suscripciones › a subscription › **Modelos** you can untick the ones you don't use: they're left out of the thread's model menu (Mac and iPhone), handoffs, comparisons and suggestions, while threads already on one keep it.
+**Models.** Each subscription's model list comes from its provider: Claude Code's `list_models`, Codex's `model/list`, `agy models`, the API's `/models` for DeepSeek, and the ZCode app's bundled list for Z.ai. It's fetched again every time Relevo starts and with every quota check, and new models are pointed out ("New" in Settings, and a note when they appear). In Settings › Subscriptions › a subscription › **Models** you can untick the ones you don't use: they're left out of the thread's model menu (Mac and iPhone), handoffs, comparisons and suggestions, while threads already on one keep it.
 
 When a provider says you're signed in but your plan doesn't cover the service (for example, a lapsed Kimi Code membership), Relevo shows it as **"plan without access"**: it's not a login problem, and that account is left out of handoffs and suggestions until it reports quota again.
 
@@ -67,23 +67,23 @@ Adding or removing a provider doesn't touch the rest of the app:
 
 ## Automatic titles
 
-When you send a message, a cheap model with no reasoning sets the thread's **topic** as its title in the list. By default it picks, in this order, a pay-per-use API (DeepSeek Flash), Claude Haiku 4.5 without reasoning, or Gemini Flash Low. If the first message gives no context ("hola"), it waits for the next one (up to 3 attempts). You can change the model or turn it off in Settings › General. Right-click a thread to rename it or regenerate its title with AI.
+When you send a message, a cheap model with no reasoning sets the thread's **topic** as its title in the list. By default it picks, in this order, a pay-per-use API (DeepSeek Flash), Claude Haiku 4.5 without reasoning, or Gemini Flash Low. If the first message gives no context ("hi"), it waits for the next one (up to 3 attempts). You can change the model or turn it off in Settings › General. Right-click a thread to rename it or regenerate its title with AI.
 
 ## Working with a running agent
 
 - **Queue**: messages sent while the agent works wait and go out one per finished turn. After an error, a limit or a stop the queue pauses instead of firing at the wrong moment; a handoff resumes it.
 - **Send now** (⚡, ⌘↩ on the Mac, long-press on the iPhone): interrupts the agent and sends the message right away in the same conversation, to redirect it. The rest of the queue continues afterwards.
 - **Questions**: Claude Code's `AskUserQuestion` shows up as a card with the options (single or multiple choice) and a free answer; answers go back as `updatedInput.answers`.
-- **Stops** say where they came from in the thread and the trace ("desde el iPhone", "desde el Mac", "con ⌘.", "para relevar a otro agente", "para enviar tu mensaje ya").
+- **Stops** say where they came from in the thread and the trace ("from the iPhone", "from the Mac", "with ⌘.", "to hand over to another agent", "to send your message now").
 - **Images and paths** in replies: thumbnails under the message; paths in links, code spans or plain text open in Quick Look (folders in Finder). The iPhone fetches images from the Mac and can open other paths there — only files the thread mentions.
 - **Robustness**: if an agent's CLI exits between turns it is reopened resuming the same conversation; after 2 quiet minutes the status line says so (or which long command is running).
 
 ## Relevo suggests: the right model for each task
 
-While you type, a bar above the composer suggests **subscription · model · reasoning level** and explains why, for example: "Hard task (debugging) · Opus 5.5 is among the most capable · Claude personal has 77% of its weekly quota left, resetting Thu 1:00". Accept it with **Usar** (⇧⌘U). In Settings › General you can turn it off or have it applied automatically (with undo).
+While you type, a bar above the composer suggests **subscription · model · reasoning level** and explains why, for example: "Hard task (debugging) · Opus 5.5 is among the most capable · Claude personal has 77% of its weekly quota left, resetting Thu 1:00". Accept it with **Use** (⇧⌘U). In Settings › General you can turn it off or have it applied automatically (with undo).
 
 - **Classification:** an instant, free local heuristic as you type. After a pause, the same utility model used for titles (DeepSeek Flash, Haiku 4.5 or Gemini Flash Low) returns the level (`trivial`, `normal` or `dificil`) and the kind of task. The result is reused while the text doesn't change much.
-- **Catalog as data** (`Store/ModelCatalog.swift`): `pattern → power 1–10` rules matched against "provider id name", the ideal power per task level, preferred reasoning levels per task level, and models that are never suggested. Only the newest version of each family counts (Opus 5.5 hides Opus 5 and 4.8). Any field can be overridden in `~/Library/Application Support/Relevo/model-tiers.json` (the **Personalizar…** button).
+- **Catalog as data** (`Store/ModelCatalog.swift`): `pattern → power 1–10` rules matched against "provider id name", the ideal power per task level, preferred reasoning levels per task level, and models that are never suggested. Only the newest version of each family counts (Opus 5.5 hides Opus 5 and 4.8). Any field can be overridden in `~/Library/Application Support/Relevo/model-tiers.json` (the **Customize…** button).
 - **Scoring:** fit for the task (too strong wastes quota; too weak is penalized more) and free quota. Quota only matters when it's scarce, with a bonus for weekly quota that resets within 48 h and would otherwise be lost. Pay-per-use comes last. Each provider can declare which quota windows a model consumes (`usageWindows`): Antigravity separates Gemini from Claude/GPT, and Claude separates "Week · Opus".
 - **Mid-thread**, staying on the same agent weighs more, so the context isn't handed off and the cache isn't broken. The penalty grows with the size of the context, and when it still suggests a switch it says how much context the new model would process again ("switching now re-processes up to 180k tokens of context (≈ $0.72)").
 - **Learns from the trace:** the `outcomes` table in `memory.sqlite` stores the level, provider, model and result of each turn: `ok`, `error`, `limit`, `stopped` or `switched` (set when you change model by hand right after a turn). With 3 or more cases, the success rate raises or lowers the score ("solved 4 of 4 similar tasks"). Limits and stops don't count against the model.
@@ -109,11 +109,11 @@ Relevo records what every turn consumes, per model, from what each CLI reports:
 
 Counts are normalized (`Usage/TokenUsage.swift`): `input` is the prompt read without cache, `cacheRead`/`cacheWrite` the cached parts, `output` includes reasoning.
 
-- **Per message:** under each reply, a line with tokens, the share read from cache and the cost (click for the breakdown). Toggle it in Agentes › Mostrar consumo de cada mensaje (and in the iPhone's Settings).
-- **Cost:** Claude uses the CLI's own list-price figure; the rest is estimated with a price table kept as data (`Usage/ModelPricing.swift`, rules `pattern → $/M input, output, cache read, cache write`, first match wins). Add or correct rules in `~/Library/Application Support/Relevo/model-prices.json` (**Editar precios…**). For subscriptions it's an API equivalent to compare models, not what you pay; for pay-per-use APIs it estimates real spend.
-- **What switching costs:** a turn that starts cold is labelled with why: a model change, a relay to another agent, a reasoning change, a reopened agent, or a pause longer than the cache's lifetime (the last three only when the tokens show it). Its overhead is the tokens processed without cache beyond what a normal turn of that model processes (median of recent turns), capped at the previous context, priced at the cold rate minus the cache-read rate. It shows on the reply, on the switch notice ("re-procesó 38k tokens sin caché (≈ $0.15)") and in the stats.
-- **Consumo window** (⌥⌘U, or the chart button in the sidebar): totals, conclusions, per day by provider, a weekday × hour heatmap, per model (turns, tokens, cache, cost, cost per turn, success rate), what the switches cost, and **tasks a cheaper model could have done**. The thread toolbar's **Consumo** button shows the same for one thread and its context fill.
-- **Cheaper models:** finished turns of simple tasks (by the same classifier as Relevo suggests, few tool calls, a short answer) done with a model well above what they needed are matched with the cheapest sufficient model of the same subscription. The alternative cost includes switching: the context loaded cold on the cheaper model, and warming the original one again when the thread went on with it. In long threads that usually eats the saving, and the stats say so instead of suggesting it. **Revisar con IA** asks the utility model which of them really could have used the cheaper one.
+- **Per message:** under each reply, a line with tokens, the share read from cache and the cost (click for the breakdown). Toggle it in Agents › Show each message's usage (and in the iPhone's Settings).
+- **Cost:** Claude uses the CLI's own list-price figure; the rest is estimated with a price table kept as data (`Usage/ModelPricing.swift`, rules `pattern → $/M input, output, cache read, cache write`, first match wins). Add or correct rules in `~/Library/Application Support/Relevo/model-prices.json` (**Edit prices…**). For subscriptions it's an API equivalent to compare models, not what you pay; for pay-per-use APIs it estimates real spend.
+- **What switching costs:** a turn that starts cold is labelled with why: a model change, a relay to another agent, a reasoning change, a reopened agent, or a pause longer than the cache's lifetime (the last three only when the tokens show it). Its overhead is the tokens processed without cache beyond what a normal turn of that model processes (median of recent turns), capped at the previous context, priced at the cold rate minus the cache-read rate. It shows on the reply, on the switch notice ("re-processed 38k tokens without cache (≈ $0.15)") and in the stats.
+- **Usage window** (⌥⌘U, or the chart button in the sidebar): totals, conclusions, per day by provider, a weekday × hour heatmap, per model (turns, tokens, cache, cost, cost per turn, success rate), what the switches cost, and **tasks a cheaper model could have done**. The thread toolbar's **Usage** button shows the same for one thread and its context fill.
+- **Cheaper models:** finished turns of simple tasks (by the same classifier as Relevo suggests, few tool calls, a short answer) done with a model well above what they needed are matched with the cheapest sufficient model of the same subscription. The alternative cost includes switching: the context loaded cold on the cheaper model, and warming the original one again when the thread went on with it. In long threads that usually eats the saving, and the stats say so instead of suggesting it. **Review with AI** asks the utility model which of them really could have used the cheaper one.
 - **History:** on first launch Relevo imports the turns made before it recorded tokens from the transcripts Claude Code keeps for each Relevo session (accounts with their own config folder only; read-only).
 
 Charts use a fixed colour per provider from a validated palette (colour-blind safe, separate light and dark steps) and a one-hue scale for the heatmap.
@@ -128,36 +128,36 @@ RELEVO_DATA_DIR=/tmp/relevo-copy .build/debug/Relevo --selftest usageui /tmp/usa
 
 Each thread can say what to do when its agent runs out of quota (or the service isn't available), from the model menu on the Mac or the iPhone; threads that don't say use the default in Settings › General:
 
-- **Avisarme y decidir yo:** the limit banner offers the other subscriptions.
-- **Pasar a la suscripción con más cuota.**
-- **Pasar a las que elija, en orden:** one subscription · model, or a list ("Varias, en orden…"); the ones that are also out are skipped.
-- **Esperar a que se reinicie y seguir:** at the reset time (or as soon as the quota is back, when the provider doesn't say when), the same agent is asked to carry on where it left off. Its session keeps the whole conversation, half-done work included, and the queue goes on after it. The wait survives restarting Relevo; if the Mac was asleep, it carries on when it wakes.
+- **Tell me and let me decide:** the limit banner offers the other subscriptions.
+- **Move to the subscription with the most quota.**
+- **Move to the ones I choose, in order:** one subscription · model, or a list ("Several, in order…"); the ones that are also out are skipped.
+- **Wait for the reset and carry on:** at the reset time (or as soon as the quota is back, when the provider doesn't say when), the same agent is asked to carry on where it left off. Its session keeps the whole conversation, half-done work included, and the queue goes on after it. The wait survives restarting Relevo; if the Mac was asleep, it carries on when it wakes.
 
-Before relaying, the banner says where the thread is going, with 10 seconds to stop it ("No relevar") or do it now; while waiting it says when it will carry on, with "Retomar ahora" and "No esperar". A list with nothing left, or no other subscription with quota, falls back to waiting.
+Before relaying, the banner says where the thread is going, with 10 seconds to stop it ("Don't hand over") or do it now; while waiting it says when it will carry on, with "Resume now" and "Don't wait". A list with nothing left, or no other subscription with quota, falls back to waiting.
 
 ## Background tasks
 
-When a Claude agent leaves something running after its turn (tests, a build, a server, with Claude Code's background commands), the thread says it's **waiting**, not working: "Esperando a una tarea en segundo plano", with what and for how long, on the Mac (transcript and sidebar) and the iPhone. When the task ends the agent picks up on its own; Relevo shows that turn as working, notes why it started, and records its usage and changes like any other. Closing the agent's session (relaying it to another subscription, for instance) ends its background tasks too, and the thread says so.
+When a Claude agent leaves something running after its turn (tests, a build, a server, with Claude Code's background commands), the thread says it's **waiting**, not working: "Waiting for a background task", with what and for how long, on the Mac (transcript and sidebar) and the iPhone. When the task ends the agent picks up on its own; Relevo shows that turn as working, notes why it started, and records its usage and changes like any other. Closing the agent's session (relaying it to another subscription, for instance) ends its background tasks too, and the thread says so.
 
 ## Worktrees, parallel agents and reviewing changes
 
 - **A worktree per thread** (⌥⌘N, or the project's context menu): the thread gets its own folder under `~/.relevo/worktrees/<project>/` and its own branch `relevo/t-xxxxxx`, from the project's current commit (uncommitted changes in the project stay there). Several agents can then work on the same repository without stepping on each other. The **Git** toolbar menu merges the branch back into the one it came from (aborting on conflicts), opens the folder, or removes the worktree.
-- **The same task on several agents** (**Varios agentes** in the toolbar): pick 2–5 subscription · model pairs (by default up to three subscriptions the Advisor would use for the task, each with its strongest model of its own family) and Relevo creates one thread per agent, each in a worktree from the same commit; if launched from a thread, its conversation is handed to all of them. The sheet shows what starting each one costs (the context it has to read cold). **Comparación** then shows each agent's status, files changed, tokens and cost; **Quedarme con este** commits that agent's changes on its branch and merges it where the comparison started, optionally removing the other worktrees.
-- **What each turn changed:** before and after every turn Relevo snapshots the working folder into a commit kept under `refs/relevo/<thread>/` (built with a scratch index, so the agent's index, branch and stash are never touched; ignored files are left out). A line under the reply shows "3 ficheros · +40 −12"; it opens the diff, where you can click any line to leave a comment and send all of them to the agent in one message, or **restore** the files to before that turn (what's there is saved first, so it can be undone, and the agent is told with your next message). **Git › Cambios del hilo** shows the whole thread.
+- **The same task on several agents** (**Several agents** in the toolbar): pick 2–5 subscription · model pairs (by default up to three subscriptions the Advisor would use for the task, each with its strongest model of its own family) and Relevo creates one thread per agent, each in a worktree from the same commit; if launched from a thread, its conversation is handed to all of them. The sheet shows what starting each one costs (the context it has to read cold). **Comparison** then shows each agent's status, files changed, tokens and cost; **Keep this one** commits that agent's changes on its branch and merges it where the comparison started, optionally removing the other worktrees.
+- **What each turn changed:** before and after every turn Relevo snapshots the working folder into a commit kept under `refs/relevo/<thread>/` (built with a scratch index, so the agent's index, branch and stash are never touched; ignored files are left out). A line under the reply shows "3 files · +40 −12"; it opens the diff, where you can click any line to leave a comment and send all of them to the agent in one message, or **restore** the files to before that turn (what's there is saved first, so it can be undone, and the agent is told with your next message). **Git › Thread changes** shows the whole thread.
 - **Commit, push and PR** (**Git › Commit…**): changed files, a message the utility model writes in English (no co-author lines or mentions of AI; they're stripped anyway), then commit, commit and push, or commit, push and open a PR with `gh` (title and body from the message, plus the checks the agent ran).
 - **Watching a PR:** every two minutes Relevo looks at it with `gh pr view` and wakes the thread's agent when checks fail (again, after a push that doesn't fix them), someone comments or reviews, or the branch has conflicts; it tells you when everything is green and stops when the PR is merged or closed.
 
 ## Quick actions
 
-Per-project commands (builds, tests, code generators) in the thread toolbar's **Acciones** menu and the **Acciones** menu bar (⌃1…⌃9), run with your login shell in the thread's folder (its worktree, if it has one). Their output is kept per thread and can be sent to the agent in one click, which is handy for build errors. An action can also run automatically when a worktree is created (`xcodegen generate`, `npm install`…).
+Per-project commands (builds, tests, code generators) in the thread toolbar's **Actions** menu and the **Actions** menu bar (⌃1…⌃9), run with your login shell in the thread's folder (its worktree, if it has one). Their output is kept per thread and can be sent to the agent in one click, which is handy for build errors. An action can also run automatically when a worktree is created (`xcodegen generate`, `npm install`…).
 
 ## Window capture
 
-Off by default (Settings › Integraciones). With ⌃⌥⌘C from any app, Relevo captures the window in front of you with ScreenCaptureKit and adds it to the message you're writing. With Accessibility allowed, it also writes the window's text and controls with their positions, so the agent knows what each part of the screenshot is. Captures live in `~/Library/Application Support/Relevo/captures/`; the message carries their paths, which Claude Code, Codex and the others can open.
+Off by default (Settings › Integrations). With ⌃⌥⌘C from any app, Relevo captures the window in front of you with ScreenCaptureKit and adds it to the message you're writing. With Accessibility allowed, it also writes the window's text and controls with their positions, so the agent knows what each part of the screenshot is. Captures live in `~/Library/Application Support/Relevo/captures/`; the message carries their paths, which Claude Code, Codex and the others can open.
 
 ## MCP server for outside agents
 
-Off by default (Settings › Integraciones). Relevo serves MCP over Streamable HTTP on `http://127.0.0.1:47821/mcp`, only on this Mac and only with its bearer token (stored in the Keychain; **Nuevo token** revokes the old one). Requests from web pages of other origins are refused.
+Off by default (Settings › Integrations). Relevo serves MCP over Streamable HTTP on `http://127.0.0.1:47821/mcp`, only on this Mac and only with its bearer token (stored in the Keychain; **New token** revokes the old one). Requests from web pages of other origins are refused.
 
 - **Read-only (default):** `list_projects`, `list_threads`, `read_thread`, `get_usage`, `list_accounts`.
 - **Full access:** also `create_thread` (optionally in a worktree), `send_message` (queued if the agent is busy, or `now` to interrupt), `stop_thread` and `relay_thread`.
@@ -198,7 +198,7 @@ On each handoff, the new agent first receives a **work state**:
 - the git state at that moment: branch, commits made during the thread and uncommitted changes;
 - older history related to the request, found with FTS5 search.
 
-The transcript comes after that. You can see the same state in the app with the **Traza** button in the toolbar, and the exact package sent on each handoff with **Ver traspaso**.
+The transcript comes after that. You can see the same state in the app with the **Trace** button in the toolbar, and the exact package sent on each handoff with **View handoff**.
 
 ## Reasoning level
 

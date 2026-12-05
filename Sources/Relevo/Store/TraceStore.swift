@@ -153,7 +153,7 @@ final class TraceStore {
         }
     }
 
-    // MARK: - Outcomes («Relevo sugiere» learns which models finish each kind of task)
+    // MARK: - Outcomes ("Relevo suggests" learns which models finish each kind of task)
 
     /// result: ok | error | limit | stopped | switched (the user moved to another model right after).
     func recordOutcome(thread: UUID, level: String, task: String?, provider: String, model: String, result: String) {

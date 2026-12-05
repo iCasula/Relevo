@@ -13,7 +13,7 @@ final class ThreadRuntime {
     var isRunning = false
     var statusLine: String?
     var limit: LimitNotice?
-    /// «Relevo sugiere» for the draft being written.
+    /// "Relevo suggests" for the draft being written.
     let suggester: Suggester
     /// Tool/reasoning rows the user opened, by item id (not view @State: lazy rows get recycled).
     var expandedItems = Set<String>()
@@ -45,7 +45,7 @@ final class ThreadRuntime {
     /// Opens a path from a reply: files in Quick Look, folders in Finder.
     func openReference(_ reference: String, nearText: String? = nil) {
         guard let url = FilePaths.resolve(reference, thread: thread, projectPath: project?.path, nearText: nearText) else {
-            store.flash("No encuentro «\(reference)» en este Mac")
+            store.flash(String(localized: "Can't find “\(reference)” on this Mac"))
             return
         }
         if FilePaths.isDirectory(url) { NSWorkspace.shared.open(url) } else { previewURL = url }
@@ -74,7 +74,7 @@ final class ThreadRuntime {
     @ObservationIgnored private var stoppedByUser = false
     @ObservationIgnored private var tracedTools = Set<String>()
     @ObservationIgnored private var runningToolRefs = Set<String>()
-    // Outcome of the current request, so «Relevo sugiere» learns which models finish each kind of task.
+    // Outcome of the current request, so "Relevo suggests" learns which models finish each kind of task.
     @ObservationIgnored private var turnProfile: TaskProfile?
     @ObservationIgnored private var turnFailureKind: AgentFailure.Kind?
     // Watchdog: notices when a working agent goes quiet or its process disappears.
@@ -160,7 +160,7 @@ final class ThreadRuntime {
             return
         }
         guard let account = store.account(thread.selectedAccountId) ?? store.preferredAccount() else {
-            append(ChatItem(id: UUID().uuidString, kind: .error, text: "No hay ninguna suscripción activa. Añade una en Ajustes › Suscripciones."))
+            append(ChatItem(id: UUID().uuidString, kind: .error, text: String(localized: "There's no active subscription. Add one in Settings › Subscriptions.")))
             return
         }
         let model = thread.selectedModel ?? store.defaultModel(for: account)
@@ -198,8 +198,8 @@ final class ThreadRuntime {
         thread.segments.append(Segment(accountId: account.id, kind: account.kind, model: model, startItem: thread.items.count))
         store.updateAccount(account.id) { $0.lastModel = model }
         let notice = ChatItem(id: UUID().uuidString, kind: .notice,
-                              text: "Comparación: la misma tarea en varios agentes, cada uno en su worktree"
-                                + (hasHistory ? " · contexto de «\(sourceTitle ?? "el hilo")» traspasado" : ""),
+                              text: String(localized: "Comparison: the same task on several agents, each in its own worktree")
+                                + (hasHistory ? String(localized: " · context of “\(sourceTitle ?? String(localized: "the thread"))” handed over") : ""),
                               accountId: account.id, model: model)
         append(notice)
         let userItem = ChatItem(id: UUID().uuidString, kind: .user, text: text, accountId: account.id, model: model)
@@ -211,7 +211,7 @@ final class ThreadRuntime {
 
     func noteWorktree(_ info: WorktreeInfo) {
         append(ChatItem(id: UUID().uuidString, kind: .notice,
-                        text: "Trabaja en su propio worktree: rama \(info.branch) desde \(info.baseBranch ?? "HEAD") (\(info.baseCommit.prefix(7))). Los cambios sin commit del proyecto no se copian."))
+                        text: String(localized: "Works in its own worktree: branch \(info.branch) from \(info.baseBranch ?? "HEAD") (\(String(info.baseCommit.prefix(7)))). The project's uncommitted changes aren't copied.")))
         store.save(thread)
     }
 
@@ -221,7 +221,7 @@ final class ThreadRuntime {
     }
 
     func noteWorktreeFailure(_ message: String) {
-        append(ChatItem(id: UUID().uuidString, kind: .error, text: "No se pudo crear el worktree: \(message). El hilo trabaja en la carpeta del proyecto."))
+        append(ChatItem(id: UUID().uuidString, kind: .error, text: String(localized: "Couldn't create the worktree: \(message). The thread works in the project folder.")))
         store.save(thread)
     }
 
@@ -293,7 +293,7 @@ final class ThreadRuntime {
         case .handoff(let noticeId):
             guard let project else { dispatch(request, account: account, model: model); return }
             isRunning = true
-            statusLine = "Preparando el traspaso de contexto…"
+            statusLine = String(localized: "Preparing the context handoff…")
             Task { @MainActor in
                 let base = self.trace.checkpoints(thread: self.thread.id, limit: 500).last(where: { $0.reason == "inicio" })?.detail
                 let git = await GitSnapshot.capture(project.path, since: base)
@@ -313,7 +313,7 @@ final class ThreadRuntime {
                 thread.segments[last].model = model
                 session?.setModel(model)
                 session?.setEffort(validEffort(account: account, model: model))
-                let notice = ChatItem(id: UUID().uuidString, kind: .notice, text: "Modelo cambiado a \(store.modelName(account, model))", accountId: account.id, model: model)
+                let notice = ChatItem(id: UUID().uuidString, kind: .notice, text: String(localized: "Model changed to \(store.modelName(account, model))"), accountId: account.id, model: model)
                 append(notice)
                 pendingSwitch = PendingSwitch(kind: .model, detail: "\(from) → \(ModelNames.cleaned(store.modelName(account, model)))", noticeId: notice.id)
             }
@@ -328,11 +328,11 @@ final class ThreadRuntime {
         let hasHistory = history.contains { $0.kind == .user || $0.kind == .assistant }
         if let previous, hasHistory, project != nil {
             let fromAccount = store.account(previous.accountId)
-            let fromName = fromAccount.map { "\($0.name) · \(store.modelName($0, previous.model))" } ?? "otro agente"
+            let fromName = fromAccount.map { "\($0.name) · \(store.modelName($0, previous.model))" } ?? String(localized: "another agent")
             let toName = "\(account.name) · \(store.modelName(account, model))"
             trace.checkpoint(thread: thread.id, reason: "Relevo a \(toName)", context: fromAccount.map { context($0, model: previous.model) })
             record(ref: "h:" + UUID().uuidString, kind: "handoff", title: "Relevo: \(fromName) → \(toName)", accountId: account.id)
-            let notice = ChatItem(id: UUID().uuidString, kind: .notice, text: "Relevo: \(fromName) → \(toName) · contexto y traza traspasados", accountId: account.id, model: model)
+            let notice = ChatItem(id: UUID().uuidString, kind: .notice, text: String(localized: "Relevo: \(fromName) → \(toName) · context and trace handed over"), accountId: account.id, model: model)
             append(notice)
             plan = .handoff(noticeId: notice.id)
             pendingSwitch = PendingSwitch(kind: .provider, detail: "\(fromName) → \(toName)", noticeId: notice.id)
@@ -357,7 +357,7 @@ final class ThreadRuntime {
         stopSource = nil
         awaitingDispatch = false
         startWatchdog()
-        statusLine = "Retomando…"
+        statusLine = String(localized: "Resuming…")
         let serial = turnSerial
         turnBefore = nil
         Task { @MainActor in
@@ -381,7 +381,7 @@ final class ThreadRuntime {
         stoppedByUser = false
         stopSource = nil
         startWatchdog()
-        statusLine = "Iniciando \(account.kind.agentName)…"
+        statusLine = String(localized: "Starting \(account.kind.agentName)…")
         do {
             let s = try ensureSession(account: account, model: model)
             // Snapshot the folder first (it takes a moment), so the turn's changes can be shown and undone.
@@ -408,10 +408,10 @@ final class ThreadRuntime {
         if let session, sessionAccountId == account.id {
             if session.isAlive { return session }
             // The CLI exited since the last turn: start again resuming the same conversation.
-            append(ChatItem(id: UUID().uuidString, kind: .notice, text: "\(account.kind.agentName) se había cerrado; lo reabro retomando la conversación", accountId: account.id))
+            append(ChatItem(id: UUID().uuidString, kind: .notice, text: String(localized: "\(account.kind.agentName) had closed; reopening it to resume the conversation"), accountId: account.id))
         }
         closeSession()
-        guard let project else { throw AgentFailure(kind: .other, message: "Proyecto no encontrado") }
+        guard let project else { throw AgentFailure(kind: .other, message: String(localized: "Project not found")) }
         let resume = thread.segments.last?.accountId == account.id ? thread.segments.last?.nativeSessionId : nil
         sessionReopened = resume != nil
         let effort = validEffort(account: account, model: model)
@@ -439,12 +439,12 @@ final class ThreadRuntime {
 
         var label: String {
             switch self {
-            case .mac: "desde el Mac"
-            case .shortcut: "con ⌘."
-            case .relay: "para relevar a otro agente"
-            case .redirect: "para enviar tu mensaje ya"
-            case .iphone(let name): "desde el iPhone (\(name))"
-            case .external(let name): "desde un \(name)"
+            case .mac: String(localized: "from the Mac")
+            case .shortcut: String(localized: "with ⌘.")
+            case .relay: String(localized: "to hand over to another agent")
+            case .redirect: String(localized: "to send your message now")
+            case .iphone(let name): String(localized: "from the iPhone (\(name))")
+            case .external(let name): String(localized: "from \(name)")
             }
         }
     }
@@ -459,7 +459,7 @@ final class ThreadRuntime {
             return
         }
         session?.interrupt()
-        statusLine = "Deteniendo…"
+        statusLine = String(localized: "Stopping…")
         let current = session, serial = turnSerial
         // Fallback if the agent doesn't confirm the stop. Only for this same turn: by now the CLI may have
         // confirmed it and a redirected message started a new turn in the same session, which must live on.
@@ -482,7 +482,7 @@ final class ThreadRuntime {
         finishTraceTurn(accountId: accountId)
         finishChanges()
         finishUsage(accountId: accountId)
-        append(ChatItem(id: UUID().uuidString, kind: .notice, text: "Detenido \(source.label)"))
+        append(ChatItem(id: UUID().uuidString, kind: .notice, text: String(localized: "Stopped \(source.label)")))
         thread.updatedAt = Date()
         store.save(thread)
         if !runAfterStop(), !queue.isEmpty { queuePaused = true }
@@ -510,7 +510,7 @@ final class ThreadRuntime {
         record(ref: "a:" + key, kind: "approval", title: "", status: option.label, accountId: thread.items[idx].accountId)
         if resumingApprovals.remove(key) != nil, option.isAllow {
             isRunning = true
-            statusLine = "Reintentando con permiso…"
+            statusLine = String(localized: "Retrying with permission…")
             turnStartIndex = thread.items.count
             turnFailed = false
         }
@@ -521,7 +521,7 @@ final class ThreadRuntime {
     func answerQuestions(itemId: String, answers: [String: String]) {
         guard let idx = thread.items.lastIndex(where: { $0.id == itemId }), thread.items[idx].resolution == nil else { return }
         let key = String(itemId.dropFirst(2))
-        thread.items[idx].resolution = "Respondido"
+        thread.items[idx].resolution = String(localized: "Answered")
         thread.items[idx].answers = answers
         record(ref: "a:" + key, kind: "approval", title: "", detail: answers.map { "\($0.key) → \($0.value)" }.joined(separator: "\n"),
                status: "Respondido", accountId: thread.items[idx].accountId, appendDetail: true)
@@ -533,8 +533,8 @@ final class ThreadRuntime {
     func closeSession() {
         // The CLI's background tasks are its children: closing it ends them too.
         if session != nil, !backgroundTasks.isEmpty {
-            let names = backgroundTasks.map { "«\($0.description)»" }.joined(separator: ", ")
-            append(ChatItem(id: UUID().uuidString, kind: .notice, text: "Se ha cancelado lo que el agente tenía en segundo plano: \(names)"))
+            let names = backgroundTasks.map { String(localized: "“\($0.description)”") }.joined(separator: ", ")
+            append(ChatItem(id: UUID().uuidString, kind: .notice, text: String(localized: "Canceled what the agent had running in the background: \(names)")))
             backgroundTasks = []
         }
         session?.close()
@@ -543,7 +543,7 @@ final class ThreadRuntime {
         sessionNonce = ""   // late events from the closed CLI are ignored
         for (key, respond) in approvals {
             respond("deny")
-            if let idx = thread.items.lastIndex(where: { $0.id == "a:" + key }) { thread.items[idx].resolution = "Cancelado" }
+            if let idx = thread.items.lastIndex(where: { $0.id == "a:" + key }) { thread.items[idx].resolution = String(localized: "Canceled") }
         }
         approvals.removeAll()
     }
@@ -556,7 +556,7 @@ final class ThreadRuntime {
         let model = thread.segments.last?.model
         lastActivity = Date()
         if case .status(let s) = event { agentStatus = s }
-        if let line = statusLine, line.hasPrefix("Lleva ") || line.hasPrefix("Sin actividad") { statusLine = nil }   // activity again
+        if let line = statusLine, line.hasPrefix("Lleva ") || line.hasPrefix("Sin actividad") || line.hasPrefix("Running for ") || line.hasPrefix("No activity") { statusLine = nil }   // activity again
         let n = nonce + ":"
         switch event {
         case .sessionStarted(let id):
@@ -570,7 +570,7 @@ final class ThreadRuntime {
         case .textFinal(let key, let text):
             upsert("m:" + n + key, kind: .assistant, accountId: accountId, model: model) { $0.text = text }
         case .reasoningDelta(let key, let text):
-            statusLine = "Pensando…"
+            statusLine = String(localized: "Thinking…")
             upsert("r:" + n + key, kind: .reasoning, accountId: accountId, model: model) { $0.text += text }
         case .reasoningFinal(let key, let text):
             upsert("r:" + n + key, kind: .reasoning, accountId: accountId, model: model) { $0.text = text }
@@ -585,7 +585,7 @@ final class ThreadRuntime {
             }
             if tracedTools.insert(ref).inserted {
                 runningToolRefs.insert(ref)
-                let label = title.hasPrefix(name) || title.hasPrefix("Nueva tarea") || title.hasPrefix("Tarea #") ? title : "\(name): \(title)"
+                let label = title.hasPrefix(name) || title.hasPrefix("Nueva tarea") || title.hasPrefix("Tarea #") || title.hasPrefix("New task") || title.hasPrefix("Task #") ? title : "\(name): \(title)"
                 record(ref: ref, kind: "tool", title: label, detail: input.map { String($0.prefix(1500)) }, status: "running", accountId: accountId)
                 traceFiles(tool: name, title: title, input: input)
             }
@@ -599,19 +599,19 @@ final class ThreadRuntime {
             upsert(ref, kind: .tool, accountId: accountId, model: model) {
                 $0.status = status
                 if let output, !output.isEmpty { $0.output = output }
-                if $0.title == nil { $0.title = $0.toolName ?? "Herramienta" }
+                if $0.title == nil { $0.title = $0.toolName ?? String(localized: "Tool") }
             }
             runningToolRefs.remove(ref)
             let summary = output.map { status == .failed ? String($0.suffix(1200)) : String($0.prefix(500)) }
             if !tracedTools.contains(ref), let item = thread.items.last(where: { $0.id == ref }) {
                 tracedTools.insert(ref)
-                record(ref: ref, kind: "tool", title: "\(item.toolName ?? "Herramienta"): \(item.title ?? "")", accountId: accountId)
+                record(ref: ref, kind: "tool", title: "\(item.toolName ?? String(localized: "Tool")): \(item.title ?? "")", accountId: accountId)
             }
             record(ref: ref, kind: "tool", title: "", detail: summary, status: status == .failed ? "failed" : "done", accountId: accountId, appendDetail: true)
         case .approval(let request):
             approvals[request.key] = request.respond
             if request.resumesTurn { resumingApprovals.insert(request.key) }
-            else { statusLine = request.questions == nil ? "Esperando tu aprobación…" : "Esperando tu respuesta…" }
+            else { statusLine = request.questions == nil ? String(localized: "Waiting for your approval…") : String(localized: "Waiting for your answer…") }
             append(ChatItem(id: "a:" + request.key, kind: .approval, text: request.detail, title: request.title,
                             accountId: accountId, model: model, options: request.options, questions: request.questions))
             record(ref: "a:" + request.key, kind: "approval", title: request.title, detail: request.detail, status: "pendiente", accountId: accountId)
@@ -652,13 +652,13 @@ final class ThreadRuntime {
             for (key, respond) in approvals where !resumingApprovals.contains(key) {
                 respond("deny")
                 approvals.removeValue(forKey: key)
-                if let idx = thread.items.lastIndex(where: { $0.id == "a:" + key }) { thread.items[idx].resolution = "Expirado" }
+                if let idx = thread.items.lastIndex(where: { $0.id == "a:" + key }) { thread.items[idx].resolution = String(localized: "Expired") }
             }
             finishTraceTurn(accountId: accountId)
             recordOutcome(accountId: accountId)
             finishChanges()
             finishUsage(accountId: accountId)
-            if stoppedByUser { append(ChatItem(id: UUID().uuidString, kind: .notice, text: "Detenido \((stopSource ?? .mac).label)")) }
+            if stoppedByUser { append(ChatItem(id: UUID().uuidString, kind: .notice, text: String(localized: "Stopped \((stopSource ?? .mac).label)"))) }
             thread.updatedAt = Date()
             store.save(thread)
             store.refreshUsageSoon(accountId)
@@ -678,7 +678,7 @@ final class ThreadRuntime {
 
     private func handleFailure(_ failure: AgentFailure, accountId: UUID) {
         // Stopping makes some CLIs end the turn with an "error" (Claude Code: "[ede_diagnostic] …"):
-        // that's the stop itself, already shown as "Detenido", not a failure of the agent.
+        // that's the stop itself, already shown as "Stopped", not a failure of the agent.
         if stoppedByUser, failure.kind == .other || failure.kind == .unavailable {
             turnFailed = true
             return
@@ -690,7 +690,7 @@ final class ThreadRuntime {
             if let i = thread.segments.indices.last { thread.segments[i].nativeSessionId = nil }
             let history = Array(thread.items)
             let request = thread.items.last(where: { $0.kind == .user })?.text ?? last.text
-            append(ChatItem(id: UUID().uuidString, kind: .notice, text: "La sesión anterior no se pudo reanudar; continúo con el contexto traspasado", accountId: account.id))
+            append(ChatItem(id: UUID().uuidString, kind: .notice, text: String(localized: "Couldn't resume the previous session; continuing with the handed-over context"), accountId: account.id))
             isRunning = true
             Task { @MainActor in
                 let git = await GitSnapshot.capture(project.path)
@@ -735,8 +735,8 @@ final class ThreadRuntime {
             applyLimitPlan(from: accountId, failure: failure)
         case .auth:
             let hint = account?.kind.usesAPIKey == true
-                ? "Añade tu API key en Ajustes › Suscripciones › \(account?.name ?? "")"
-                : "Inicia sesión en esta suscripción desde Ajustes › Suscripciones"
+                ? String(localized: "Add your API key in Settings › Subscriptions › \(account?.name ?? "")")
+                : String(localized: "Sign in to this subscription from Settings › Subscriptions")
             append(ChatItem(id: UUID().uuidString, kind: .notice, text: hint, accountId: accountId))
             store.setLoggedOut(accountId)
         default:
@@ -764,13 +764,13 @@ final class ThreadRuntime {
             if let next = store.relayCandidates(excluding: autoRelayed).first {
                 proposeRelay(to: next.account, model: next.model)
             } else {
-                waitForReset(accountId: accountId, failure: failure, reason: "No hay otra suscripción con cuota")
+                waitForReset(accountId: accountId, failure: failure, reason: String(localized: "No other subscription has quota"))
             }
         case .chain:
             if let target = nextTarget(in: plan), let account = store.account(target.accountId) {
                 proposeRelay(to: account, model: target.model)
             } else {
-                waitForReset(accountId: accountId, failure: failure, reason: "Ninguna suscripción de tu lista tiene cuota")
+                waitForReset(accountId: accountId, failure: failure, reason: String(localized: "None of the subscriptions on your list has quota"))
             }
         }
     }
@@ -797,7 +797,7 @@ final class ThreadRuntime {
         guard let pending = pendingRelay, let account = store.account(pending.accountId) else { pendingRelay = nil; return }
         pendingRelay = nil
         guard !isRunning else { return }
-        append(ChatItem(id: UUID().uuidString, kind: .notice, text: "Relevo automático a \(account.name) · \(store.modelName(account, pending.model))"))
+        append(ChatItem(id: UUID().uuidString, kind: .notice, text: String(localized: "Relevo: automatic handoff to \(account.name) · \(store.modelName(account, pending.model))")))
         relay(to: account, model: pending.model)
     }
 
@@ -810,14 +810,14 @@ final class ThreadRuntime {
     /// whole conversation, including what it left half done. The queue goes on after that.
     private func waitForReset(accountId: UUID, failure: AgentFailure, reason: String?) {
         guard failure.kind != .noPlan else {
-            if let reason { append(ChatItem(id: UUID().uuidString, kind: .notice, text: "\(reason), y este plan no se reinicia: elige otro agente.")) }
+            if let reason { append(ChatItem(id: UUID().uuidString, kind: .notice, text: String(localized: "\(reason), and this plan doesn't reset: choose another agent."))) }
             return
         }
         let exhaustedWindow = store.status[accountId]?.windows.filter { $0.percent >= 99.5 }.compactMap(\.resetsAt).max()
         let fallback: TimeInterval = failure.kind == .unavailable ? 5 * 60 : 15 * 60
         let at = (failure.resetsAt ?? exhaustedWindow ?? Date().addingTimeInterval(fallback)).addingTimeInterval(60)
         if let reason {
-            append(ChatItem(id: UUID().uuidString, kind: .notice, text: "\(reason): espero a que se reinicie la cuota y sigo \(Formatters.reset(at) ?? "")"))
+            append(ChatItem(id: UUID().uuidString, kind: .notice, text: String(localized: "\(reason): waiting for the quota to reset and carrying on \(Formatters.reset(at) ?? "")")))
         }
         scheduleResume(at: at)
     }
@@ -842,7 +842,7 @@ final class ThreadRuntime {
         scheduleResume(at: max(at, Date().addingTimeInterval(30)))
     }
 
-    /// Carries on now (also the "Retomar ahora" button): if the quota still isn't back, waits again.
+    /// Carries on now (also the "Resume now" button): if the quota still isn't back, waits again.
     func resumeAfterReset(force: Bool = false) async {
         resumeTask?.cancel()
         resumeTask = nil
@@ -861,7 +861,7 @@ final class ThreadRuntime {
         limit = nil
         queuePaused = false
         autoRelayed.removeAll()
-        append(ChatItem(id: UUID().uuidString, kind: .notice, text: "La cuota de \(account.name) se ha reiniciado: el agente retoma donde lo dejó"))
+        append(ChatItem(id: UUID().uuidString, kind: .notice, text: String(localized: "\(account.name)'s quota has reset: the agent picks up where it left off")))
         send("Te quedaste sin cuota a mitad de lo que te pedí y ya se ha reiniciado: sigue exactamente donde lo dejaste.")
     }
 
@@ -927,7 +927,7 @@ final class ThreadRuntime {
                 try? await Task.sleep(nanoseconds: 15_000_000_000)
                 guard let self, self.isRunning else { return }
                 if let session = self.session, !session.isAlive {
-                    self.handleFailure(AgentFailure(kind: .other, message: "El agente dejó de responder (su proceso terminó). Vuelve a enviar el mensaje o relévalo a otro agente."),
+                    self.handleFailure(AgentFailure(kind: .other, message: String(localized: "The agent stopped responding (its process ended). Send the message again or hand it over to another agent.")),
                                        accountId: self.sessionAccountId ?? self.thread.selectedAccountId ?? UUID())
                     self.closeSession()
                     self.isRunning = false
@@ -944,10 +944,10 @@ final class ThreadRuntime {
                     let minutes = Int(quiet / 60)
                     // A long command (builds, tests) is work, not a hang: say which one is running.
                     if let tool = self.thread.items.suffix(30).last(where: { $0.kind == .tool && $0.status == .running }) {
-                        let name = String((tool.title ?? tool.toolName ?? "un comando").prefix(60))
-                        self.statusLine = "Lleva \(minutes) min ejecutando: \(name)"
+                        let name = String((tool.title ?? tool.toolName ?? String(localized: "a command")).prefix(60))
+                        self.statusLine = String(localized: "Running for \(minutes) min: \(name)")
                     } else {
-                        self.statusLine = "Sin actividad desde hace \(minutes) min · puedes detenerlo o relevarlo a otro agente"
+                        self.statusLine = String(localized: "No activity for \(minutes) min · you can stop it or hand it over to another agent")
                     }
                 }
             }
@@ -1005,13 +1005,13 @@ final class ThreadRuntime {
     /// can be undone, and the agent is told with the next message.
     func restoreBefore(_ item: ChatItem) async throws {
         guard let changes = item.changes, let path = workPath else { return }
-        guard !isRunning else { throw GitError(message: "Detén al agente antes de restaurar.") }
+        guard !isRunning else { throw GitError(message: String(localized: "Stop the agent before restoring.")) }
         let safety = await Git.snapshot(path, ref: "refs/relevo/\(thread.id.uuidString)/restore-\(Int(Date().timeIntervalSince1970))",
                                         message: "Relevo: before restore")
         try await Git.restore(path, to: changes.before)
         let request = requestText(before: item)
         var notice = ChatItem(id: UUID().uuidString, kind: .notice,
-                              text: "Ficheros restaurados a antes de «\(String(request.prefix(60)))»")
+                              text: String(localized: "Files restored to before “\(String(request.prefix(60)))”"))
         notice.title = "restore"
         notice.output = safety
         append(notice)
@@ -1025,7 +1025,7 @@ final class ThreadRuntime {
         guard let safety = notice.output, let path = workPath else { return }
         try await Git.restore(path, to: safety)
         if let i = thread.items.firstIndex(where: { $0.id == notice.id }) {
-            thread.items[i].text += " · deshecho"
+            thread.items[i].text += String(localized: " · undone")
             thread.items[i].output = nil
         }
         pendingAgentNote = "[Relevo: he deshecho la restauración; los ficheros vuelven a estar como los dejaste.]"
@@ -1104,9 +1104,9 @@ final class ThreadRuntime {
         var info = m.switchInfo
         if info == nil, let main, lastTurnEnd != nil, (main.cacheShare ?? 1) < 0.5, main.cold > 20_000 {
             let pause = lastTurnEnd.map { m.started.timeIntervalSince($0) } ?? 0
-            if pause > 3600 { info = PendingSwitch(kind: .idle, detail: "Pausa de \(Int(pause / 3600)) h \(Int(pause.truncatingRemainder(dividingBy: 3600) / 60)) min", noticeId: nil) }
-            else if effortChanged { info = PendingSwitch(kind: .effort, detail: "Nivel de razonamiento cambiado", noticeId: nil) }
-            else if sessionReopened { info = PendingSwitch(kind: .resume, detail: "\(kind.agentName) reabierto", noticeId: nil) }
+            if pause > 3600 { info = PendingSwitch(kind: .idle, detail: String(localized: "Pause of \(Int(pause / 3600)) h \(Int(pause.truncatingRemainder(dividingBy: 3600) / 60)) min"), noticeId: nil) }
+            else if effortChanged { info = PendingSwitch(kind: .effort, detail: String(localized: "Reasoning level changed"), noticeId: nil) }
+            else if sessionReopened { info = PendingSwitch(kind: .resume, detail: String(localized: "\(kind.agentName) reopened"), noticeId: nil) }
         }
         var overhead: Int?
         var overheadCost: Double?
@@ -1130,7 +1130,7 @@ final class ThreadRuntime {
         }
         if let info, let noticeId = info.noticeId, let overhead, overhead >= 1000,
            let idx = thread.items.lastIndex(where: { $0.id == noticeId }) {
-            thread.items[idx].text += " · re-procesó \(TokenFormat.short(overhead)) tokens sin caché" + (overheadCost.map { " (≈ \(TokenFormat.usd($0)))" } ?? "")
+            thread.items[idx].text += String(localized: " · re-processed \(TokenFormat.short(overhead)) tokens without cache") + (overheadCost.map { " (≈ \(TokenFormat.usd($0)))" } ?? "")
         }
         guard !parts.isEmpty else { return }
         let rows = parts.enumerated().map { i, part in
@@ -1160,6 +1160,8 @@ final class ThreadRuntime {
         }
         if paths.isEmpty, name == "edición", title.hasPrefix("Editar ") {
             paths = title.dropFirst("Editar ".count).components(separatedBy: ", ")
+        } else if paths.isEmpty, name == "file edit", title.hasPrefix("Edit ") {
+            paths = title.dropFirst("Edit ".count).components(separatedBy: ", ")
         }
         let action = name.contains("write") || name.contains("create") ? "creado/escrito" : name.contains("delete") ? "borrado" : "editado"
         for p in paths where !p.isEmpty {

@@ -12,7 +12,7 @@ struct AsksPanel: View {
         VStack(alignment: .leading, spacing: 6) {
             Button { folded.toggle() } label: {
                 HStack(spacing: 6) {
-                    Label("Te pide · \(viewModel.asks.count)", systemImage: "pin.fill")
+                    Label("Asks you · \(viewModel.asks.count)", systemImage: "pin.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.orange)
                     Spacer()
@@ -24,7 +24,7 @@ struct AsksPanel: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityHint(folded ? "Muestra las peticiones" : "Oculta las peticiones")
+            .accessibilityHint(folded ? "Shows the requests" : "Hides the requests")
             if !folded {
                 ScrollView {
                     VStack(spacing: 6) {
@@ -55,25 +55,25 @@ struct AsksPanel: View {
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Responder", systemImage: "arrow.uturn.backward") { viewModel.reply(to: ask) }
+                Button("Reply", systemImage: "arrow.uturn.backward") { viewModel.reply(to: ask) }
                     .labelStyle(.iconOnly)
                     .frame(width: 36, height: 30)
                     .contentShape(.rect)
-                    .accessibilityLabel("Responder a P\(ask.id)")
-                Button("Hecho", systemImage: "checkmark") { viewModel.close(ask, done: true) }
+                    .accessibilityLabel("Reply to P\(ask.id)")
+                Button("Mark as done", systemImage: "checkmark") { viewModel.close(ask, done: true) }
                     .labelStyle(.iconOnly)
                     .frame(width: 36, height: 30)
                     .contentShape(.rect)
                     .foregroundStyle(.green)
-                    .accessibilityLabel("Dar P\(ask.id) por hecha")
+                    .accessibilityLabel("Mark P\(ask.id) as done")
                 Menu {
-                    Button("Descartar P\(ask.id)", systemImage: "xmark.circle", role: .destructive) { viewModel.close(ask, done: false) }
+                    Button("Discard P\(ask.id)", systemImage: "xmark.circle", role: .destructive) { viewModel.close(ask, done: false) }
                 } label: {
                     Image(systemName: "ellipsis")
                         .frame(width: 30, height: 30)
                         .contentShape(.rect)
                 }
-                .accessibilityLabel("Más opciones de P\(ask.id)")
+                .accessibilityLabel("More options for P\(ask.id)")
             }
             .buttonStyle(.plain)
             .font(.callout)
@@ -102,10 +102,10 @@ struct ReplyingChip: View {
         HStack(spacing: 8) {
             Image(systemName: "arrow.uturn.backward")
                 .foregroundStyle(.orange)
-            Text("Respondiendo a **P\(ask.id)** · \(ask.text.replacingOccurrences(of: "\n", with: " "))")
+            Text("Replying to **P\(ask.id)** · \(ask.text.replacingOccurrences(of: "\n", with: " "))")
                 .lineLimit(1)
                 .frame(maxWidth: .infinity, alignment: .leading)
-            Button("No responder a P\(ask.id)", systemImage: "xmark.circle.fill", action: cancel)
+            Button("Don't reply to P\(ask.id)", systemImage: "xmark.circle.fill", action: cancel)
                 .labelStyle(.iconOnly)
                 .foregroundStyle(.secondary)
                 .frame(width: 32, height: 32)

@@ -160,7 +160,7 @@ export const ES_TEAM = {
   'T{task} moves to milestone #{id}: {text}': 'T{task} pasa al hito #{id}: {text}',
   'T{task} moves to sub-milestone #{id}: {text}': 'T{task} pasa al subhito #{id}: {text}',
   'finding|Research': 'Investigación',
-  'Goal met': 'Objetivo cumplido',
+  "Goal reached": 'Objetivo cumplido',
   'Team: goal met': 'Equipo: objetivo cumplido',
 
   // The daily budget and the day's summary

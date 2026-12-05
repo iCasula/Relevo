@@ -14,14 +14,14 @@ struct AgentOrder: Hashable {
     var padre: String? = nil
     var hito: String? = nil
 
-    /// The folded row's title: «Cerrar T81», «Subhito del #7», «Tarea → Ejecutor 1 · #15».
+    /// The folded row's title: «Close T81», «Sub-milestone of #7», «Task → Executor 1 · #15».
     var title: String {
         let task = tarea.map { "T" + $0.replacingOccurrences(of: "^[Tt]", with: "", options: .regularExpression) }
         switch type {
-        case "cerrar": return (isDrop ? "Descartar" : "Cerrar") + (task.map { " \($0)" } ?? "")
-        case "integrar" where task != nil: return "Integrar \(task!)"
+        case "cerrar": return (isDrop ? String(localized: "Discard") : String(localized: "Close")) + (task.map { " \($0)" } ?? "")
+        case "integrar" where task != nil: return String(localized: "Integrate \(task!)")
         case "pausar" where task != nil, "reanudar" where task != nil: return "\(label) \(task!)"
-        case "hito" where padre != nil: return "Subhito del #\(padre!)"
+        case "hito" where padre != nil: return String(localized: "Sub-milestone of #\(padre!)")
         default: return label + (to.map { " → \($0)" } ?? "") + (type == "tarea" ? hito.map { " · #\($0)" } ?? "" : "")
         }
     }
@@ -30,29 +30,29 @@ struct AgentOrder: Hashable {
 
     var label: String {
         switch type {
-        case "tarea": "Tarea"
-        case "urgente": "Urgente"
-        case "investigar": "Investigar"
-        case "respuesta": "Respuesta"
-        case "pregunta": "Pregunta"
-        case "integrar": "Integrar"
-        case "fin": "Fin"
-        case "decision", "decisión": "Decisión"
-        case "descartar": "Descartar"
-        case "hito": "Hito"
-        case "hecho": "Hecho"
-        case "aprobar": "Permitir"
-        case "denegar": "Denegar"
-        case "consultar": "Consultar al usuario"
-        case "pedir": "Te pide"
-        case "cerrar": "Cerrar"
-        case "registro": "Registro"
-        case "buscar": "Buscar"
-        case "fijar": "Fijar"
-        case "soltar": "Soltar"
-        case "pausar": "Pausar"
-        case "reanudar": "Reanudar"
-        case "auditor": "Al auditor"
+        case "tarea": String(localized: "Task")
+        case "urgente": String(localized: "Urgent")
+        case "investigar": String(localized: "Research")
+        case "respuesta": String(localized: "Answer")
+        case "pregunta": String(localized: "Question")
+        case "integrar": String(localized: "Integrate")
+        case "fin": String(localized: "End")
+        case "decision", "decisión": String(localized: "Decision")
+        case "descartar": String(localized: "Discard")
+        case "hito": String(localized: "Milestone")
+        case "hecho": String(localized: "Completed")
+        case "aprobar": String(localized: "Allow")
+        case "denegar": String(localized: "Deny")
+        case "consultar": String(localized: "Ask the user")
+        case "pedir": String(localized: "Asks you")
+        case "cerrar": String(localized: "Close")
+        case "registro": String(localized: "Log")
+        case "buscar": String(localized: "Search")
+        case "fijar": String(localized: "Pin")
+        case "soltar": String(localized: "Unpin")
+        case "pausar": String(localized: "Pause")
+        case "reanudar": String(localized: "Resume")
+        case "auditor": String(localized: "To the auditor")
         default: type.capitalized
         }
     }
@@ -237,7 +237,7 @@ private struct OrderRow: View {
             .disabled(order.body.isEmpty)
             .allowsHitTesting(!order.isAsk)
             .accessibilityLabel(order.title)
-            .accessibilityValue(isExpanded ? "Desplegado" : "Plegado")
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
 
             if isExpanded {
                 Divider()
@@ -282,7 +282,7 @@ struct WorkingRow: View {
         } label: {
             HStack(alignment: isExpanded ? .top : .center, spacing: 8) {
                 ProgressView()
-                Text(text ?? "Trabajando…")
+                Text(text ?? String(localized: "Working…"))
                     .font(isLong ? .system(.footnote, design: .monospaced) : .callout)
                     .foregroundStyle(.secondary)
                     .lineLimit(isExpanded ? nil : 1)
@@ -300,6 +300,6 @@ struct WorkingRow: View {
         }
         .buttonStyle(.plain)
         .disabled(!isLong)
-        .accessibilityValue(isLong ? (isExpanded ? "Desplegado" : "Plegado") : "")
+        .accessibilityValue(isLong ? (isExpanded ? "Expanded" : "Collapsed") : "")
     }
 }

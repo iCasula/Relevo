@@ -17,8 +17,8 @@ struct EditMessageSheet: View {
 
     private var note: String {
         switch editing.target {
-        case .queued: "Conserva su sitio en la cola: se envía así cuando le toque."
-        case .waiting: "Aún no se ha enviado: se enviará así en cuanto vuelva la conexión."
+        case .queued: String(localized: "It keeps its place in the queue: it goes out like this when its turn comes.")
+        case .waiting: String(localized: "It hasn't been sent yet: it will go out like this as soon as the connection is back.")
         }
     }
 
@@ -35,14 +35,14 @@ struct EditMessageSheet: View {
                     .background(.fill.quaternary, in: .rect(cornerRadius: 12))
             }
             .padding(16)
-            .navigationTitle("Editar el mensaje")
+            .navigationTitle("Edit the message")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    Button("Cancelar", role: .cancel) { dismiss() }
+                    Button("Cancel", role: .cancel) { dismiss() }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    Button("Guardar", systemImage: "checkmark") {
+                    Button("Save", systemImage: "checkmark") {
                         save(text)
                         dismiss()
                     }

@@ -51,14 +51,14 @@ final class SettingsViewModel {
     func checkHostUpdate() { client.send(.hostUpdate(action: "check")) }
     func applyHostUpdate() { client.send(.hostUpdate(action: "apply")) }
 
-    /// The host's «Avisos» switches (hosts that list "notifyKinds"): what it notifies you of.
+    /// The host's Notifications switches (hosts that list "notifyKinds"): what it notifies you of.
     static let notifyKinds: [(id: String, title: String)] = [
-        ("pedir", "El orquestador te pide algo"),
-        ("permiso", "Un agente te pregunta o necesita tu permiso"),
-        ("parado", "El equipo está parado"),
-        ("hito", "Hitos y subhitos conseguidos"),
-        ("auditoria", "Auditoría periódica terminada"),
-        ("corte", "Turno del orquestador cortado"),
+        ("pedir", String(localized: "The orchestrator asks you for something")),
+        ("permiso", String(localized: "An agent asks you something or needs your permission")),
+        ("parado", String(localized: "The team has stopped")),
+        ("hito", String(localized: "Milestones and sub-milestones reached")),
+        ("auditoria", String(localized: "Periodic audit finished")),
+        ("corte", String(localized: "Orchestrator turn cut short")),
     ]
     var canSetNotify: Bool { client.state == .connected && client.snapshot?.hostFeatures?.contains("notifyKinds") == true }
     /// What you just switched, until the host's next snapshot says the same (so the switch doesn't jump back).
@@ -85,7 +85,7 @@ final class SettingsViewModel {
     /// How the current connection reaches the Mac.
     var route: String? {
         guard client.state == .connected, let via = client.connectedVia else { return nil }
-        return via == "red local" ? "Red local" : via
+        return via == "red local" ? String(localized: "Local network") : via
     }
 
     /// The Mac's addresses this iPhone knows (they update by themselves on every connection).
@@ -96,10 +96,10 @@ final class SettingsViewModel {
 
     var stateDescription: String {
         switch client.state {
-        case .connected: "Conectado"
-        case .connecting: "Conectando…"
+        case .connected: String(localized: "Connected")
+        case .connecting: String(localized: "Connecting…")
         case .offline(let reason): reason
-        case .unpaired: "Sin emparejar"
+        case .unpaired: String(localized: "Not paired")
         }
     }
 
@@ -127,7 +127,7 @@ final class PairingViewModel {
     func handle(_ text: String?) {
         guard let text, let url = URL(string: text.trimmingCharacters(in: .whitespacesAndNewlines)),
               let info = PairingInfo(url: url) else {
-            errorMessage = "Ese enlace no es un código de emparejamiento de Relevo."
+            errorMessage = String(localized: "That link isn't a Relevo pairing code.")
             return
         }
         errorMessage = nil

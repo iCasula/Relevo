@@ -96,7 +96,10 @@ protocol change must keep older clients and hosts working:
 
 - Follow the style of the file you are editing. An [`.editorconfig`](.editorconfig) covers the basics.
 - Comments say why, or what a reader can't see from the code. They are written in English.
-- Text shown to people is currently in Spanish. Keep it consistent with the surrounding interface.
+- Text shown to people is written in English in the code and translated to Spanish in a dictionary: `t()` in
+  `Host/ui` and `Host/lib` (dictionaries `i18n-es*.mjs`), `String(localized:)` and SwiftUI literals in the Swift
+  apps (`es.lproj/Localizable.strings`). Add the Spanish for every new text. Instructions for AI agents and
+  protocol words (`<relevo:…>` tags, `ESTADO:`, stored states) are not interface text: leave them as they are.
 
 ## Commit messages
 

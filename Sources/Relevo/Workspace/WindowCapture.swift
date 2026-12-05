@@ -7,7 +7,7 @@ import UniformTypeIdentifiers
 
 /// Captures the window you're looking at (the simulator, a browser, a design…) and attaches it to the message
 /// you're writing: the image, plus — when allowed — its text and controls with their positions, read through
-/// Accessibility, so the agent knows what each part of the screenshot is. Off by default (Ajustes › Integraciones).
+/// Accessibility, so the agent knows what each part of the screenshot is. Off by default (Settings › Integrations).
 @MainActor
 enum WindowCapture {
     struct Capture {
@@ -49,12 +49,12 @@ enum WindowCapture {
     static func capture(includeText: Bool) async throws -> Capture {
         guard CGPreflightScreenCaptureAccess() else {
             CGRequestScreenCaptureAccess()
-            throw GitError(message: "Relevo necesita permiso de Grabación de pantalla (Ajustes del Sistema › Privacidad y seguridad). Dáselo y vuelve a capturar.")
+            throw GitError(message: String(localized: "Relevo needs Screen Recording permission (System Settings › Privacy & Security). Grant it and capture again."))
         }
-        guard let target = target() else { throw GitError(message: "No hay ninguna ventana que capturar.") }
+        guard let target = target() else { throw GitError(message: String(localized: "There's no window to capture.")) }
         let content = try await SCShareableContent.excludingDesktopWindows(true, onScreenWindowsOnly: true)
         guard let window = content.windows.first(where: { $0.windowID == target.id }) else {
-            throw GitError(message: "No se pudo acceder a la ventana de \(target.app).")
+            throw GitError(message: String(localized: "Couldn't access the \(target.app) window."))
         }
         let config = SCStreamConfiguration()
         let scale = NSScreen.screens.first { $0.frame.intersects(target.bounds) }?.backingScaleFactor ?? 2
@@ -70,10 +70,10 @@ enum WindowCapture {
         let base = "\(formatter.string(from: Date()))-\(app)"
         let imageURL = folder.appendingPathComponent(base + ".png")
         guard let dest = CGImageDestinationCreateWithURL(imageURL as CFURL, UTType.png.identifier as CFString, 1, nil) else {
-            throw GitError(message: "No se pudo guardar la captura.")
+            throw GitError(message: String(localized: "Couldn't save the capture."))
         }
         CGImageDestinationAddImage(dest, image, nil)
-        guard CGImageDestinationFinalize(dest) else { throw GitError(message: "No se pudo guardar la captura.") }
+        guard CGImageDestinationFinalize(dest) else { throw GitError(message: String(localized: "Couldn't save the capture.")) }
 
         var textURL: URL?
         if includeText {
@@ -98,13 +98,14 @@ enum WindowCapture {
             do {
                 let c = try await capture(includeText: store.settings.captureIncludeText)
                 guard let thread = store.selectedThread ?? store.newThread() else { return }
-                var line = "[Captura de «\(c.app)\(c.title.isEmpty ? "" : " — \(c.title)")»: \(c.image.path)"
-                if let text = c.text { line += " · texto y controles de la ventana: \(text.path)" }
+                var line = String(localized: "[Capture of “\(c.app)\(c.title.isEmpty ? "" : " — \(c.title)")”: \(c.image.path)")
+                if let text = c.text { line += String(localized: " · the window's text and controls: \(text.path)") }
                 line += "]"
                 thread.draft = thread.draft.isEmpty ? line + "\n" : thread.draft.trimmingCharacters(in: .newlines) + "\n" + line + "\n"
                 store.save(thread)
                 NSApp.activate(ignoringOtherApps: true)
-                store.flash("Captura de \(c.app) añadida al mensaje" + (c.text == nil && store.settings.captureIncludeText ? " (sin texto: falta el permiso de Accesibilidad)" : ""))
+                store.flash(String(localized: "Capture of \(c.app) added to the message")
+                            + (c.text == nil && store.settings.captureIncludeText ? String(localized: " (no text: the Accessibility permission is missing)") : ""))
             } catch {
                 store.flash(error.localizedDescription)
             }

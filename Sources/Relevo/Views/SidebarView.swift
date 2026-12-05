@@ -12,21 +12,21 @@ struct SidebarView: View {
         VStack(spacing: 0) {
             List(selection: selection) {
                 Section {
-                    SidebarActionRow(title: "Nuevo hilo", symbol: "square.and.pencil", shortcut: "⌘N") {
+                    SidebarActionRow(title: String(localized: "New thread"), symbol: "square.and.pencil", shortcut: "⌘N") {
                         store.newThread()
                     }
-                    SidebarActionRow(title: "Añadir proyecto", symbol: "folder.badge.plus", shortcut: "⌘O") {
+                    SidebarActionRow(title: String(localized: "Add project"), symbol: "folder.badge.plus", shortcut: "⌘O") {
                         store.showNewProject = true
                     }
                 }
-                Section("Proyectos") {
+                Section("Projects") {
                     // A project without threads isn't listed: ⌘N starts one in the current project, and adding a
                     // project (again) starts its first thread.
                     ForEach(store.projects.filter { !store.threads(in: $0.id).isEmpty }) { project in
                         ProjectGroup(project: project)
                     }
                     if store.projects.isEmpty {
-                        Text("Aún no hay proyectos")
+                        Text("No projects yet")
                             .foregroundStyle(.tertiary)
                             .font(.callout)
                     }
@@ -85,7 +85,7 @@ struct ProjectGroup: View {
                 Button {
                     store.newThread(in: project)
                 } label: {
-                    Text("Empieza un hilo").foregroundStyle(.tertiary)
+                    Text("Start a thread").foregroundStyle(.tertiary)
                 }
                 .buttonStyle(.plain)
             }
@@ -104,26 +104,26 @@ struct ProjectGroup: View {
                 }
                 .buttonStyle(.borderless)
                 .opacity(hover ? 1 : 0)
-                .help("Nuevo hilo en \(project.name)")
+                .help("New thread in \(project.name)")
             }
             .onHover { hover = $0 }
             .help(abbreviateHome(project.path))
             .contextMenu {
-                Button("Nuevo hilo") { store.newThread(in: project) }
-                Button("Nuevo hilo en un worktree") { store.newWorktreeThread(in: project) }
-                Button("Mostrar en Finder") {
+                Button("New thread") { store.newThread(in: project) }
+                Button("New thread in a worktree") { store.newWorktreeThread(in: project) }
+                Button("Show in Finder") {
                     NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: project.path)])
                 }
-                Button("Abrir en Terminal") { ProjectActions.openTerminal(project.path) }
+                Button("Open in Terminal") { ProjectActions.openTerminal(project.path) }
                 Divider()
-                Button("Configurar memoria compartida (AGENTS.md)") { store.setupSharedMemory(project) }
+                Button("Set up shared memory (AGENTS.md)") { store.setupSharedMemory(project) }
                 Divider()
-                Button("Quitar de Relevo…", role: .destructive) { confirmRemove = true }
+                Button("Remove from Relevo…", role: .destructive) { confirmRemove = true }
             }
-            .confirmationDialog("¿Quitar «\(project.name)» de Relevo?", isPresented: $confirmRemove) {
-                Button("Quitar y borrar sus hilos", role: .destructive) { store.removeProject(project) }
+            .confirmationDialog("Remove “\(project.name)” from Relevo?", isPresented: $confirmRemove) {
+                Button("Remove and delete its threads", role: .destructive) { store.removeProject(project) }
             } message: {
-                Text("La carpeta del proyecto no se toca; solo se eliminan los hilos guardados en Relevo.")
+                Text("The project folder isn't touched; only the threads saved in Relevo are deleted.")
             }
         }
     }
@@ -138,22 +138,22 @@ struct ThreadRow: View {
     var body: some View {
         row
             .contextMenu {
-                Button("Renombrar…") { newTitle = thread.title; renaming = true }
-                Button("Regenerar título con IA") { TopicNamer.regenerate(thread, store: store) }
+                Button("Rename…") { newTitle = thread.title; renaming = true }
+                Button("Regenerate title with AI") { TopicNamer.regenerate(thread, store: store) }
                     .disabled(store.topicProvider() == nil || !thread.items.contains { $0.kind == .user })
                 Divider()
-                Button("Eliminar hilo", role: .destructive) { store.deleteThread(thread) }
+                Button("Delete thread", role: .destructive) { store.deleteThread(thread) }
             }
-            .alert("Renombrar hilo", isPresented: $renaming) {
-                TextField("Título", text: $newTitle)
-                Button("Guardar") {
+            .alert("Rename thread", isPresented: $renaming) {
+                TextField("Title", text: $newTitle)
+                Button("Save") {
                     let t = newTitle.trimmingCharacters(in: .whitespacesAndNewlines)
                     guard !t.isEmpty else { return }
                     thread.title = t
                     thread.titleSource = .manual
                     store.save(thread)
                 }
-                Button("Cancelar", role: .cancel) {}
+                Button("Cancel", role: .cancel) {}
             }
     }
 
@@ -166,19 +166,19 @@ struct ThreadRow: View {
             }
             if thread.comparisonId != nil {
                 Image(systemName: "person.3.sequence").font(.caption2).foregroundStyle(.secondary)
-                    .help("Uno de varios agentes haciendo la misma tarea")
+                    .help("One of several agents doing the same task")
             } else if let w = thread.worktree {
                 Image(systemName: "square.stack.3d.down.right").font(.caption2).foregroundStyle(.secondary)
-                    .help("Worktree propio · \(w.branch)")
+                    .help("Own worktree · \(w.branch)")
             }
             Text(thread.title)
                 .lineLimit(1)
-                .help(thread.titleSource == .ai ? "Tema puesto por IA · clic derecho para renombrar" : thread.title)
+                .help(thread.titleSource == .ai ? String(localized: "Topic set by AI · right-click to rename") : thread.title)
             if let pr = thread.pullRequest {
                 Image(systemName: pr.state == "MERGED" ? "arrow.triangle.merge" : "arrow.triangle.pull")
                     .font(.caption2)
                     .foregroundStyle(pr.state == "MERGED" ? Color.purple : pr.state == "OPEN" ? Color.green : Color.secondary)
-                    .help("PR #\(pr.number) \(GitMenu.stateName(pr.state))" + (pr.watching ? " · vigilado" : ""))
+                    .help("PR #\(pr.number) \(GitMenu.stateName(pr.state))" + (pr.watching ? String(localized: " · watched") : ""))
             }
             Spacer(minLength: 4)
             if store.existingRuntime(thread.id)?.isRunning == true {
@@ -187,7 +187,7 @@ struct ThreadRow: View {
                 Image(systemName: "hourglass").font(.caption2).foregroundStyle(.orange)
             } else if let tasks = store.existingRuntime(thread.id)?.backgroundTasks, !tasks.isEmpty {
                 Image(systemName: "clock").font(.caption2).foregroundStyle(.secondary)
-                    .help("Esperando a \(tasks.count == 1 ? "una tarea" : "\(tasks.count) tareas") en segundo plano: " + tasks.map(\.description).joined(separator: ", "))
+                    .help((tasks.count == 1 ? String(localized: "Waiting for a background task: ") : String(localized: "Waiting for \(tasks.count) background tasks: ")) + tasks.map(\.description).joined(separator: ", "))
             } else {
                 Text(Formatters.relative(thread.updatedAt))
                     .font(.caption2)
@@ -214,7 +214,7 @@ struct UsageFooter: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             HStack {
-                Text("Límites")
+                Text("Limits")
                     .font(.caption.weight(.semibold))
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -224,25 +224,25 @@ struct UsageFooter: View {
                     Image(systemName: "chart.bar.xaxis")
                 }
                 .buttonStyle(.borderless)
-                .help("Consumo de tokens (⌥⌘U)")
+                .help("Token usage (⌥⌘U)")
                 Button {
                     store.refreshAllUsage()
                 } label: {
                     Image(systemName: "arrow.clockwise")
                 }
                 .buttonStyle(.borderless)
-                .help("Actualizar límites (⇧⌘R)")
+                .help("Refresh limits (⇧⌘R)")
                 SettingsLink {
                     Image(systemName: "gearshape")
                 }
                 .buttonStyle(.borderless)
-                .help("Suscripciones y ajustes")
+                .help("Subscriptions and settings")
             }
             ForEach(store.enabledAccounts) { account in
                 AccountUsageRow(account: account)
             }
             if store.enabledAccounts.isEmpty {
-                Text("Añade una suscripción en Ajustes")
+                Text("Add a subscription in Settings")
                     .font(.caption)
                     .foregroundStyle(.tertiary)
             }
@@ -302,11 +302,11 @@ struct AccountUsageRow: View {
                         UsageBar(window: w, compact: true)
                     }
                 } else if s?.loggedIn == false {
-                    Text("Sin sesión · pulsa para iniciar")
+                    Text("Not signed in · click to sign in")
                         .font(.caption2)
                         .foregroundStyle(.orange)
                 } else if s?.noPlan == true {
-                    Text(s?.error ?? "El plan no incluye este servicio")
+                    Text(s?.error ?? String(localized: "The plan doesn't include this service"))
                         .font(.caption2)
                         .foregroundStyle(.orange)
                         .lineLimit(1)
@@ -355,8 +355,8 @@ struct UsageBar: View {
     }
 
     private var helpText: String {
-        var parts = ["\(window.label): \(Int(window.percent.rounded()))% usado"]
-        if let r = Formatters.reset(window.resetsAt) { parts.append("se reinicia \(r)") }
+        var parts = ["\(window.label): " + String(localized: "\(Int(window.percent.rounded()))% used")]
+        if let r = Formatters.reset(window.resetsAt) { parts.append(String(localized: "resets \(r)")) }
         if let d = window.detail { parts.append(d) }
         return parts.joined(separator: " · ")
     }
@@ -385,7 +385,7 @@ struct AccountDetailPopover: View {
                         VStack(alignment: .leading, spacing: 3) {
                             UsageBar(window: w)
                             if let r = Formatters.reset(w.resetsAt) {
-                                Text("Se reinicia \(r)" + (w.detail.map { " · \($0)" } ?? ""))
+                                Text(String(localized: "Resets \(r)") + (w.detail.map { " · \($0)" } ?? ""))
                                     .font(.caption2)
                                     .foregroundStyle(.tertiary)
                                     .padding(.leading, 116)
@@ -394,7 +394,7 @@ struct AccountDetailPopover: View {
                     }
                 }
             } else {
-                Text(s?.error ?? "Sin datos de uso todavía")
+                Text(s?.error ?? String(localized: "No usage figures yet"))
                     .font(.callout)
                     .foregroundStyle(.secondary)
             }
@@ -402,21 +402,21 @@ struct AccountDetailPopover: View {
                 Label(note, systemImage: "info.circle").font(.caption).foregroundStyle(.secondary)
             }
             if let until = s?.exhaustedUntil, until > Date() {
-                Label("Límite alcanzado · disponible \(Formatters.reset(until) ?? "")", systemImage: "hourglass")
+                Label("Limit reached · available \(Formatters.reset(until) ?? "")", systemImage: "hourglass")
                     .font(.caption)
                     .foregroundStyle(.red)
             }
             Divider()
             HStack {
                 if let at = s?.updatedAt {
-                    Text("Actualizado \(Formatters.relative(at))").font(.caption2).foregroundStyle(.tertiary)
+                    Text("Updated \(Formatters.relative(at))").font(.caption2).foregroundStyle(.tertiary)
                 }
                 Spacer()
-                Button("Iniciar sesión") { store.login(account) }
+                Button("Sign in") { store.login(account) }
                 Button {
                     store.refreshUsage(account.id)
                 } label: {
-                    Label("Actualizar", systemImage: "arrow.clockwise")
+                    Label("Refresh", systemImage: "arrow.clockwise")
                 }
                 .disabled(store.refreshing.contains(account.id))
             }

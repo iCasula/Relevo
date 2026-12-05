@@ -103,10 +103,10 @@ enum WorkState {
         let trace = store.trace
         if let plan = trace.plan(thread: thread.id), let step = plan.steps.first(where: { $0.status == "in_progress" }) {
             let done = plan.steps.filter { $0.status == "completed" }.count
-            return "\(step.text) (paso \(done + 1) de \(plan.steps.count))"
+            return String(localized: "\(step.text) (step \(done + 1) of \(plan.steps.count))")
         }
         if let tool = trace.recentEvents(thread: thread.id, limit: 30, kinds: ["tool"]).last {
-            return tool.title + (tool.status == "interrumpida" ? " (a medias)" : "")
+            return tool.title + (tool.status == "interrumpida" ? String(localized: " (half done)") : "")
         }
         return nil
     }
@@ -166,19 +166,19 @@ enum WorkState {
     }
 }
 
-/// Spanish labels for reasoning effort levels.
+/// Labels for reasoning effort levels.
 enum EffortLabel {
     static func name(_ effort: String) -> String {
         switch effort.lowercased() {
-        case "none": return "Sin razonamiento"
-        case "minimal": return "Mínimo"
-        case "low": return "Bajo"
-        case "medium": return "Medio"
-        case "high": return "Alto"
-        case "xhigh": return "Muy alto"
-        case "max": return "Máximo"
-        case "disabled": return "Desactivado"
-        case "enabled": return "Activado"
+        case "none": return String(localized: "No reasoning")
+        case "minimal": return String(localized: "Minimal")
+        case "low": return String(localized: "Low")
+        case "medium": return String(localized: "Medium")
+        case "high": return String(localized: "High")
+        case "xhigh": return String(localized: "Very high")
+        case "max": return String(localized: "Max")
+        case "disabled": return String(localized: "Off")
+        case "enabled": return String(localized: "On")
         default: return effort.capitalized
         }
     }

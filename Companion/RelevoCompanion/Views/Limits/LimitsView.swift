@@ -22,11 +22,11 @@ struct LimitsView: View {
                     }
                     .refreshable { await viewModel.refresh() }
                 } else {
-                    ContentUnavailableView("Sin datos del Mac", systemImage: "gauge.with.dots.needle.0percent",
-                                           description: Text("Los límites aparecen al conectar con Relevo en el Mac."))
+                    ContentUnavailableView("No data from the Mac", systemImage: "gauge.with.dots.needle.0percent",
+                                           description: Text("Limits appear when you connect to Relevo on the Mac."))
                 }
             }
-            .navigationTitle("Límites")
+            .navigationTitle("Limits")
         }
     }
 }
@@ -58,25 +58,25 @@ private struct AccountLimitsView: View {
 
         if let status = account.status {
             if status.loggedIn == false {
-                Label("Sin sesión: inicia sesión desde el Mac", systemImage: "person.crop.circle.badge.exclamationmark")
+                Label("Not signed in: sign in from the Mac", systemImage: "person.crop.circle.badge.exclamationmark")
                     .foregroundStyle(.orange)
             } else if status.noPlan {
-                Label(status.error ?? "El plan no incluye este servicio", systemImage: "creditcard.trianglebadge.exclamationmark")
+                Label(status.error ?? String(localized: "The plan doesn't include this service"), systemImage: "creditcard.trianglebadge.exclamationmark")
                     .foregroundStyle(.orange)
             } else if status.windows.isEmpty {
-                Text(status.error ?? status.note ?? "Sin datos de uso todavía")
+                Text(status.error ?? status.note ?? String(localized: "No usage data yet"))
                     .foregroundStyle(.secondary)
             }
             ForEach(status.windows) { window in
                 UsageWindowView(window: window)
             }
             if let updated = status.updatedAt {
-                Text("Actualizado \(updated, format: .relative(presentation: .named))")
+                Text("Updated \(updated, format: .relative(presentation: .named))")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
         } else {
-            Text("Sin datos de uso todavía").foregroundStyle(.secondary)
+            Text("No usage data yet").foregroundStyle(.secondary)
         }
     }
 }

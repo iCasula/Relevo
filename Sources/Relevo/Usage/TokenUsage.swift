@@ -53,11 +53,11 @@ enum SwitchKind: String, Codable, CaseIterable {
 
     var label: String {
         switch self {
-        case .model: return "Cambio de modelo"
-        case .provider: return "Relevo a otro agente"
-        case .effort: return "Cambio de razonamiento"
-        case .resume: return "Agente reabierto"
-        case .idle: return "Caché caducada tras una pausa"
+        case .model: return String(localized: "Model switch")
+        case .provider: return String(localized: "Handoff to another agent")
+        case .effort: return String(localized: "Reasoning change")
+        case .resume: return String(localized: "Agent reopened")
+        case .idle: return String(localized: "Cache expired after a pause")
         }
     }
 
@@ -111,7 +111,7 @@ enum TokenFormat {
         return "$" + v.formatted(.number.precision(.fractionLength(digits)))
     }
 
-    static func percent(_ v: Double) -> String { (v * 100).formatted(.number.precision(.fractionLength(0))) + "\u{00A0}%" }
+    static func percent(_ v: Double) -> String { v.formatted(.percent.precision(.fractionLength(0))) }
 
     /// 42 → "42 s", 185 → "3 min 5 s", 3900 → "1 h 5 min".
     static func duration(_ seconds: Double) -> String {
@@ -140,9 +140,10 @@ enum ModelNames {
         }.joined(separator: " ")
     }
 
-    /// "Predeterminado (Opus 5.5)" → "Opus 5.5": for stats, the model that actually answered.
+    /// "Default (Opus 5.5)" (or the Spanish "Predeterminado (Opus 5.5)") → "Opus 5.5": for stats, the model that actually answered.
     nonisolated static func cleaned(_ name: String) -> String {
-        if let open = name.firstIndex(of: "("), let close = name.lastIndex(of: ")"), open < close, name.hasPrefix("Predeterminado") {
+        if let open = name.firstIndex(of: "("), let close = name.lastIndex(of: ")"), open < close,
+           name.hasPrefix("Predeterminado") || name.hasPrefix("Default") {
             return String(name[name.index(after: open)..<close])
         }
         return name

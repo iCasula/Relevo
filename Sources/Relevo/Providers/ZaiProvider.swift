@@ -9,8 +9,8 @@ final class ZaiProvider: Provider {
     let info = ProviderInfo(
         displayName: "Z.ai · GLM", shortName: "Z.ai", agentName: "ZCode",
         symbol: "bolt.fill", tint: Color(red: 0.52, green: 0.38, blue: 0.95),
-        auth: .cliLogin(help: "Abre Terminal con `zcode login zai` (autorización en el navegador del GLM Coding Plan)."),
-        missingBinaryHelp: "No encuentro ZCode. Instala la app ZCode de Z.ai."
+        auth: .cliLogin(help: String(localized: "Opens Terminal with `zcode login zai` (GLM Coding Plan authorization in the browser).")),
+        missingBinaryHelp: String(localized: "Can't find ZCode. Install Z.ai's ZCode app.")
     )
 
     var fallbackModels: [ModelOption] {
@@ -46,26 +46,26 @@ final class ZaiProvider: Provider {
 
     @MainActor func login(_ account: Account, store: AppStore) {
         guard let launch = Binaries.launch(for: account) else { store.flash(info.missingBinaryHelp); return }
-        TerminalLauncher.run(Binaries.commandLine(launch, extraArgs: ["login", "zai"]), title: "Iniciar sesión en Z.ai (\(account.name))")
+        TerminalLauncher.run(Binaries.commandLine(launch, extraArgs: ["login", "zai"]), title: String(localized: "Sign in to Z.ai (\(account.name))"))
     }
 
     /// GLM Coding Plan quota with the ZCode login.
     @MainActor func probe(_ account: Account) async -> AccountProbe {
         let models = ZaiConfig.models()
         guard let creds = ZaiCredentials.load() else {
-            return AccountProbe(status: AccountStatus(loggedIn: false, error: "Inicia sesión en ZCode"), models: models)
+            return AccountProbe(status: AccountStatus(loggedIn: false, error: String(localized: "Sign in to ZCode")), models: models)
         }
         var status = AccountStatus(loggedIn: true, email: creds.email)
         var req = URLRequest(url: URL(string: "https://api.z.ai/api/monitor/usage/quota/limit")!)
         req.setValue("Bearer \(creds.token)", forHTTPHeaderField: "Authorization")
-        req.setValue("es-ES,en", forHTTPHeaderField: "Accept-Language")
+        req.setValue("\(Locale.preferredLanguages.first ?? "en"),en", forHTTPHeaderField: "Accept-Language")
         req.timeoutInterval = 20
         guard let (data, resp) = try? await URLSession.shared.data(for: req), let o = JSONUtil.parseAny(data) as? JSONObject else {
-            status.error = "Sin conexión con Z.ai"
+            status.error = String(localized: "No connection to Z.ai")
             return AccountProbe(status: status, models: models)
         }
         if (resp as? HTTPURLResponse)?.statusCode == 401 {
-            return AccountProbe(status: AccountStatus(loggedIn: false, error: "La sesión de Z.ai ha caducado"), models: models)
+            return AccountProbe(status: AccountStatus(loggedIn: false, error: String(localized: "The Z.ai session has expired")), models: models)
         }
         let payload = o.obj("data") ?? [:]
         status.plan = payload.str("level")?.capitalized
@@ -76,10 +76,10 @@ final class ZaiProvider: Provider {
             let label: String
             switch unit {
             case 3: label = "\(n) h"
-            case 4: label = n == 1 ? "Día" : "\(n) d"
-            case 6: label = n == 1 ? "Semana" : "\(n) sem"
-            case 5: label = n == 1 ? "Mes" : "\(n) meses"
-            default: label = l.str("type") ?? "Límite"
+            case 4: label = n == 1 ? String(localized: "Day") : "\(n) d"
+            case 6: label = n == 1 ? String(localized: "Week") : String(localized: "\(n) wk")
+            case 5: label = n == 1 ? String(localized: "Month") : String(localized: "\(n) mo")
+            default: label = l.str("type") ?? String(localized: "Limit")
             }
             var detail: String?
             if let used = l.num("currentValue"), let total = l.num("usage") { detail = "\(Int(used)) / \(Int(total))" }
@@ -88,7 +88,7 @@ final class ZaiProvider: Provider {
         if status.windows.isEmpty, let msg = o.str("msg"), o.int("code") != 200 {
             let expired = o.int("code") == 401 || msg.contains("令牌") || msg.lowercased().contains("token")
             status = expired
-                ? AccountStatus(loggedIn: false, error: "La sesión de Z.ai ha caducado: abre ZCode o pulsa «Iniciar sesión»")
+                ? AccountStatus(loggedIn: false, error: String(localized: "The Z.ai session has expired: open ZCode or click “Sign in”"))
                 : AccountStatus(loggedIn: true, email: creds.email, error: msg)
         }
         return AccountProbe(status: status, models: models)

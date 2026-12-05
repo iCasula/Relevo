@@ -243,7 +243,7 @@ enum MCPTools {
 
     static func call(_ name: String, _ a: JSONObject, full: Bool, store: AppStore) async -> (String, Bool) {
         guard readOnly.contains(name) || full else {
-            return ("Relevo only allows read access. The user can enable full access in Relevo › Ajustes › Integraciones.", true)
+            return (String(localized: "Relevo only allows read access. The user can enable full access in Relevo › Settings › Integrations."), true)
         }
         switch name {
         case "list_projects":
@@ -318,7 +318,7 @@ enum MCPTools {
             return (busy && a.bool("now") != true ? "Queued: the agent is busy." : "Sent.", false)
         case "stop_thread":
             guard let t = findThread(a.str("thread_id"), store: store) else { return ("Thread not found.", true) }
-            store.runtime(for: t).stop(from: .external("agente externo"))
+            store.runtime(for: t).stop(from: .external(String(localized: "an external agent")))
             return ("Stopping.", false)
         case "relay_thread":
             guard let t = findThread(a.str("thread_id"), store: store), let acc = a.str("account").flatMap({ findAccount($0, store: store) }) else {

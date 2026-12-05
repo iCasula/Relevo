@@ -20,32 +20,32 @@ struct RelevoApp: App {
         .windowToolbarStyle(.unified(showsTitle: true))
         .commands {
             CommandGroup(replacing: .newItem) {
-                Button("Nuevo hilo") { store.newThread() }
+                Button("New thread") { store.newThread() }
                     .keyboardShortcut("n")
-                Button("Nuevo hilo en un worktree") { store.newWorktreeThread() }
+                Button("New thread in a worktree") { store.newWorktreeThread() }
                     .keyboardShortcut("n", modifiers: [.command, .option])
-                Button("Añadir proyecto…") { store.showNewProject = true }
+                Button("Add project…") { store.showNewProject = true }
                     .keyboardShortcut("o")
             }
-            CommandMenu("Agentes") {
-                Button("Actualizar límites") { store.refreshAllUsage() }
+            CommandMenu("Agents") {
+                Button("Refresh limits") { store.refreshAllUsage() }
                     .keyboardShortcut("r", modifiers: [.command, .shift])
                 OpenUsageCommand()
                 ShowTurnUsageToggle()
-                Button("Capturar ventana para el mensaje") { WindowCapture.captureIntoDraft(store: store) }
+                Button("Capture window for the message") { WindowCapture.captureIntoDraft(store: store) }
                 Divider()
-                Button("Detener agente") {
+                Button("Stop agent") {
                     if let t = store.selectedThread { store.runtime(for: t).stop(from: .shortcut) }
                 }
                 .keyboardShortcut(".", modifiers: .command)
             }
-            CommandMenu("Acciones") {
+            CommandMenu("Actions") {
                 QuickActionCommands()
                     .environment(store)
             }
         }
 
-        Window("Consumo", id: "usage") {
+        Window("Usage", id: "usage") {
             UsageView()
                 .environment(store)
         }
@@ -62,7 +62,7 @@ struct OpenUsageCommand: View {
     @Environment(\.openWindow) private var openWindow
 
     var body: some View {
-        Button("Consumo de tokens…") { openWindow(id: "usage") }
+        Button("Token usage…") { openWindow(id: "usage") }
             .keyboardShortcut("u", modifiers: [.command, .option])
     }
 }
@@ -71,7 +71,7 @@ struct ShowTurnUsageToggle: View {
     @AppStorage("showTurnUsage") private var showTurnUsage = true
 
     var body: some View {
-        Toggle("Mostrar consumo de cada mensaje", isOn: $showTurnUsage)
+        Toggle("Show each message's usage", isOn: $showTurnUsage)
     }
 }
 

@@ -133,7 +133,7 @@ enum UsageImporter {
                 detail = "\(ModelNames.display(pm, account: account, store: store)) → \(ModelNames.display(mm, account: account, store: store))"
             } else if let previous, let main, t.ts.timeIntervalSince(previous.end) > 3600, (main.cacheShare ?? 1) < 0.5, main.cold > 20_000 {
                 kind = .idle
-                detail = "Pausa de \(Int(t.ts.timeIntervalSince(previous.end) / 3600)) h"
+                detail = String(localized: "Pause of \(Int(t.ts.timeIntervalSince(previous.end) / 3600)) h")
             }
             var overhead: Int?
             var overheadCost: Double?

@@ -30,7 +30,7 @@ struct ItemView: View {
             if item.title == "restore", item.output != nil {
                 HStack(spacing: 10) {
                     NoticeRow(item: item)
-                    Button("Deshacer") { Task { try? await runtime.undoRestore(item) } }
+                    Button("Undo") { Task { try? await runtime.undoRestore(item) } }
                         .controlSize(.small)
                         .disabled(runtime.isRunning)
                 }
@@ -103,7 +103,7 @@ struct ReasoningView: View {
             } label: {
                 HStack(spacing: 5) {
                     Image(systemName: "brain")
-                    Text("Razonamiento")
+                    Text("Reasoning")
                     Image(systemName: open ? "chevron.down" : "chevron.right").font(.caption2)
                 }
                 .font(.caption)
@@ -122,7 +122,7 @@ struct ReasoningView: View {
     }
 }
 
-/// A folded run of tool calls: "4 acciones · Read, Edit, Bash". Click to show them.
+/// A folded run of tool calls: "4 actions · Read, Edit, Bash". Click to show them.
 struct ToolGroupRow: View {
     let items: [ChatItem]
     let isExpanded: Bool
@@ -133,10 +133,10 @@ struct ToolGroupRow: View {
     private var summary: String {
         var names: [String] = []
         for tool in tools {
-            let name = tool.toolName ?? tool.title?.split(separator: " ").first.map(String.init) ?? "Herramienta"
+            let name = tool.toolName ?? tool.title?.split(separator: " ").first.map(String.init) ?? String(localized: "Tool")
             if !names.contains(name) { names.append(name) }
         }
-        let count = tools.count == 1 ? "1 acción" : "\(tools.count) acciones"
+        let count = tools.count == 1 ? String(localized: "1 action") : String(localized: "\(tools.count) actions")
         let list = names.prefix(4).joined(separator: ", ") + (names.count > 4 ? "…" : "")
         return list.isEmpty ? count : "\(count) · \(list)"
     }
@@ -165,7 +165,7 @@ struct ToolGroupRow: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .help(isExpanded ? "Ocultar estas acciones" : "Ver estas acciones")
+        .help(isExpanded ? "Hide these actions" : "Show these actions")
     }
 }
 
@@ -183,7 +183,7 @@ struct ToolRow: View {
                     Image(systemName: ToolSummary.symbol(for: item.toolName ?? item.title))
                         .frame(width: 16)
                         .foregroundStyle(.secondary)
-                    Text(item.title ?? item.toolName ?? "Herramienta")
+                    Text(item.title ?? item.toolName ?? String(localized: "Tool"))
                         .font(.system(.callout, design: .monospaced))
                         .lineLimit(1)
                         .truncationMode(.middle)
@@ -249,10 +249,10 @@ struct NoticeRow: View {
                     .foregroundStyle(.secondary)
                     .multilineTextAlignment(.center)
                 if let path = item.output, FileManager.default.fileExists(atPath: path) {
-                    Button("Ver traspaso") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
+                    Button("View handoff") { NSWorkspace.shared.open(URL(fileURLWithPath: path)) }
                         .buttonStyle(.link)
                         .font(.caption)
-                        .help("Abre el paquete exacto que recibió el agente: estado de trabajo + transcripción")
+                        .help("Opens the exact package the agent received: work state + transcript")
                 }
             }
             .layoutPriority(1)
@@ -289,7 +289,7 @@ struct QuestionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            Label(questions.count == 1 ? "El agente te pregunta" : "El agente te hace \(questions.count) preguntas", systemImage: "questionmark.bubble.fill")
+            Label(questions.count == 1 ? "The agent asks you" : "The agent asks you \(questions.count) questions", systemImage: "questionmark.bubble.fill")
                 .font(.callout.weight(.semibold))
                 .foregroundStyle(Color.accentColor)
             ForEach(Array(questions.enumerated()), id: \.offset) { index, q in
@@ -301,7 +301,7 @@ struct QuestionCard: View {
                                 .padding(.horizontal, 6).padding(.vertical, 2)
                                 .background(Theme.subtleFill, in: Capsule())
                         }
-                        if q.multiSelect { Text("varias opciones").font(.caption2).foregroundStyle(.secondary) }
+                        if q.multiSelect { Text("multiple choice").font(.caption2).foregroundStyle(.secondary) }
                     }
                     Text(q.question).font(.callout.weight(.medium)).fixedSize(horizontal: false, vertical: true)
                     if let answer = item.answers?[q.question] {
@@ -310,20 +310,20 @@ struct QuestionCard: View {
                         ForEach(q.options, id: \.label) { option in
                             optionRow(index: index, question: q, option: option)
                         }
-                        TextField("Otra respuesta…", text: Binding(get: { other[index] ?? "" }, set: { other[index] = $0 }))
+                        TextField("Another answer…", text: Binding(get: { other[index] ?? "" }, set: { other[index] = $0 }))
                             .textFieldStyle(.roundedBorder)
                     }
                 }
             }
             if item.resolution == nil {
                 HStack {
-                    Button("Responder", action: submit)
+                    Button("Answer", action: submit)
                         .buttonStyle(.borderedProminent)
                         .disabled(!allAnswered)
-                    Button("Omitir") {
+                    Button("Skip") {
                         if let skip = item.options?.first(where: { !$0.isAllow }) { runtime.resolveApproval(itemId: item.id, option: skip) }
                     }
-                    .help("No responder: el agente seguirá por su cuenta")
+                    .help("Don't answer: the agent carries on by itself")
                 }
             } else if item.answers == nil {
                 Label(item.resolution ?? "", systemImage: "xmark.circle").font(.caption).foregroundStyle(.secondary)
@@ -388,7 +388,7 @@ struct ApprovalCard: View {
         VStack(alignment: .leading, spacing: 10) {
             HStack(spacing: 6) {
                 Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
-                Text(item.resolution == nil ? "El agente pide permiso" : "Permiso")
+                Text(item.resolution == nil ? "The agent asks for permission" : "Permission")
                     .font(.callout.weight(.semibold))
                 Spacer()
                 if let r = item.resolution {

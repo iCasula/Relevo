@@ -84,7 +84,7 @@ final class ClaudeAgent: AgentSession {
     func send(_ text: String) {
         turnActive = true
         pendingLimit = nil
-        onEvent?(.status("Claude está trabajando…"))
+        onEvent?(.status(String(localized: "Claude is working…")))
         proc?.write(json: [
             "type": "user",
             "message": ["role": "user", "content": [["type": "text", "text": text]]],
@@ -103,7 +103,7 @@ final class ClaudeAgent: AgentSession {
             // The CLI refused the live switch: relaunch resuming the same session with the new mode.
             if self.turnActive {
                 self.restartAfterTurn = true
-                self.onEvent?(.notice("El modo «\(mode.label)» se aplicará al terminar este turno"))
+                self.onEvent?(.notice(String(localized: "The “\(mode.label)” mode will apply when this turn ends")))
             } else {
                 self.restartResuming()
             }
@@ -179,24 +179,24 @@ final class ClaudeAgent: AgentSession {
                 // (a background task finished) and works on its own until its `result`.
                 if !turnActive {
                     turnActive = true
-                    onEvent?(.turnStarted(reason: finishedTask.map { "Terminó en segundo plano: \($0). El agente retoma." }))
+                    onEvent?(.turnStarted(reason: finishedTask.map { String(localized: "Finished in the background: \($0). The agent resumes.") }))
                 }
                 finishedTask = nil
             } else if o.str("subtype") == "background_tasks_changed" {
                 var now: [String: BackgroundTask] = [:]
                 for t in o.objs("tasks") {
                     guard let id = t.str("task_id") else { continue }
-                    let description = t.str("description") ?? t.str("task_type") ?? "tarea"
+                    let description = t.str("description") ?? t.str("task_type") ?? String(localized: "task")
                     now[id] = BackgroundTask(id: id, description: description, startedAt: backgroundTasks[id]?.startedAt ?? Date())
                 }
                 backgroundTasks = now
                 onEvent?(.backgroundTasks(now.values.sorted { $0.startedAt < $1.startedAt }))
             } else if o.str("subtype") == "task_notification" {
-                if let id = o.str("task_id") { finishedTask = backgroundTasks[id]?.description ?? o.str("description") ?? "una tarea" }
+                if let id = o.str("task_id") { finishedTask = backgroundTasks[id]?.description ?? o.str("description") ?? String(localized: "a task") }
             } else if o.str("subtype") == "api_retry" {
-                onEvent?(.status("Reintentando la llamada a la API…"))
+                onEvent?(.status(String(localized: "Retrying the API call…")))
             } else if o.str("subtype") == "compact_boundary" {
-                onEvent?(.notice("Claude ha compactado el contexto"))
+                onEvent?(.notice(String(localized: "Claude compacted the context")))
             }
         case "stream_event":
             guard !isSubagent, let ev = o.obj("event") else { return }
@@ -234,7 +234,7 @@ final class ClaudeAgent: AgentSession {
                     }
                 case "tool_use":
                     let id = block.str("id") ?? UUID().uuidString
-                    let name = block.str("name") ?? "Herramienta"
+                    let name = block.str("name") ?? String(localized: "Tool")
                     let input = block.obj("input")
                     let title = isSubagent ? "↳ " + ToolSummary.title(name: name, input: input) : ToolSummary.title(name: name, input: input)
                     onEvent?(.toolStarted(key: id, name: name, title: title, input: input.map { JSONUtil.text($0) }))
@@ -265,7 +265,7 @@ final class ClaudeAgent: AgentSession {
             if isError || subtype != "success" {
                 var text = o.str("result") ?? ""
                 if text.isEmpty { text = o.strs("errors").joined(separator: "\n") }
-                if text.isEmpty { text = "La ejecución terminó con error (\(subtype))." }
+                if text.isEmpty { text = String(localized: "The run ended with an error (\(subtype)).") }
                 var failure = AgentFailure(kind: LimitDetector.classify(text), message: text)
                 if let pending = pendingLimit, failure.kind != .auth {
                     failure.kind = .limit
@@ -291,8 +291,8 @@ final class ClaudeAgent: AgentSession {
             }
             if !windows.isEmpty { onEvent?(.usage(windows: windows.sorted { $0.id < $1.id }, plan: nil)) }
             if info.str("status") == "rejected" {
-                let type = info.str("rateLimitType").map(ClaudeUsage.label(forWindow:)) ?? "uso"
-                pendingLimit = AgentFailure(kind: .limit, message: "Has alcanzado el límite de \(type) de Claude.", resetsAt: DateParse.any(info["resetsAt"]))
+                let type = info.str("rateLimitType").map(ClaudeUsage.label(forWindow:)) ?? String(localized: "usage")
+                pendingLimit = AgentFailure(kind: .limit, message: String(localized: "You've reached Claude's \(type) limit."), resetsAt: DateParse.any(info["resetsAt"]))
             }
         case "control_request":
             handleControlRequest(o)
@@ -321,7 +321,7 @@ final class ClaudeAgent: AgentSession {
             if let subject = input.str("subject") ?? input.str("description") { pendingTaskSubjects[id] = subject }
         case "TaskUpdate":
             guard let taskId = input.str("taskId") ?? input.str("id") else { return }
-            var step = tasks[taskId] ?? PlanStep(text: input.str("subject") ?? "Tarea #\(taskId)", status: "pending")
+            var step = tasks[taskId] ?? PlanStep(text: input.str("subject") ?? String(localized: "Task #\(taskId)"), status: "pending")
             if let status = input.str("status") { step.status = status == "deleted" ? "completed" : status }
             if let subject = input.str("subject") { step.text = subject }
             if tasks[taskId] == nil { taskOrder.append(taskId) }
@@ -342,9 +342,9 @@ final class ClaudeAgent: AgentSession {
         }
         let request = ApprovalRequest(
             key: key,
-            title: questions.count == 1 ? questions[0].question : "\(questions.count) preguntas del agente",
+            title: questions.count == 1 ? questions[0].question : String(localized: "\(questions.count) questions from the agent"),
             detail: "",
-            options: [ApprovalOption(id: "deny", label: "Omitir", isAllow: false)],
+            options: [ApprovalOption(id: "deny", label: String(localized: "Skip"), isAllow: false)],
             questions: questions
         ) { [weak self] choice in
             guard let self else { return }
@@ -370,7 +370,7 @@ final class ClaudeAgent: AgentSession {
             proc?.write(json: ["type": "control_response", "response": ["subtype": "error", "request_id": rid, "error": "No soportado por Relevo"]])
             return
         }
-        let toolName = req.str("tool_name") ?? "Herramienta"
+        let toolName = req.str("tool_name") ?? String(localized: "Tool")
         let display = req.str("display_name") ?? toolName
         let input = req.obj("input") ?? [:]
         if toolName == "AskUserQuestion" {
@@ -381,10 +381,10 @@ final class ClaudeAgent: AgentSession {
         var detailParts: [String] = []
         if let d = req.str("description") { detailParts.append(d) }
         if let reason = req.str("decision_reason"), !reason.isEmpty { detailParts.append(reason) }
-        if let blocked = req.str("blocked_path") { detailParts.append("Ruta: \(abbreviateHome(blocked))") }
-        var options = [ApprovalOption(id: "allow", label: "Permitir", isAllow: true)]
-        if !suggestions.isEmpty { options.append(ApprovalOption(id: "session", label: "Permitir en esta sesión", isAllow: true)) }
-        options.append(ApprovalOption(id: "deny", label: "Denegar", isAllow: false))
+        if let blocked = req.str("blocked_path") { detailParts.append(String(localized: "Path: \(abbreviateHome(blocked))")) }
+        var options = [ApprovalOption(id: "allow", label: String(localized: "Allow"), isAllow: true)]
+        if !suggestions.isEmpty { options.append(ApprovalOption(id: "session", label: String(localized: "Allow for this session"), isAllow: true)) }
+        options.append(ApprovalOption(id: "deny", label: String(localized: "Deny"), isAllow: false))
         let key = req.str("tool_use_id") ?? rid
         let request = ApprovalRequest(
             key: key,
@@ -446,9 +446,9 @@ final class ClaudeAgent: AgentSession {
         let tail = proc?.stderrTail ?? ""
         proc = nil
         if resumeId != nil, !gotOutput || tail.lowercased().contains("no conversation found") {
-            onEvent?(.failure(AgentFailure(kind: .sessionLost, message: "No se pudo reanudar la sesión de Claude.")))
+            onEvent?(.failure(AgentFailure(kind: .sessionLost, message: String(localized: "Couldn't resume the Claude session."))))
         } else if turnActive || code != 0 {
-            let message = tail.isEmpty ? "Claude Code terminó inesperadamente (código \(code))." : String(tail.suffix(1200))
+            let message = tail.isEmpty ? String(localized: "Claude Code exited unexpectedly (code \(code)).") : String(tail.suffix(1200))
             onEvent?(.failure(AgentFailure(kind: LimitDetector.classify(message), message: message)))
         }
         if turnActive {
@@ -462,9 +462,9 @@ enum ClaudeUsage {
     static func label(forWindow key: String) -> String {
         switch key {
         case "five_hour", "session": return "5 h"
-        case "seven_day", "weekly_all": return "Semana"
-        case "seven_day_opus": return "Semana · Opus"
-        case "seven_day_sonnet": return "Semana · Sonnet"
+        case "seven_day", "weekly_all": return String(localized: "Week")
+        case "seven_day_opus": return String(localized: "Week · Opus")
+        case "seven_day_sonnet": return String(localized: "Week · Sonnet")
         default: return key.replacingOccurrences(of: "_", with: " ")
         }
     }
@@ -478,8 +478,8 @@ enum ClaudeUsage {
                 var label = label(forWindow: kind)
                 var id = kind
                 if kind == "weekly_scoped" {
-                    let model = l.obj("scope")?.obj("model")?.str("display_name") ?? "modelo"
-                    label = "Semana · \(model)"
+                    let model = l.obj("scope")?.obj("model")?.str("display_name") ?? String(localized: "model")
+                    label = String(localized: "Week · \(model)")
                     id = "weekly_\(model)"
                 }
                 windows.append(UsageWindow(id: id, label: label, percent: percent, resetsAt: DateParse.any(l["resets_at"])))
@@ -499,7 +499,7 @@ enum ClaudeUsage {
             guard let value = m.str("value") else { return nil }
             var name = m.str("displayName") ?? value
             if value == "default", let desc = m.str("description"), let first = desc.split(separator: "·").first {
-                name = "Predeterminado (\(first.trimmingCharacters(in: .whitespaces)))"
+                name = String(localized: "Default (\(first.trimmingCharacters(in: .whitespaces)))")
             }
             let efforts = m.strs("supportedEffortLevels")
             return ModelOption(id: value, name: name, detail: m.str("description"), efforts: efforts.isEmpty ? nil : efforts)

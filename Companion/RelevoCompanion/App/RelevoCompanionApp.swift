@@ -68,15 +68,15 @@ enum DemoActivity {
 
     static func sample(_ phase: RelevoActivityState.Phase) -> RelevoActivityState {
         let approval = phase == .needsYou ? RelevoActivityState.Approval(
-            itemId: "a:demo", title: "Bash: npm test -- --runInBand", detail: "Ejecutar los tests del proyecto",
-            options: [RemoteOption(id: "allow", label: "Permitir", isAllow: true), RemoteOption(id: "deny", label: "Denegar", isAllow: false)]) : nil
+            itemId: "a:demo", title: "Bash: npm test -- --runInBand", detail: "Run the project's tests",
+            options: [RemoteOption(id: "allow", label: "Allow", isAllow: true), RemoteOption(id: "deny", label: "Deny", isAllow: false)]) : nil
         let status: String? = switch phase {
-        case .working: "Editando Sources/App/Login.swift"
-        case .limit: "Límite alcanzado · se reinicia a las 21:00 · relévalo a otro agente"
-        case .finished: "Listo: los tests pasan y el login usa ya el nuevo endpoint."
-        default: "Esperando tu aprobación"
+        case .working: "Editing Sources/App/Login.swift"
+        case .limit: "Limit reached · resets at 21:00 · hand it over to another agent"
+        case .finished: "Done: the tests pass and login now uses the new endpoint."
+        default: "Waiting for your approval"
         }
-        return RelevoActivityState(phase: phase, threadId: UUID(), threadTitle: "Migrar login a async/await", accountName: "Claude personal",
+        return RelevoActivityState(phase: phase, threadId: UUID(), threadTitle: "Migrate login to async/await", accountName: "Claude personal",
                                    symbol: "asterisk", tint: "#D97757", model: "Opus 5.5", statusLine: status, approval: approval,
                                    running: phase == .finished ? 0 : 2, waiting: phase == .needsYou ? 1 : 0,
                                    updatedAt: Date().timeIntervalSince1970 - 40)

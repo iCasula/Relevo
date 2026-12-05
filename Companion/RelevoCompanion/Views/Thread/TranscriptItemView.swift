@@ -54,7 +54,7 @@ struct TranscriptItemView: View {
     }
 }
 
-/// A folded run of tool calls: "4 acciones · Read, Edit, Bash". Tap to show them.
+/// A folded run of tool calls: "4 actions · Read, Edit, Bash". Tap to show them.
 /// One line under a reply: tokens, cache and cost of the turn, and what a model or provider switch cost.
 struct TurnUsageLine: View {
     let usage: RemoteTurnUsage
@@ -68,7 +68,7 @@ struct TurnUsageLine: View {
             }
             HStack(spacing: 8) {
                 Text("\(Self.short(usage.tokens)) tokens")
-                if let share = usage.cacheShare { Text("\(Int((share * 100).rounded()))\u{00A0}% caché") }
+                if let share = usage.cacheShare { Text("\(Int((share * 100).rounded()))% cache") }
                 if let cost = usage.cost { Text((usage.costEstimated ? "≈ " : "") + Self.usd(cost)) }
             }
             .foregroundStyle(.tertiary)
@@ -80,8 +80,8 @@ struct TurnUsageLine: View {
 
     private var accessibilityText: String {
         var parts = ["\(usage.tokens) tokens"]
-        if let cost = usage.cost { parts.append("coste aproximado \(Self.usd(cost))") }
-        if let label = usage.switchLabel, let overhead = usage.overhead { parts.append("\(label), \(overhead) tokens re-procesados") }
+        if let cost = usage.cost { parts.append(String(localized: "approximate cost \(Self.usd(cost))")) }
+        if let label = usage.switchLabel, let overhead = usage.overhead { parts.append(String(localized: "\(label), \(overhead) tokens reprocessed")) }
         return parts.joined(separator: ", ")
     }
 
@@ -130,8 +130,8 @@ struct ActivityGroupRow: View {
             .contentShape(Capsule())
         }
         .buttonStyle(.plain)
-        .accessibilityLabel(group.summary + (group.failed > 0 ? ", \(group.failed) con error" : ""))
-        .accessibilityValue(isExpanded ? "Desplegado" : "Plegado")
+        .accessibilityLabel(group.summary + (group.failed > 0 ? String(localized: ", \(group.failed) failed") : ""))
+        .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
     }
 }
 
@@ -147,14 +147,14 @@ private struct QuestionCard: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
-            Label(questions.count == 1 ? "El agente te pregunta" : "El agente te hace \(questions.count) preguntas",
+            Label(questions.count == 1 ? "The agent asks you" : "The agent has \(questions.count) questions for you",
                   systemImage: "questionmark.bubble.fill")
                 .font(.subheadline.weight(.semibold))
                 .foregroundStyle(.tint)
             ForEach(Array(questions.enumerated()), id: \.offset) { index, q in
                 VStack(alignment: .leading, spacing: 8) {
                     if let header = q.header, !header.isEmpty {
-                        Text(header.uppercased() + (q.multiSelect ? " · varias opciones" : ""))
+                        Text(header.uppercased() + (q.multiSelect ? String(localized: " · multiple choice") : ""))
                             .font(.caption2.weight(.bold))
                             .foregroundStyle(.secondary)
                     }
@@ -163,7 +163,7 @@ private struct QuestionCard: View {
                         Label(chosen, systemImage: "checkmark.circle.fill").font(.subheadline).foregroundStyle(.green)
                     } else if item.resolution == nil {
                         ForEach(q.options, id: \.label) { option in optionRow(index: index, question: q, option: option) }
-                        TextField("Otra respuesta…", text: Binding(get: { other[index] ?? "" }, set: { other[index] = $0 }), axis: .vertical)
+                        TextField("Another answer…", text: Binding(get: { other[index] ?? "" }, set: { other[index] = $0 }), axis: .vertical)
                             .padding(10)
                             .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
                     }
@@ -171,10 +171,10 @@ private struct QuestionCard: View {
             }
             if item.resolution == nil {
                 HStack {
-                    Button("Responder", action: submit)
+                    Button("Reply", action: submit)
                         .buttonStyle(.glassProminent)
                         .disabled(!allAnswered || !isConnected)
-                    Button("Omitir", action: skip)
+                    Button("Skip", action: skip)
                         .buttonStyle(.glass)
                         .disabled(!isConnected)
                 }
@@ -262,14 +262,14 @@ private struct UserBubble: View {
                 Group {
                     if viewModel.isWaiting(id) {
                         Menu {
-                            Button("Editar", systemImage: "pencil") { viewModel.editWaiting(id) }
-                            Button("No enviarlo", systemImage: "trash", role: .destructive) { viewModel.discardWaiting(id) }
+                            Button("Edit", systemImage: "pencil") { viewModel.editWaiting(id) }
+                            Button("Don't send it", systemImage: "trash", role: .destructive) { viewModel.discardWaiting(id) }
                         } label: {
-                            Label("Sin conexión: se enviará al volver", systemImage: "wifi.slash")
+                            Label("No connection: it will be sent when it's back", systemImage: "wifi.slash")
                         }
                         .foregroundStyle(.orange)
                     } else if viewModel.isSending(id) {
-                        Label("Enviando…", systemImage: "clock")
+                        Label("Sending…", systemImage: "clock")
                     } else {
                         Text(date, format: Calendar.current.isDateInToday(date) ? .dateTime.hour().minute() : .dateTime.day().month(.abbreviated).hour().minute())
                     }
@@ -290,7 +290,7 @@ private struct AuthorLine: View {
     var body: some View {
         HStack(spacing: 6) {
             ProviderBadge(account: account, size: 16)
-            Text(account?.name ?? "Agente")
+            Text(account?.name ?? String(localized: "Agent"))
                 .font(.caption.weight(.semibold))
             Text(account?.modelName(model) ?? model ?? "")
                 .font(.caption)
@@ -321,7 +321,7 @@ private struct ReasoningRow: View {
             Button(action: toggle) {
                 HStack(spacing: 5) {
                     Image(systemName: "brain")
-                    Text("Razonamiento")
+                    Text("Reasoning")
                     Image(systemName: "chevron.right")
                         .font(.caption2.weight(.semibold))
                         .rotationEffect(.degrees(isExpanded ? 90 : 0))
@@ -331,7 +331,7 @@ private struct ReasoningRow: View {
                 .contentShape(.rect)
             }
             .buttonStyle(.plain)
-            .accessibilityValue(isExpanded ? "Desplegado" : "Plegado")
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
             if isExpanded {
                 Text(item.text)
                     .font(.callout)
@@ -360,7 +360,7 @@ private struct ToolRow: View {
                     Image(systemName: Self.symbol(for: item.toolName ?? item.title ?? ""))
                         .frame(width: 18)
                         .foregroundStyle(.secondary)
-                    Text(item.title ?? item.toolName ?? "Herramienta")
+                    Text(item.title ?? item.toolName ?? String(localized: "Tool"))
                         .font(.system(.footnote, design: .monospaced))
                         .lineLimit(isExpanded ? 4 : 1)
                         .truncationMode(.middle)
@@ -383,7 +383,7 @@ private struct ToolRow: View {
             }
             .buttonStyle(.plain)
             .disabled(!hasDetail)
-            .accessibilityValue(isExpanded ? "Desplegado" : "Plegado")
+            .accessibilityValue(isExpanded ? "Expanded" : "Collapsed")
 
             if isExpanded && hasDetail {
                 Divider()
@@ -457,7 +457,7 @@ private struct ApprovalCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
             Label {
-                Text(item.title ?? "Permiso")
+                Text(item.title ?? String(localized: "Permission"))
                     .font(.subheadline.weight(.semibold))
             } icon: {
                 Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
@@ -470,9 +470,9 @@ private struct ApprovalCard: View {
                     .textSelection(.enabled)
             }
             if let resolution = item.resolution {
-                Label(resolution, systemImage: resolution.hasPrefix("Permitir") ? "checkmark.circle.fill" : "xmark.circle")
+                Label(resolution, systemImage: Self.isAllowed(resolution) ? "checkmark.circle.fill" : "xmark.circle")
                     .font(.caption.weight(.medium))
-                    .foregroundStyle(resolution.hasPrefix("Permitir") ? .green : .secondary)
+                    .foregroundStyle(Self.isAllowed(resolution) ? .green : .secondary)
             } else {
                 ViewThatFits(in: .horizontal) {
                     HStack { buttons }
@@ -484,6 +484,11 @@ private struct ApprovalCard: View {
         .padding(14)
         .frame(maxWidth: .infinity, alignment: .leading)
         .background(.orange.opacity(item.resolution == nil ? 0.10 : 0.04), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
+    }
+
+    /// The host writes the option you chose in its own language: «Permitir…» on Spanish hosts, "Allow…" on English ones.
+    private static func isAllowed(_ resolution: String) -> Bool {
+        resolution.hasPrefix("Permitir") || resolution.hasPrefix("Allow")
     }
 
     @ViewBuilder

@@ -51,7 +51,7 @@ final class AntigravityAgent: AgentSession {
         failureReported = false
         streamedSteps.removeAll()
         anyText = false
-        onEvent?(.status("Gemini está trabajando…"))
+        onEvent?(.status(String(localized: "Gemini is working…")))
         let home = AntigravityRuns.home(of: launch)
         let account = account, turnNumber = turn
         startTask = Task { [weak self] in
@@ -67,7 +67,7 @@ final class AntigravityAgent: AgentSession {
             self.startTask = nil
             switch start {
             case .signedOut:
-                self.report(AgentFailure(kind: .auth, message: "La sesión de Antigravity no es válida, y Relevo no abre el navegador por su cuenta."))
+                self.report(AgentFailure(kind: .auth, message: String(localized: "The Antigravity session isn't valid, and Relevo doesn't open the browser on its own.")))
                 self.turnActive = false
                 self.onEvent?(.turnFinished)
             case .go(let holdsGate):
@@ -156,7 +156,7 @@ final class AntigravityAgent: AgentSession {
                 onEvent?(.textFinal(key: key(999), text: response))
             }
             if r.str("status") == "ERROR" || r.has("error") {
-                let message = r.str("error") ?? "Antigravity devolvió un error."
+                let message = r.str("error") ?? String(localized: "Antigravity returned an error.")
                 let lower = message.lowercased()
                 if turn == 1, resumedConversation, lower.contains("not found") || lower.contains("conversation") && lower.contains("invalid") {
                     report(AgentFailure(kind: .sessionLost, message: message))
@@ -195,7 +195,7 @@ final class AntigravityAgent: AgentSession {
             }
         case "tool":
             let info = s.obj("tool_info") ?? [:]
-            let name = s.str("tool_name") ?? info.str("name") ?? "herramienta"
+            let name = s.str("tool_name") ?? info.str("name") ?? String(localized: "tool")
             let params = info.obj("parameters")
             let k = key(index)
             if state == "ACTIVE" || state == "PENDING" || state == "RUNNING" {
@@ -218,14 +218,14 @@ final class AntigravityAgent: AgentSession {
 
     /// Headless Antigravity auto-denies actions that need a permission. Offer to re-run with permission.
     private func offerRetry(_ denied: [JSONObject]) {
-        let names = denied.map { $0.str("display_name") ?? $0.str("action") ?? "acción" }.uniqued().joined(separator: ", ")
+        let names = denied.map { $0.str("display_name") ?? $0.str("action") ?? String(localized: "action") }.uniqued().joined(separator: ", ")
         let request = ApprovalRequest(
             key: "retry-\(nonce)-\(turn)",
-            title: "Gemini necesita permiso para: \(names)",
-            detail: "Antigravity no puede preguntar en modo headless y denegó la acción. Puedes permitirla y reintentar este paso.",
+            title: String(localized: "Gemini needs permission for: \(names)"),
+            detail: String(localized: "Antigravity can't ask in headless mode and denied the action. You can allow it and retry this step."),
             options: [
-                ApprovalOption(id: "retry", label: "Permitir y reintentar", isAllow: true),
-                ApprovalOption(id: "deny", label: "Ignorar", isAllow: false),
+                ApprovalOption(id: "retry", label: String(localized: "Allow and retry"), isAllow: true),
+                ApprovalOption(id: "deny", label: String(localized: "Ignore"), isAllow: false),
             ],
             resumesTurn: true
         ) { [weak self] choice in
@@ -245,7 +245,7 @@ final class AntigravityAgent: AgentSession {
         proc = nil
         guard !closed else { return }
         if code != 0 && code != 2 && code != 15 && !failureReported {
-            let message = tail.trimmingCharacters(in: .whitespacesAndNewlines).ifEmpty("Antigravity terminó con código \(code).")
+            let message = tail.trimmingCharacters(in: .whitespacesAndNewlines).ifEmpty(String(localized: "Antigravity exited with code \(code)."))
             report(AgentFailure(kind: LimitDetector.classify(message), message: String(message.suffix(1200))))
         }
         if turnActive {
@@ -264,9 +264,9 @@ enum AntigravityUsage {
             let group = cols[0].replacingOccurrences(of: " models", with: "").replacingOccurrences(of: " Models", with: "")
                 .replacingOccurrences(of: " and ", with: "/")
             let kind = cols[1].lowercased()
-            let period = kind.contains("week") ? "sem." : (kind.contains("5") || kind.contains("hour")) ? "5 h" : kind.contains("day") ? "día" : ""
+            let period = kind.contains("week") ? "sem." : (kind.contains("5") || kind.contains("hour")) ? "5 h" : kind.contains("day") ? String(localized: "day") : ""
             let label = period == "sem." || period.isEmpty ? group : "\(group) \(period)"
-            let detail = period == "sem." ? "límite semanal" : cols[1]
+            let detail = period == "sem." ? String(localized: "weekly limit") : cols[1]
             return UsageWindow(id: cols[0] + cols[1], label: label, percent: max(0, min(100, 100 - remaining)),
                                resetsAt: cols.count > 3 ? DateParse.any(cols[3]) : nil, detail: detail)
         }

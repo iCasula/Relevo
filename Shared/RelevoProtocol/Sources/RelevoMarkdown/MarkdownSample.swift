@@ -3,30 +3,30 @@ import Foundation
 /// Representative agent reply used to check the renderer on both platforms.
 public enum MarkdownSample {
     public static let text = """
-    ## Auditoría de `proclubs-ios`
+    ## Audit of `proclubs-ios`
 
-    He revisado el proyecto. **Resumen**: compila, pero hay *tres* cosas a corregir.
+    I've reviewed the project. **Summary**: it builds, but there are *three* things to fix.
 
-    ### Hallazgos
+    ### Findings
 
-    | Área | Estado | Prioridad |
+    | Area | Status | Priority |
     |---|:---:|---:|
-    | Seguridad: clave `.p8` en el repo | ❌ | Alta |
-    | Logging con `print` | ⚠️ | Media |
-    | Tests de UI | ✅ | — |
+    | Security: `.p8` key in the repo | ❌ | High |
+    | Logging with `print` | ⚠️ | Medium |
+    | UI tests | ✅ | — |
 
-    1. **Mover la clave** fuera del repositorio
-       (por ejemplo a `~/.appstoreconnect/private_keys`).
-    2. Sustituir `print` por `os.Logger`:
-       - en `NetworkClient.swift`
-       - en `PaywallViewModel.swift`
-    3. Revisar el [changelog](https://example.com/changelog).
+    1. **Move the key** out of the repository
+       (for example to `~/.appstoreconnect/private_keys`).
+    2. Replace `print` with `os.Logger`:
+       - in `NetworkClient.swift`
+       - in `PaywallViewModel.swift`
+    3. Check the [changelog](https://example.com/changelog).
 
-    - [x] Compila en Release
-    - [ ] Subir build a TestFlight
+    - [x] Builds in Release
+    - [ ] Upload a build to TestFlight
 
-    > Nota: no he tocado nada sin tu permiso.
-    > Puedes pedirme que lo aplique.
+    > Note: I haven't touched anything without your permission.
+    > You can ask me to apply it.
 
     ---
 

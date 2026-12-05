@@ -211,7 +211,7 @@ public enum MarkdownInline {
         return result
     }
 
-    /// Plain one-line text for previews ("**Hecho**: `ok`" → "Hecho: ok").
+    /// Plain one-line text for previews ("**Done**: `ok`" → "Done: ok").
     public static func plain(_ s: String) -> String {
         String(attributed(s).characters).replacingOccurrences(of: "\n", with: " ")
     }

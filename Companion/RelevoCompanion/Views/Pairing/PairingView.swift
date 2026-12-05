@@ -18,10 +18,10 @@ struct PairingView: View {
                             .font(.system(size: 64, weight: .light))
                             .foregroundStyle(.tint)
                             .symbolRenderingMode(.hierarchical)
-                        Text("Controla Relevo desde el iPhone")
+                        Text("Control Relevo from your iPhone")
                             .font(.title.bold())
                             .multilineTextAlignment(.center)
-                        Text("Sigue tus agentes, aprueba permisos y continúa con otro proveedor sin perder el contexto.")
+                        Text("Follow your agents, approve permissions and continue with another provider without losing the context.")
                             .font(.body)
                             .foregroundStyle(.secondary)
                             .multilineTextAlignment(.center)
@@ -29,10 +29,10 @@ struct PairingView: View {
                     .padding(.top, 32)
 
                     VStack(alignment: .leading, spacing: 16) {
-                        StepRow(number: 1, text: "En el Mac, abre Relevo › Ajustes › iPhone y activa el control desde el iPhone.")
-                        StepRow(number: 2, text: "Escanea el código con la Cámara del iPhone o desde aquí.")
-                        StepRow(number: 3, text: "El iPhone y el Mac deben estar en la misma red Wi‑Fi (o en tu VPN).")
-                        Text("¿Un servidor sin pantalla con relevo-host? Ejecuta «relevo-host pair» en él y pega aquí el enlace.")
+                        StepRow(number: 1, text: String(localized: "On the Mac, open Relevo › Settings › iPhone and turn on control from the iPhone."))
+                        StepRow(number: 2, text: String(localized: "Scan the code with the iPhone's Camera or from here."))
+                        StepRow(number: 3, text: String(localized: "The iPhone and the Mac must be on the same Wi‑Fi network (or on your VPN)."))
+                        Text("A headless server with relevo-host? Run “relevo-host pair” on it and paste the link here.")
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                     }
@@ -45,7 +45,7 @@ struct PairingView: View {
                             Button {
                                 viewModel.isScanning = true
                             } label: {
-                                Label("Escanear código", systemImage: "qrcode.viewfinder")
+                                Label("Scan code", systemImage: "qrcode.viewfinder")
                                     .frame(maxWidth: .infinity)
                             }
                             .buttonStyle(.glassProminent)
@@ -63,7 +63,7 @@ struct PairingView: View {
                         }
                     }
 
-                    Label("La conexión va cifrada con una clave que solo tienen tu Mac y este iPhone. No pasa por ningún servidor.", systemImage: "lock.shield")
+                    Label("The connection is encrypted with a key only your Mac and this iPhone have. It doesn't go through any server.", systemImage: "lock.shield")
                         .font(.footnote)
                         .foregroundStyle(.secondary)
                 }
@@ -102,11 +102,11 @@ private struct ScannerSheet: View {
         NavigationStack {
             QRScannerView(onCode: onCode)
                 .ignoresSafeArea()
-                .navigationTitle("Escanear código")
+                .navigationTitle("Scan code")
                 .navigationBarTitleDisplayMode(.inline)
                 .toolbar {
                     ToolbarItem(placement: .cancellationAction) {
-                        Button("Cancelar", role: .cancel) { dismiss() }
+                        Button("Cancel", role: .cancel) { dismiss() }
                     }
                 }
         }

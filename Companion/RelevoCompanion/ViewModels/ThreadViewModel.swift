@@ -30,14 +30,14 @@ final class ThreadViewModel {
         var failed: Int { tools.filter { $0.toolState == .failed }.count }
         var isRunning: Bool { tools.contains { $0.toolState == .running } }
 
-        /// "4 acciones · Read, Edit, Bash"
+        /// "4 actions · Read, Edit, Bash"
         var summary: String {
             var names: [String] = []
             for tool in tools {
-                let name = tool.toolName ?? tool.title?.split(separator: " ").first.map(String.init) ?? "Herramienta"
+                let name = tool.toolName ?? tool.title?.split(separator: " ").first.map(String.init) ?? String(localized: "Tool")
                 if !names.contains(name) { names.append(name) }
             }
-            let count = tools.count == 1 ? "1 acción" : "\(tools.count) acciones"
+            let count = tools.count == 1 ? String(localized: "1 action") : String(localized: "\(tools.count) actions")
             let list = names.prefix(3).joined(separator: ", ") + (names.count > 3 ? "…" : "")
             return list.isEmpty ? count : "\(count) · \(list)"
         }
@@ -66,7 +66,7 @@ final class ThreadViewModel {
 
     var thread: RemoteThread? { client.threads[threadId] }
     var summary: RemoteThreadSummary? { client.snapshot?.threads.first { $0.id == threadId } }
-    var title: String { thread?.title ?? summary?.title ?? "Hilo" }
+    var title: String { thread?.title ?? summary?.title ?? String(localized: "Thread") }
     /// The team this thread belongs to (Relevo hosts).
     var team: RemoteTeam? {
         guard let id = summary?.team?.id else { return nil }
@@ -80,7 +80,7 @@ final class ThreadViewModel {
     /// The request your next message answers (P7); nil once it's gone (answered, done, dropped or withdrawn).
     var replyingTo: Int?
     var replyingAsk: RemoteTeamAsk? { replyingTo.flatMap { id in asks.first { $0.id == id } } }
-    /// Bumped to put the cursor in the composer (on «Responder»).
+    /// Bumped to put the cursor in the composer (on “Reply”).
     var focusRequest = 0
 
     func reply(to ask: RemoteTeamAsk) {
@@ -105,7 +105,7 @@ final class ThreadViewModel {
               let lead = team?.members.first(where: { $0.role == .orchestrator }) else { return nil }
         let pattern = ref.role == .researcher ? #"^\s*[*_#>\- ]*conclusi[oó]n\b"# : #"^\s*\**ESTADO:?\**\s*(hecho|esperando|bloqueado)"#
         guard item.text.range(of: pattern, options: [.regularExpression, .caseInsensitive]) != nil else { return nil }
-        return RemoteSender(name: lead.name, role: .orchestrator, label: "informe", threadId: lead.threadId)
+        return RemoteSender(name: lead.name, role: .orchestrator, label: String(localized: "report"), threadId: lead.threadId)
     }
     var items: [RemoteItem] { (thread?.items ?? []) + sending }
     /// Your messages on their way: shown at once, until the host shows them back.
@@ -147,7 +147,7 @@ final class ThreadViewModel {
             client.send(.editQueued(threadId: threadId, messageId: id, text: text))
         case .waiting(let id):
             if !client.editOutgoing(id, in: threadId, text: text) {
-                client.toast = "Ya se ha enviado: si sigue en la cola, edítalo allí"
+                client.toast = String(localized: "It has already been sent: if it's still in the queue, edit it there")
             }
         }
     }
@@ -160,7 +160,7 @@ final class ThreadViewModel {
     var isLoading: Bool { thread == nil }
     var isRunning: Bool { runtime?.isRunning ?? false }
     var hiddenCount: Int { max(0, (thread?.totalItems ?? 0) - (thread?.items.count ?? 0)) }
-    /// Earlier messages the host still has (it keeps the newest 1.500) and can send on request.
+    /// Earlier messages the host still has (it keeps the newest 1,500) and can send on request.
     var canLoadEarlier: Bool { client.takesItemLimit && hiddenCount > 0 && (thread?.items.count ?? 0) < 1500 }
     func loadEarlier() { client.loadEarlier(threadId) }
     var isConnected: Bool { client.isConnected }
@@ -287,7 +287,7 @@ final class ThreadViewModel {
 
     func openOnMac(_ path: String) {
         client.send(.openOnMac(threadId: threadId, path: path))
-        client.toast = "Abierto en el Mac"
+        client.toast = String(localized: "Opened on the Mac")
     }
 
     // MARK: - Lifecycle
@@ -335,7 +335,7 @@ final class ThreadViewModel {
     /// Downscaled to 2048 px and JPEG (a photo's original can be several MB), then uploaded.
     func attach(_ data: Data) {
         guard let image = ThumbnailMaker.image(data: data, maxPixel: 2048), let jpeg = Self.jpeg(image) else {
-            client.toast = "No se pudo leer la imagen"
+            client.toast = String(localized: "Couldn't read the image")
             return
         }
         let entry = Attachment(thumbnail: ThumbnailMaker.image(data: jpeg, maxPixel: 160))

@@ -14,19 +14,19 @@ struct CompanionSettings: View {
             Section {
                 Toggle(isOn: Binding(get: { store.settings.companionEnabled }, set: { v in store.updateSettings { $0.companionEnabled = v } })) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Permitir controlar Relevo desde el iPhone")
-                        Text("Relevo Companion se conecta por la red local con cifrado TLS y una clave que solo tiene el iPhone emparejado. Desde el iPhone se pueden enviar mensajes, aprobar permisos y activar el acceso total.")
+                        Text("Allow controlling Relevo from the iPhone")
+                        Text("Relevo Companion connects over the local network with TLS encryption and a key that only the paired iPhone has. From the iPhone you can send messages, approve permissions and turn on full access.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 if store.settings.companionEnabled {
-                    LabeledContent("Estado") {
+                    LabeledContent("Status") {
                         if server.isListening, let port = server.port {
-                            Label("Esperando conexiones en el puerto \(String(port))", systemImage: "dot.radiowaves.left.and.right")
+                            Label("Waiting for connections on port \(String(port))", systemImage: "dot.radiowaves.left.and.right")
                                 .foregroundStyle(.green)
                         } else {
-                            Text(server.lastError ?? "Arrancando…").foregroundStyle(.orange)
+                            Text(server.lastError ?? String(localized: "Starting…")).foregroundStyle(.orange)
                         }
                     }
                     if let error = server.lastError, server.isListening {
@@ -36,24 +36,24 @@ struct CompanionSettings: View {
             }
 
             if store.settings.companionEnabled, let pairing = server.pairing {
-                Section("Emparejar un iPhone") {
+                Section("Pair an iPhone") {
                     HStack(alignment: .top, spacing: 18) {
                         QRCodeView(text: pairing.url.absoluteString)
                             .frame(width: 168, height: 168)
                             .id(pairingVersion)
                         VStack(alignment: .leading, spacing: 8) {
-                            Text("1. Abre la Cámara del iPhone y apunta a este código.")
-                            Text("2. Toca el aviso para abrirlo en la app Relevo.")
-                            Text("También puedes enviarte el enlace (AirDrop, Mensajes) y abrirlo o pegarlo en la app.")
+                            Text("1. Open the Camera on the iPhone and point it at this code.")
+                            Text("2. Tap the banner to open it in the Relevo app.")
+                            Text("You can also send yourself the link (AirDrop, Messages) and open or paste it in the app.")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                             HStack {
-                                Button("Copiar enlace") {
+                                Button("Copy link") {
                                     NSPasteboard.general.clearContents()
                                     NSPasteboard.general.setString(pairing.url.absoluteString, forType: .string)
-                                    store.flash("Enlace de emparejamiento copiado")
+                                    store.flash(String(localized: "Pairing link copied"))
                                 }
-                                Button("Desvincular iPhones…", role: .destructive) { confirmUnpair = true }
+                                Button("Unpair iPhones…", role: .destructive) { confirmUnpair = true }
                             }
                             .padding(.top, 4)
                         }
@@ -62,20 +62,20 @@ struct CompanionSettings: View {
                     .padding(.vertical, 4)
                 }
 
-                Section("Fuera de casa (opcional)") {
-                    TextField("Dirección fija", text: Binding(get: { store.settings.companionHost ?? "" },
+                Section("Away from home (optional)") {
+                    TextField("Fixed address", text: Binding(get: { store.settings.companionHost ?? "" },
                                                               set: { v in store.updateSettings { $0.companionHost = v.isEmpty ? nil : v } }),
-                              prompt: Text("p. ej. 100.64.0.12 o mac.tailnet.ts.net"))
-                    Text("En la misma Wi‑Fi el iPhone encuentra el Mac solo, y aprende sus direcciones (\(CompanionCredentials.localAddresses().joined(separator: ", "))) para llegar también a través de una VPN que alcance esta red, como WireGuard. Pon aquí otra dirección solo si tu VPN usa una distinta (p. ej. la de Tailscale) y vuelve a escanear el código.")
+                              prompt: Text("e.g. 100.64.0.12 or mac.tailnet.ts.net"))
+                    Text("On the same Wi‑Fi the iPhone finds the Mac by itself, and it learns its addresses (\(CompanionCredentials.localAddresses().joined(separator: ", "))) so it can also reach it through a VPN that reaches this network, such as WireGuard. Enter another address here only if your VPN uses a different one (e.g. Tailscale's) and scan the code again.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
 
                 LiveActivitySettings()
 
-                Section("iPhones conectados") {
+                Section("Connected iPhones") {
                     if server.devices.isEmpty {
-                        Text("Ninguno ahora mismo").foregroundStyle(.secondary)
+                        Text("None right now").foregroundStyle(.secondary)
                     } else {
                         ForEach(server.devices) { device in
                             LabeledContent {
@@ -89,13 +89,13 @@ struct CompanionSettings: View {
             }
         }
         .formStyle(.grouped)
-        .confirmationDialog("¿Desvincular todos los iPhones?", isPresented: $confirmUnpair) {
-            Button("Desvincular", role: .destructive) {
+        .confirmationDialog("Unpair all iPhones?", isPresented: $confirmUnpair) {
+            Button("Unpair", role: .destructive) {
                 server.unpairAll()
                 pairingVersion += 1
             }
         } message: {
-            Text("Se genera una clave nueva. Tendrás que volver a escanear el código en cada iPhone.")
+            Text("A new key is generated. You'll have to scan the code again on each iPhone.")
         }
     }
 }
@@ -134,26 +134,26 @@ private struct LiveActivitySettings: View {
 
     var body: some View {
         Section {
-            Text("Para que la pantalla bloqueada y la Dynamic Island del iPhone sigan al día con la app cerrada, el Mac envía las actualizaciones por el servicio de notificaciones de Apple (APNs) con tu propia clave. Sin ella, la actividad solo se actualiza con la app abierta.")
+            Text("To keep the iPhone's Lock Screen and Dynamic Island up to date while the app is closed, the Mac sends the updates through Apple's notification service (APNs) with your own key. Without it, the activity only updates while the app is open.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
-            TextField("Team ID", text: binding(\.apnsTeamId), prompt: Text("10 caracteres, p. ej. ABCDE12345"))
-            TextField("Key ID", text: binding(\.apnsKeyId), prompt: Text("ID de la clave APNs"))
-            LabeledContent("Clave APNs (.p8)") {
+            TextField("Team ID", text: binding(\.apnsTeamId), prompt: Text("10 characters, e.g. ABCDE12345"))
+            TextField("Key ID", text: binding(\.apnsKeyId), prompt: Text("APNs key ID"))
+            LabeledContent("APNs key (.p8)") {
                 HStack {
                     if pusher.hasKey {
-                        Label("Guardada en el Llavero", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
-                        Button("Quitar", role: .destructive) { pusher.removeKey() }
+                        Label("Saved in the Keychain", systemImage: "checkmark.seal.fill").foregroundStyle(.green)
+                        Button("Remove", role: .destructive) { pusher.removeKey() }
                     }
-                    Button(pusher.hasKey ? "Cambiar…" : "Elegir fichero…") { chooseKey() }
+                    Button(pusher.hasKey ? "Change…" : "Choose file…") { chooseKey() }
                 }
             }
             if !pusher.registrations.isEmpty {
                 ForEach(pusher.registrations, id: \.deviceId) { r in
                     LabeledContent {
-                        Text([r.activityToken != nil ? "actividad en curso" : nil,
-                              r.pushToStartToken != nil ? "puede iniciarse sola" : nil,
-                              r.environment == "production" ? "producción" : "desarrollo"]
+                        Text([r.activityToken != nil ? String(localized: "activity running") : nil,
+                              r.pushToStartToken != nil ? String(localized: "can start on its own") : nil,
+                              r.environment == "production" ? String(localized: "production") : String(localized: "development")]
                             .compactMap { $0 }.joined(separator: " · "))
                             .foregroundStyle(.secondary)
                     } label: {
@@ -162,16 +162,16 @@ private struct LiveActivitySettings: View {
                 }
             }
             HStack {
-                Button("Enviar estado ahora") { pusher.sendTest() }
+                Button("Send status now") { pusher.sendTest() }
                     .disabled(!pusher.isConfigured)
                 if let result = pusher.lastResult {
                     Text(result).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                 }
             }
         } header: {
-            Text("Actividad en directo (Live Activities)")
+            Text("Live Activities")
         } footer: {
-            Text("Crea la clave en developer.apple.com › Certificates, Identifiers & Profiles › Keys › «+» › Apple Push Notifications service (APNs). El Team ID aparece en Membership. La clave se guarda en tu Llavero y solo se usa para hablar con APNs.")
+            Text("Create the key at developer.apple.com › Certificates, Identifiers & Profiles › Keys › “+” › Apple Push Notifications service (APNs). The Team ID is shown under Membership. The key is stored in your Keychain and only used to talk to APNs.")
                 .font(.caption)
                 .foregroundStyle(.secondary)
         }
@@ -186,7 +186,7 @@ private struct LiveActivitySettings: View {
         let panel = NSOpenPanel()
         panel.allowedContentTypes = [.init(filenameExtension: "p8") ?? .data]
         panel.allowsOtherFileTypes = true
-        panel.message = "Elige la clave APNs (AuthKey_XXXXXXXXXX.p8) que descargaste de developer.apple.com"
+        panel.message = String(localized: "Choose the APNs key (AuthKey_XXXXXXXXXX.p8) you downloaded from developer.apple.com")
         guard panel.runModal() == .OK, let url = panel.url, let pem = try? String(contentsOf: url, encoding: .utf8) else { return }
         if pusher.saveKey(pem: pem) {
             // AuthKey_<KEYID>.p8: fill the Key ID if it's still empty.

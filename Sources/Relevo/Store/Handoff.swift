@@ -160,7 +160,9 @@ enum Handoff {
         for item in items where item.kind == .tool {
             let title = oneLine(item.title ?? item.text)
             let failed = item.status == .failed ? " ✗" : ""
-            if let space = title.firstIndex(of: " "), ["Editar", "Crear", "Borrar"].contains(String(title[..<space])) {
+            // Codex's file changes read "Edit a, b" in English (Claude's own Edit tool still counts as a command).
+            if let space = title.firstIndex(of: " "), ["Editar", "Crear", "Borrar"].contains(String(title[..<space]))
+                || (String(title[..<space]) == "Edit" && item.toolName == "File edit") {
                 let verb = String(title[..<space])
                 let kind = verb == "Crear" ? "nuevo" : verb == "Borrar" ? "borrado" : "editado"
                 for f in title[title.index(after: space)...].components(separatedBy: ", ") {

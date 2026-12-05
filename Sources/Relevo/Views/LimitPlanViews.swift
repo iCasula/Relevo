@@ -5,17 +5,17 @@ extension LimitPlan {
     @MainActor
     func summary(_ store: AppStore) -> String {
         switch mode {
-        case .ask: return "avisarme"
-        case .mostQuota: return "la de más cuota"
-        case .wait: return "esperar al reinicio"
+        case .ask: return String(localized: "ask me")
+        case .mostQuota: return String(localized: "the one with the most quota")
+        case .wait: return String(localized: "wait for the reset")
         case .chain:
             let names = targets.compactMap { t in store.account(t.accountId).map { "\($0.name) · \(store.modelName($0, t.model))" } }
-            return names.isEmpty ? "lista vacía" : names.joined(separator: ", luego ")
+            return names.isEmpty ? String(localized: "empty list") : names.joined(separator: String(localized: ", then "))
         }
     }
 }
 
-/// "Si se acaba la cuota" inside the thread's model menu: the default, one subscription·model, a list in order,
+/// "If the quota runs out" inside the thread's model menu: the default, one subscription·model, a list in order,
 /// waiting for the reset, or asking.
 struct LimitPlanMenu: View {
     @Environment(AppStore.self) private var store
@@ -24,11 +24,11 @@ struct LimitPlanMenu: View {
 
     var body: some View {
         let current = thread.limitPlan
-        Menu("Si se acaba la cuota: " + (current ?? store.settings.defaultLimitPlan).summary(store)) {
-            pick("Como en Ajustes (\(store.settings.defaultLimitPlan.summary(store)))", selected: current == nil) { thread.limitPlan = nil }
+        Menu(String(localized: "If quota runs out: \((current ?? store.settings.defaultLimitPlan).summary(store))")) {
+            pick(String(localized: "As in Settings (\(store.settings.defaultLimitPlan.summary(store)))"), selected: current == nil) { thread.limitPlan = nil }
             Divider()
             pick(LimitPlan.Mode.mostQuota.label, selected: current?.mode == .mostQuota) { thread.limitPlan = LimitPlan(mode: .mostQuota) }
-            Menu("Pasar a…") {
+            Menu("Switch to…") {
                 ForEach(store.enabledAccounts) { account in
                     Section(account.name) {
                         ForEach(store.visibleModels(for: account)) { model in
@@ -41,7 +41,7 @@ struct LimitPlanMenu: View {
                     }
                 }
             }
-            Button("Varias, en orden…") { editing = true }
+            Button("Several, in order…") { editing = true }
             pick(LimitPlan.Mode.wait.label, selected: current?.mode == .wait) { thread.limitPlan = LimitPlan(mode: .wait) }
             pick(LimitPlan.Mode.ask.label, selected: current?.mode == .ask) { thread.limitPlan = .ask }
         }
@@ -68,12 +68,12 @@ struct LimitPlanEditor: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 14) {
             Text(title).font(.title2.weight(.semibold))
-            Picker("Si se acaba la cuota", selection: $plan.mode) {
+            Picker("If the quota runs out", selection: $plan.mode) {
                 ForEach(LimitPlan.Mode.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.radioGroup)
             if plan.mode == .chain {
-                Text("Se prueban en este orden; las que también estén sin cuota se saltan. Si no queda ninguna, el hilo espera a que se reinicie la cuota y sigue.")
+                Text("They're tried in this order; any that are also out of quota are skipped. If none is left, the thread waits for the quota to reset and carries on.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 VStack(spacing: 6) {
@@ -84,7 +84,7 @@ struct LimitPlanEditor: View {
                                 ProviderBadge(kind: account.kind, size: 16)
                                 Text("\(account.name) · \(store.modelName(account, target.model))")
                             } else {
-                                Text("Suscripción eliminada").foregroundStyle(.secondary)
+                                Text("Deleted subscription").foregroundStyle(.secondary)
                             }
                             Spacer()
                             Button { move(index, by: -1) } label: { Image(systemName: "chevron.up") }
@@ -98,7 +98,7 @@ struct LimitPlanEditor: View {
                         .background(.quaternary.opacity(0.35), in: .rect(cornerRadius: 8))
                     }
                 }
-                Menu("Añadir") {
+                Menu("Add") {
                     ForEach(store.enabledAccounts) { account in
                         Section(account.name) {
                             ForEach(store.visibleModels(for: account)) { model in
@@ -109,14 +109,14 @@ struct LimitPlanEditor: View {
                 }
                 .fixedSize()
             } else if plan.mode == .wait {
-                Text("A la hora del reinicio (o en cuanto vuelva a haber cuota, si el proveedor no la dice), Relevo le pide al mismo agente que siga donde lo dejó. Su sesión conserva todo el contexto. Hace falta que Relevo esté abierto; si el Mac estaba dormido, sigue al despertar.")
+                Text("At reset time (or as soon as there's quota again, if the provider doesn't say when), Relevo asks the same agent to pick up where it left off. Its session keeps all the context. Relevo needs to be open; if the Mac was asleep, it carries on when it wakes.")
                     .font(.caption).foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
             }
             HStack {
                 Spacer()
-                Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction)
-                Button("Guardar") {
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Save") {
                     onSave(plan)
                     dismiss()
                 }

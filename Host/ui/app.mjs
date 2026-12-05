@@ -292,7 +292,7 @@ function buildThread(detail) {
     <div class="teambar" id="t-team"></div>
     <div class="asks hidden" id="t-asks"></div>
     <div class="transcript-wrap"><div class="transcript" id="t-scroll"><div class="rows" id="t-rows"></div></div>
-      <button class="jump hidden" id="t-jump" title="${t('Go to the last message')}">${icon('arrow.down', { size: 15 })}</button></div>
+      <button class="jump hidden" id="t-jump" title="${t("Go to the latest message")}">${icon('arrow.down', { size: 15 })}</button></div>
     <div class="dock" id="t-dock">
       <div id="t-banner"></div><div id="t-queue"></div>
       <div class="composer" id="t-composer">
@@ -651,7 +651,7 @@ function footerHTML(f) {
       if (u.cacheShare) bits.push(`<span>${t('{percent} cached', { percent: pct(u.cacheShare * 100) })}</span>`);
       if (u.cost) bits.push(`<span>${u.costEstimated ? '≈ ' : ''}${usd(u.cost)}</span>`);
     } else if (u.context) bits.push(`<span>${t('context {used}', { used: shortTokens(u.context) })}</span>`);
-    parts.push(`<button data-turn-usage='${esc(JSON.stringify(u))}' title="${t('Usage of this turn')}">${bits.join('')}</button>`);
+    parts.push(`<button data-turn-usage='${esc(JSON.stringify(u))}' title="${t("This turn's usage")}">${bits.join('')}</button>`);
   }
   // When the turn ended, if it isn't the minute shown on its first message.
   if (f.at && clock(f.at) !== clock(f.from)) parts.push(`<span class="ended" title="${esc(fullDate(f.at))}">${t('ended {time}', { time: esc(clock(f.at)) })}</span>`);
@@ -866,7 +866,7 @@ function questionHTML(it) {
   const n = it.questions.length;
   let html = `<div class="question${pending ? '' : ' resolved'}"><div class="q-title">${icon('questionmark.bubble.fill', { size: 14 })}${tn(n, 'The agent asks you a question', 'The agent asks you {n} questions')}</div>`;
   it.questions.forEach((q, qi) => {
-    html += `<div class="q-one"><div class="q-head">${q.header ? `<span class="q-pill">${esc(q.header)}</span>` : ''}${q.multiSelect ? `<span class="caption">${t('you can choose several')}</span>` : ''}</div><div class="q-text">${esc(q.question)}</div>`;
+    html += `<div class="q-one"><div class="q-head">${q.header ? `<span class="q-pill">${esc(q.header)}</span>` : ''}${q.multiSelect ? `<span class="caption">${t("multiple choice")}</span>` : ''}</div><div class="q-text">${esc(q.question)}</div>`;
     const answer = it.answers?.[q.question];
     if (answer) html += `<div class="q-answer">${icon('checkmark.circle.fill', { size: 13 })}${esc(answer)}</div>`;
     else if (pending) {
@@ -971,7 +971,7 @@ function limitHTML(hostId, rt) {
 function suggestionHTML(hostId, sg) {
   const a = accountOf(hostId, sg.accountId);
   const what = [a?.name, modelName(a, sg.model), sg.effort ? effortName(sg.effort) : null].filter(Boolean).join(' · ');
-  return `<div class="card suggest-card" title="${sg.byAI ? t('Task classified by the auxiliary model') : t('Task classified without AI (local heuristic)')}">${icon('wand.and.stars', { size: 15, cls: 'w' })}`
+  return `<div class="card suggest-card" title="${sg.byAI ? t("Task classified by the helper model") : t('Task classified without AI (local heuristic)')}">${icon('wand.and.stars', { size: 15, cls: 'w' })}`
     + `<div class="grow"><div class="l1"><span class="k">${sg.autoApplied ? t('Relevo chose') : t('Suggested')}</span>${badge(a, 14)}<b>${esc(what)}</b></div>${sg.reasons?.length ? `<div class="l2">${esc(sg.reasons.join(' · '))}</div>` : ''}</div>`
     + (sg.autoApplied ? `<button class="btn small" data-suggestion="undo">${t('Undo')}</button>` : `<button class="btn primary small" data-suggestion="accept" title="${t('Use this subscription, model and reasoning (Ctrl+Shift+U)')}">${t('Use')}</button>`)
     + `<button class="icon-plain" data-suggestion="dismiss" title="${t('Hide until the next message')}">${icon('xmark', { size: 11 })}</button></div>`;
@@ -1191,7 +1191,7 @@ function limitPlanItems(hostId, threadId, rt) {
   return [
     { label: t('As in Settings ({value})', { value: planSummary(hostId, rt.defaultLimitPlan) }), checked: !own, action: () => set(null) },
     '-',
-    { label: t('Switch to the subscription with most quota'), checked: own?.mode === 'mostQuota', action: () => set({ mode: 'mostQuota', targets: [] }) },
+    { label: t("Move to the subscription with the most quota"), checked: own?.mode === 'mostQuota', action: () => set({ mode: 'mostQuota', targets: [] }) },
     { label: t('Switch to…'), submenu: (snap(hostId)?.accounts ?? []).filter((a) => !a.hidden).flatMap((a) => [{ section: a.name }, ...visibleModels(a).map((m) => ({ label: m.name, checked: single?.accountId === a.id && single?.model === m.id, action: () => set({ mode: 'chain', targets: [{ accountId: a.id, model: m.id }] }) }))]) },
     { label: t('Several, in order…'), checked: own?.mode === 'chain' && own.targets.length > 1, action: () => sheets.openLimitPlanEditor(hostId, threadId) },
     { label: t('Wait for the reset and carry on'), checked: own?.mode === 'wait', action: () => set({ mode: 'wait', targets: [] }) },
@@ -1312,7 +1312,7 @@ function menubarMenu(name, anchor) {
     agents: [
       { label: t('Refresh limits'), shortcut: t('Ctrl+Shift+R'), action: refreshAll },
       { label: t('Token usage…'), shortcut: 'Ctrl+Alt+U', action: () => sheets.openUsage() },
-      { label: t('Show the usage of each message'), checked: app.showTurnUsage, action: () => { app.showTurnUsage = !app.showTurnUsage; save('showTurnUsage', app.showTurnUsage); renderThreadSafe(); } },
+      { label: t("Show each message's usage"), checked: app.showTurnUsage, action: () => { app.showTurnUsage = !app.showTurnUsage; save('showTurnUsage', app.showTurnUsage); renderThreadSafe(); } },
       '-',
       { label: t('Stop agent'), shortcut: 'Ctrl+.', disabled: !current().thread?.runtime?.isRunning, action: () => sendTo(hostId, Client.stop(threadId)) },
     ],

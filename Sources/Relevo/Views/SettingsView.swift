@@ -5,13 +5,13 @@ struct SettingsView: View {
     var body: some View {
         TabView {
             AccountsSettings()
-                .tabItem { Label("Suscripciones", systemImage: "person.2.crop.square.stack") }
+                .tabItem { Label("Subscriptions", systemImage: "person.2.crop.square.stack") }
             GeneralSettings()
                 .tabItem { Label("General", systemImage: "gearshape") }
             CompanionSettings()
                 .tabItem { Label("iPhone", systemImage: "iphone.gen3") }
             IntegrationsSettings()
-                .tabItem { Label("Integraciones", systemImage: "puzzlepiece.extension") }
+                .tabItem { Label("Integrations", systemImage: "puzzlepiece.extension") }
         }
         .frame(width: 680, height: 500)
     }
@@ -62,7 +62,7 @@ struct AccountsSettings: View {
                     .menuIndicator(.hidden)
                     .fixedSize()
                     .disabled(missing.isEmpty)
-                    .help(missing.isEmpty ? "Ya tienes una suscripción de cada proveedor (una por proveedor)" : "Añadir proveedor")
+                    .help(missing.isEmpty ? "You already have a subscription from each provider (one per provider)" : "Add provider")
                     Button {
                         if let id = selection { store.removeAccount(id); selection = store.accounts.first?.id }
                     } label: {
@@ -71,7 +71,7 @@ struct AccountsSettings: View {
                     .buttonStyle(.borderless)
                     .disabled(selection == nil)
                     Spacer()
-                    Button("Detectar CLIs") { store.detectAccountsMerge() }
+                    Button("Detect CLIs") { store.detectAccountsMerge() }
                         .buttonStyle(.borderless)
                         .font(.caption)
                 }
@@ -85,9 +85,9 @@ struct AccountsSettings: View {
                         .id(account.id)
                 } else {
                     VStack(spacing: 8) {
-                        Text("Elige una suscripción")
+                        Text("Choose a subscription")
                             .foregroundStyle(.secondary)
-                        Text("Relevo usa el login oficial (OAuth) de cada CLI: Claude Code, Codex, Antigravity y ZCode. Una suscripción por proveedor; no necesitas API keys.")
+                        Text("Relevo uses each CLI's official sign-in (OAuth): Claude Code, Codex, Antigravity and ZCode. One subscription per provider; you don't need API keys.")
                             .font(.caption)
                             .foregroundStyle(.tertiary)
                             .multilineTextAlignment(.center)
@@ -123,7 +123,7 @@ struct AccountEditor: View {
                         AccountStatusLabel(account: account)
                     }
                     Spacer()
-                    Toggle("Activa", isOn: Binding(get: { account.enabled }, set: { v in store.updateAccount(account.id) { $0.enabled = v } }))
+                    Toggle("Enabled", isOn: Binding(get: { account.enabled }, set: { v in store.updateAccount(account.id) { $0.enabled = v } }))
                         .toggleStyle(.switch)
                         .labelsHidden()
                 }
@@ -131,8 +131,8 @@ struct AccountEditor: View {
             if account.kind.usesAPIKey {
                 Section("API key") {
                     HStack {
-                        SecureField(hasKey ? "Guardada en el Llavero (pega otra para cambiarla)" : "sk-…", text: $apiKey)
-                        Button("Guardar") {
+                        SecureField(hasKey ? "Saved in the Keychain (paste another one to change it)" : "sk-…", text: $apiKey)
+                        Button("Save") {
                             Keychain.set(apiKey.trimmingCharacters(in: .whitespacesAndNewlines), for: Keychain.apiKeyName(account.id))
                             apiKey = ""
                             hasKey = true
@@ -140,30 +140,30 @@ struct AccountEditor: View {
                         }
                         .disabled(apiKey.trimmingCharacters(in: .whitespaces).isEmpty)
                         if hasKey {
-                            Button("Borrar", role: .destructive) {
+                            Button("Delete", role: .destructive) {
                                 Keychain.delete(Keychain.apiKeyName(account.id))
                                 hasKey = false
                                 store.refreshUsage(account.id)
                             }
                         }
                     }
-                    Text("La clave solo se guarda en tu Llavero y solo se envía a la API oficial de \(account.kind.shortName).")
+                    Text("The key is only stored in your Keychain and only sent to the official \(account.kind.shortName) API.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
             }
-            Section(account.kind.usesAPIKey ? "Cuenta" : "Sesión") {
+            Section(account.kind.usesAPIKey ? "Account" : "Session") {
                 HStack {
                     Button {
                         store.login(account)
                     } label: {
-                        Label(account.kind.usesAPIKey ? "Crear API key en \(account.kind.shortName)" : loginTitle, systemImage: account.kind.usesAPIKey ? "key" : "person.badge.key")
+                        Label(account.kind.usesAPIKey ? String(localized: "Create API key at \(account.kind.shortName)") : loginTitle, systemImage: account.kind.usesAPIKey ? "key" : "person.badge.key")
                     }
                     .disabled(launch == nil)
                     Button {
                         store.refreshUsage(account.id)
                     } label: {
-                        Label("Comprobar", systemImage: "arrow.clockwise")
+                        Label("Check", systemImage: "arrow.clockwise")
                     }
                     Spacer()
                 }
@@ -176,17 +176,17 @@ struct AccountEditor: View {
                 if let err = s?.error { Text(err).font(.caption).foregroundStyle(.orange) }
             }
             ModelsSection(account: store.account(account.id) ?? account)
-            Section("Configuración") {
-                TextField("Nombre", text: $name)
+            Section("Configuration") {
+                TextField("Name", text: $name)
                     .onSubmit { store.updateAccount(account.id) { $0.name = name } }
                 if let label = account.kind.info.isolation?.label {
-                    TextField(label, text: $configDir, prompt: Text("Predeterminada"))
+                    TextField(label, text: $configDir, prompt: Text("Default folder"))
                         .onSubmit { store.updateAccount(account.id) { $0.configDir = configDir.isEmpty ? nil : configDir } }
-                    Text("Opcional: una carpeta propia aísla esta sesión de la CLI que usas fuera de Relevo (otra cuenta, otros ajustes). Vacío = la de siempre.")
+                    Text("Optional: a folder of its own keeps this session apart from the CLI you use outside Relevo (another account, other settings). Empty = the usual one.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
-                TextField("Ruta del ejecutable", text: $binaryPath, prompt: Text(launch?.executable ?? "No encontrado"))
+                TextField("Executable path", text: $binaryPath, prompt: Text(launch?.executable ?? String(localized: "Not found")))
                     .onSubmit { store.updateAccount(account.id) { $0.binaryPath = binaryPath.isEmpty ? nil : binaryPath } }
                 if let launch {
                     Text(abbreviateHome(launch.executable))
@@ -198,7 +198,7 @@ struct AccountEditor: View {
                         .font(.caption)
                         .foregroundStyle(.orange)
                 }
-                Button("Guardar cambios") {
+                Button("Save changes") {
                     store.updateAccount(account.id) {
                         $0.name = name.isEmpty ? $0.name : name
                         $0.configDir = configDir.isEmpty ? nil : configDir
@@ -218,7 +218,7 @@ struct AccountEditor: View {
     }
 
     private var loginTitle: String {
-        store.status[account.id]?.loggedIn == true ? "Volver a iniciar sesión" : "Iniciar sesión"
+        store.status[account.id]?.loggedIn == true ? String(localized: "Sign in again") : String(localized: "Sign in")
     }
 
     private var loginHelp: String { account.kind.info.authHelp }
@@ -229,81 +229,81 @@ struct GeneralSettings: View {
 
     var body: some View {
         Form {
-            Section("Relevo entre agentes") {
+            Section("Handoff between agents") {
                 LimitPlanSetting()
-                Picker("Suscripción por defecto", selection: Binding(get: { store.settings.defaultAccountId }, set: { v in store.updateSettings { $0.defaultAccountId = v } })) {
-                    Text("La que tenga más cuota libre").tag(UUID?.none)
+                Picker("Default subscription", selection: Binding(get: { store.settings.defaultAccountId }, set: { v in store.updateSettings { $0.defaultAccountId = v } })) {
+                    Text("The one with the most free quota").tag(UUID?.none)
                     ForEach(store.enabledAccounts) { a in Text(a.name).tag(UUID?.some(a.id)) }
                 }
             }
-            Section("Relevo sugiere") {
+            Section("Relevo suggests") {
                 Picker(selection: Binding(get: { store.settings.suggestMode }, set: { v in store.updateSettings { $0.suggestMode = v } })) {
                     ForEach(SuggestMode.allCases) { Text($0.label).tag($0) }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Elegir modelo según la tarea")
-                        Text("Mientras escribes, propone la suscripción, el modelo y el razonamiento justos para la tarea, gastando antes la cuota que se iba a perder. A mitad de un hilo solo propone cambiar si compensa el traspaso.")
+                        Text("Choose the model for the task")
+                        Text("While you write, it suggests the subscription, model and reasoning the task needs, using up first the quota that would otherwise be lost. Midway through a thread it only suggests switching if the handoff pays off.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 Toggle(isOn: Binding(get: { store.settings.suggestWithAI }, set: { v in store.updateSettings { $0.suggestWithAI = v } })) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Clasificar la tarea con IA")
-                        Text("Usa el modelo auxiliar de los títulos, con una llamada corta tras una pausa al escribir. Si lo desactivas, una heurística local y gratuita.")
+                        Text("Classify the task with AI")
+                        Text("Uses the helper model that writes the titles, with a short call after a pause in your typing. If you turn it off, a free local heuristic is used.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
                 .disabled(store.settings.suggestMode == .off)
                 HStack {
-                    Text("Potencia de cada modelo, esfuerzo por tarea y palabras clave: en model-tiers.json.")
+                    Text("Each model's strength, the effort per task and the keywords: in model-tiers.json.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Personalizar…") {
+                    Button("Customize…") {
                         NSWorkspace.shared.activateFileViewerSelecting([ModelCatalog.exportDefaultsIfNeeded()])
                     }
                     .controlSize(.small)
                 }
             }
-            Section("Títulos de conversación") {
+            Section("Conversation titles") {
                 Toggle(isOn: Binding(get: { store.settings.autoTopics }, set: { v in store.updateSettings { $0.autoTopics = v } })) {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Poner el tema como título con IA")
-                        Text("Un modelo barato y sin razonamiento resume de qué va el hilo. Si el primer mensaje no aclara nada, espera al siguiente.")
+                        Text("Use the topic as the title, with AI")
+                        Text("A cheap model without reasoning sums up what the thread is about. If the first message doesn't make it clear, it waits for the next one.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
                 }
-                Picker("Modelo auxiliar (títulos y sugerencias)", selection: Binding(get: { store.settings.topicAccountId }, set: { v in store.updateSettings { $0.topicAccountId = v } })) {
-                    Text("Automático (el más barato disponible)").tag(UUID?.none)
+                Picker("Helper model (titles and suggestions)", selection: Binding(get: { store.settings.topicAccountId }, set: { v in store.updateSettings { $0.topicAccountId = v } })) {
+                    Text("Automatic (the cheapest available)").tag(UUID?.none)
                     ForEach(store.enabledAccounts.filter { $0.kind.provider.quickModelName != nil }) { a in
                         Text("\(a.name) · \(a.kind.provider.quickModelName ?? "")").tag(UUID?.some(a.id))
                     }
                 }
                 .disabled(!store.settings.autoTopics && (store.settings.suggestMode == .off || !store.settings.suggestWithAI))
                 if let (acc, provider) = store.topicProvider() {
-                    Text("Ahora mismo: \(acc.name) · \(provider.quickModelName ?? "")").font(.caption).foregroundStyle(.secondary)
+                    Text("Right now: \(acc.name) · \(provider.quickModelName ?? "")").font(.caption).foregroundStyle(.secondary)
                 }
             }
-            Section("Agentes") {
-                Picker("Permisos por defecto", selection: Binding(get: { store.settings.defaultMode }, set: { v in store.updateSettings { $0.defaultMode = v } })) {
+            Section("Agents") {
+                Picker("Default permissions", selection: Binding(get: { store.settings.defaultMode }, set: { v in store.updateSettings { $0.defaultMode = v } })) {
                     ForEach(PermissionMode.allCases) { Text($0.label).tag($0) }
                 }
-                Picker("Actualizar límites cada", selection: Binding(get: { store.settings.refreshMinutes }, set: { v in store.updateSettings { $0.refreshMinutes = v } })) {
+                Picker("Refresh limits every", selection: Binding(get: { store.settings.refreshMinutes }, set: { v in store.updateSettings { $0.refreshMinutes = v } })) {
                     ForEach([5, 10, 15, 30, 60], id: \.self) { Text("\($0) min").tag($0) }
                 }
             }
-            Section("Datos") {
+            Section("Data") {
                 HStack {
                     Text(abbreviateHome(AppStore.supportDirectory.path))
                         .font(.callout.monospaced())
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Button("Mostrar") { NSWorkspace.shared.open(AppStore.supportDirectory) }
+                    Button("Show") { NSWorkspace.shared.open(AppStore.supportDirectory) }
                 }
-                Text("Los hilos, las transcripciones de traspaso y la configuración se guardan solo en este Mac. Relevo no guarda tokens: usa las sesiones de cada CLI oficial.")
+                Text("Threads, handoff transcripts and settings are stored only on this Mac. Relevo doesn't store tokens: it uses each official CLI's sessions.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             }
@@ -324,29 +324,29 @@ struct NewProjectSheet: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
-            Text("Añadir proyecto").font(.title2.weight(.semibold))
+            Text("Add project").font(.title2.weight(.semibold))
             Picker("", selection: $mode) {
-                Text("Abrir carpeta existente").tag(0)
-                Text("Crear proyecto nuevo").tag(1)
+                Text("Open existing folder").tag(0)
+                Text("Create new project").tag(1)
             }
             .pickerStyle(.segmented)
             .labelsHidden()
 
             if mode == 0 {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Elige la carpeta del proyecto. Los agentes trabajarán dentro de ella.")
+                    Text("Choose the project folder. The agents will work inside it.")
                         .foregroundStyle(.secondary)
-                    Toggle("Configurar memoria compartida (AGENTS.md) si no existe", isOn: $sharedMemory)
+                    Toggle("Set up shared memory (AGENTS.md) if there is none", isOn: $sharedMemory)
                 }
             } else {
                 Form {
-                    TextField("Nombre", text: $name, prompt: Text("mi-proyecto"))
+                    TextField("Name", text: $name, prompt: Text("my-project"))
                     HStack {
-                        TextField("Ubicación", text: $parent)
-                        Button("Elegir…") { if let url = pickFolder() { parent = abbreviateHome(url.path) } }
+                        TextField("Location", text: $parent)
+                        Button("Choose…") { if let url = pickFolder() { parent = abbreviateHome(url.path) } }
                     }
-                    Toggle("Inicializar repositorio git", isOn: $gitInit)
-                    Toggle("Memoria compartida para todos los agentes (AGENTS.md)", isOn: $sharedMemory)
+                    Toggle("Initialize a git repository", isOn: $gitInit)
+                    Toggle("Shared memory for all agents (AGENTS.md)", isOn: $sharedMemory)
                 }
                 .formStyle(.columns)
             }
@@ -355,9 +355,9 @@ struct NewProjectSheet: View {
             }
             HStack {
                 Spacer()
-                Button("Cancelar") { dismiss() }
+                Button("Cancel") { dismiss() }
                     .keyboardShortcut(.cancelAction)
-                Button(mode == 0 ? "Elegir carpeta…" : "Crear") { mode == 0 ? openExisting() : create() }
+                Button(mode == 0 ? "Choose folder…" : "Create") { mode == 0 ? openExisting() : create() }
                     .keyboardShortcut(.defaultAction)
                     .disabled(mode == 1 && name.trimmingCharacters(in: .whitespaces).isEmpty)
             }
@@ -373,7 +373,7 @@ struct NewProjectSheet: View {
         panel.canChooseFiles = false
         panel.allowsMultipleSelection = false
         panel.canCreateDirectories = true
-        panel.prompt = "Elegir"
+        panel.prompt = String(localized: "Choose")
         return panel.runModal() == .OK ? panel.url : nil
     }
 
@@ -428,8 +428,8 @@ private struct LimitPlanSetting: View {
                 ForEach(LimitPlan.Mode.allCases) { Text($0.label).tag($0) }
             } label: {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Si se acaba la cuota")
-                    Text("Lo que hace un hilo cuando su agente se queda sin cuota, salvo que el hilo tenga lo suyo (en su menú de modelo). Al relevar, pasa la petición con todo el contexto; al esperar, el mismo agente sigue donde lo dejó cuando se reinicia.")
+                    Text("If the quota runs out")
+                    Text("What a thread does when its agent runs out of quota, unless the thread has its own setting (in its model menu). When handing over, it passes the request on with all the context; when waiting, the same agent picks up where it left off once the quota resets.")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -438,12 +438,12 @@ private struct LimitPlanSetting: View {
                 HStack {
                     Text(plan.summary(store)).font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     Spacer()
-                    Button("Editar orden…") { editing = true }
+                    Button("Edit order…") { editing = true }
                 }
             }
         }
         .sheet(isPresented: $editing) {
-            LimitPlanEditor(title: "Si se acaba la cuota (por defecto)", plan: LimitPlan(mode: .chain, targets: plan.targets)) { save($0) }
+            LimitPlanEditor(title: String(localized: "If quota runs out (default)"), plan: LimitPlan(mode: .chain, targets: plan.targets)) { save($0) }
         }
     }
 
@@ -455,7 +455,7 @@ private struct LimitPlanSetting: View {
     }
 }
 
-/// Settings › Suscripciones › a subscription: which of its models appear in the thread's model menu.
+/// Settings › Subscriptions › a subscription: which of its models appear in the thread's model menu.
 private struct ModelsSection: View {
     @Environment(AppStore.self) private var store
     let account: Account
@@ -465,7 +465,7 @@ private struct ModelsSection: View {
         let new = store.newModelIds[account.id] ?? []
         Section {
             if all.isEmpty {
-                Text("Esta suscripción aún no ha dado su lista de modelos.").foregroundStyle(.secondary)
+                Text("This subscription hasn't provided its list of models yet.").foregroundStyle(.secondary)
             }
             ForEach(all) { model in
                 Toggle(isOn: Binding(get: { !store.isModelHidden(account, model.id) },
@@ -473,7 +473,7 @@ private struct ModelsSection: View {
                     HStack(spacing: 6) {
                         Text(model.name)
                         if new.contains(model.id) {
-                            Text("Nuevo")
+                            Text("New")
                                 .font(.caption2.weight(.semibold))
                                 .padding(.horizontal, 6).padding(.vertical, 1)
                                 .background(Color.accentColor.opacity(0.15), in: .capsule)
@@ -489,18 +489,18 @@ private struct ModelsSection: View {
             HStack {
                 Text(checkedText).font(.caption).foregroundStyle(.secondary)
                 Spacer()
-                Button("Actualizar lista") { store.refreshUsage(account.id) }
+                Button("Refresh list") { store.refreshUsage(account.id) }
             }
-            Text("Los que desmarques no salen en el menú del modelo del hilo (Mac e iPhone), ni en relevos, comparaciones o sugerencias. Los hilos que ya usan uno lo conservan. La lista se pide al proveedor cada vez que arranca Relevo y en cada comprobación de cuota.")
+            Text("The ones you uncheck don't appear in the thread's model menu (Mac and iPhone), or in handoffs, comparisons or suggestions. Threads that already use one keep it. The list is requested from the provider every time Relevo starts and at every quota check.")
                 .font(.caption).foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
         } header: {
-            Text("Modelos")
+            Text("Models")
         }
     }
 
     private var checkedText: String {
-        guard let date = store.modelsCheckedAt[account.id] else { return "Aún no se ha comprobado en esta sesión" }
-        return "Lista del proveedor comprobada " + date.formatted(.relative(presentation: .named))
+        guard let date = store.modelsCheckedAt[account.id] else { return String(localized: "Not checked yet in this session") }
+        return String(localized: "Provider's list checked \(date.formatted(.relative(presentation: .named)))")
     }
 }

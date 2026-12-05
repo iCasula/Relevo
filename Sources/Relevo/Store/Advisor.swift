@@ -7,9 +7,9 @@ enum TaskLevel: String, Codable, CaseIterable {
 
     var label: String {
         switch self {
-        case .trivial: return "Tarea sencilla"
-        case .normal: return "Tarea normal"
-        case .dificil: return "Tarea difícil"
+        case .trivial: return String(localized: "Simple task")
+        case .normal: return String(localized: "Normal task")
+        case .dificil: return String(localized: "Hard task")
         }
     }
 }
@@ -18,6 +18,18 @@ struct TaskProfile: Equatable {
     var level: TaskLevel
     var kind: String?
     var byAI: Bool
+
+    /// How a task kind (the classifier's and the catalog's Spanish ids) reads in the interface.
+    static func kindLabel(_ kind: String) -> String {
+        switch kind {
+        case "explicar": return String(localized: "explain")
+        case "editar": return String(localized: "edit")
+        case "refactorizar": return String(localized: "refactor")
+        case "depurar": return String(localized: "debug")
+        case "diseñar": return String(localized: "design")
+        default: return kind
+        }
+    }
 }
 
 /// A subscription + model + reasoning level for the request being written, and why.
@@ -45,7 +57,7 @@ struct ScoredOption {
     var learnedReason: String?
 }
 
-/// «Relevo sugiere»: picks the subscription, model and reasoning level that fit the task at the lowest
+/// "Relevo suggests": picks the subscription, model and reasoning level that fit the task at the lowest
 /// real cost — quota that would otherwise be lost first, pay-per-use last — and learns from the trace
 /// which models finished each kind of task without errors or being replaced.
 @MainActor
@@ -140,7 +152,7 @@ enum Advisor {
                 if let s = stats[TraceStore.outcomeKey(account.kind.rawValue, model.id, profile.level.rawValue)], s.total >= 3 {
                     let rate = Double(s.ok) / Double(s.total)
                     learned = (rate - 0.75) * 0.4
-                    learnedReason = "resolvió \(s.ok) de \(s.total) tareas parecidas"
+                    learnedReason = String(localized: "solved \(s.ok) of \(s.total) similar tasks")
                 }
                 var sticky = 0.0
                 if let current {
@@ -175,14 +187,14 @@ enum Advisor {
     /// Nil when the model can't be used now (exhausted).
     static func quotaScore(account: Account, status: AccountStatus?, windows: [UsageWindow], level: TaskLevel) -> (Double, String)? {
         if let until = status?.exhaustedUntil, until > Date() { return nil }
-        if account.kind.usesAPIKey { return (0.3, "pago por uso: no gasta cuota de tus suscripciones") }
+        if account.kind.usesAPIKey { return (0.3, String(localized: "pay-per-use: doesn't spend your subscriptions' quota")) }
         let now = Date()
         let live = windows.map { w -> UsageWindow in
             var w = w
             if let r = w.resetsAt, r <= now { w.percent = 0 }   // already reset
             return w
         }
-        guard !live.isEmpty else { return (0.5, "sin datos de cuota") }
+        guard !live.isEmpty else { return (0.5, String(localized: "no quota data")) }
         if live.contains(where: { $0.percent >= 99.5 }) { return nil }
         let tightest = live.max { $0.percent < $1.percent }!
         var score = headroomValue((100 - tightest.percent) / 100)
@@ -201,10 +213,10 @@ enum Advisor {
         if (100 - tightest.percent) / 100 < needed { score *= 0.5 }   // could run out mid-task
         let reason: String
         if let losing, bonus >= 0.03 {
-            reason = "le queda un \(Int((100 - losing.percent).rounded())) % de «\(losing.label)» que se reinicia \(Formatters.reset(losing.resetsAt) ?? "pronto")"
+            reason = String(localized: "\(Int((100 - losing.percent).rounded()))% of “\(losing.label)” is left and resets \(Formatters.reset(losing.resetsAt) ?? String(localized: "soon"))")
         } else {
-            reason = "le sobra cuota (\(tightest.label): \(Int((100 - tightest.percent).rounded())) % libre"
-                + (Formatters.reset(tightest.resetsAt).map { ", se reinicia \($0)" } ?? "") + ")"
+            reason = String(localized: "quota to spare (\(tightest.label): \(Int((100 - tightest.percent).rounded()))% free")
+                + (Formatters.reset(tightest.resetsAt).map { String(localized: ", resets \($0)") } ?? "") + ")"
         }
         return (min(1.1, score), reason)
     }
@@ -235,28 +247,28 @@ enum Advisor {
 
     private static func makeSuggestion(_ o: ScoredOption, profile: TaskProfile, store: AppStore, selected: Account?, current: ScoredOption?,
                                        midThread: Bool, onlyEffort: Bool, context: Int = 0) -> Suggestion {
-        var reasons = [profile.level.label + (profile.kind.map { " (\($0))" } ?? "")]
+        var reasons = [profile.level.label + (profile.kind.map { " (\(TaskProfile.kindLabel($0)))" } ?? "")]
         if onlyEffort {
-            reasons.append(profile.level == .dificil ? "conviene que piense más" : "no hace falta razonar mucho")
+            reasons.append(profile.level == .dificil ? String(localized: "worth thinking harder") : String(localized: "no need for much reasoning"))
         } else {
-            reasons.append("\(o.model.name) es \(ModelCatalog.tierLabel(o.power))")
-            reasons.append("a \(o.account.name) \(o.quotaReason)")
+            reasons.append(String(localized: "\(o.model.name) is \(ModelCatalog.tierLabel(o.power))"))
+            reasons.append(String(localized: "for \(o.account.name), \(o.quotaReason)"))
         }
         if let l = o.learnedReason { reasons.append(l) }
         if current == nil, !onlyEffort, let selected, selected.id != o.account.id, store.status[selected.id]?.isExhausted == true {
-            reasons.append("\(selected.name) no tiene cuota ahora")
+            reasons.append(String(localized: "\(selected.name) has no quota now"))
         }
-        if midThread, current?.account.id != o.account.id, !onlyEffort { reasons.append("Relevo le pasará el contexto") }
+        if midThread, current?.account.id != o.account.id, !onlyEffort { reasons.append(String(localized: "Relevo will hand over the context")) }
         if midThread, !onlyEffort, context >= 20_000 {
             let cost = ModelPricing.shared.price(provider: o.account.kind, model: o.model.id, name: o.model.name)
                 .map { Double(context) * $0.write / 1_000_000 }
-            reasons.append("cambiar ahora re-procesa hasta \(TokenFormat.short(context)) tokens de contexto" + (cost.map { " (≈ \(TokenFormat.usd($0)))" } ?? ""))
+            reasons.append(String(localized: "switching now re-processes up to \(TokenFormat.short(context)) tokens of context") + (cost.map { " (≈ \(TokenFormat.usd($0)))" } ?? ""))
         }
         return Suggestion(accountId: o.account.id, model: o.model.id, effort: o.effort, profile: profile, reasons: reasons, score: o.score)
     }
 }
 
-/// Per-thread «Relevo sugiere» state: watches the draft, classifies it (heuristic at once, AI after a pause)
+/// Per-thread "Relevo suggests" state: watches the draft, classifies it (heuristic at once, AI after a pause)
 /// and offers — or, in automatic mode, applies — the best subscription/model/effort for it.
 @Observable
 @MainActor

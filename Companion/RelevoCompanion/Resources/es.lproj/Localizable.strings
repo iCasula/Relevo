@@ -1,0 +1,416 @@
+/* Spanish for Relevo Companion. Keys are the English texts in the code. */
+
+/* AccountViewModels.swift */
+"The orchestrator asks you for something" = "El orquestador te pide algo";
+"An agent asks you something or needs your permission" = "Un agente te pregunta o necesita tu permiso";
+"The team has stopped" = "El equipo está parado";
+"Milestones and sub-milestones reached" = "Hitos y subhitos conseguidos";
+"Periodic audit finished" = "Auditoría periódica terminada";
+"Orchestrator turn cut short" = "Turno del orquestador cortado";
+"Local network" = "Red local";
+"Connected" = "Conectado";
+"Connecting…" = "Conectando…";
+"Not paired" = "Sin emparejar";
+"That link isn't a Relevo pairing code." = "Ese enlace no es un código de emparejamiento de Relevo.";
+
+/* ActivityViews.swift */
+"Needs you" = "Te necesita";
+"Limit" = "Límite";
+"Working" = "Trabajando";
+"Finished" = "Terminado";
+"Paused" = "En pausa";
+"Waiting for you" = "Te espera";
+"%lld working" = "%lld trabajando";
+"1 waiting for you" = "1 te espera";
+"%lld waiting for you" = "%lld te esperan";
+"and 1 more" = "y 1 cosa más";
+"and %lld more" = "y %lld cosas más";
+"needs you" = "te necesita";
+"working" = "trabajando";
+"in the background" = "en segundo plano";
+"asking the orchestrator" = "permiso al orquestador";
+"out of quota" = "sin cuota";
+"idle" = "libre";
+"Not updated" = "Sin actualizar";
+"Last known state: %@. Open Relevo to see how it's going." = "Último estado conocido: %@. Abre Relevo para ver cómo va.";
+
+/* AgentOrders.swift */
+"Discard" = "Descartar";
+"Close" = "Cerrar";
+"Integrate %@" = "Integrar %@";
+"Sub-milestone of #%@" = "Subhito del #%@";
+"Task" = "Tarea";
+"Urgent" = "Urgente";
+"Research" = "Investigar";
+"Answer" = "Respuesta";
+"Question" = "Pregunta";
+"Integrate" = "Integrar";
+"End" = "Fin";
+"Decision" = "Decisión";
+"Milestone" = "Hito";
+"Allow" = "Permitir";
+"Deny" = "Denegar";
+"Ask the user" = "Consultar al usuario";
+"Asks you" = "Te pide";
+"Log" = "Registro";
+"Search" = "Buscar";
+"Pin" = "Fijar";
+"Unpin" = "Soltar";
+"Pause" = "Pausar";
+"Resume" = "Reanudar";
+"To the auditor" = "Al auditor";
+"Expanded" = "Desplegado";
+"Collapsed" = "Plegado";
+"Working…" = "Trabajando…";
+
+/* ApprovalIntent.swift */
+"Answer a permission request" = "Responder a un permiso";
+"Thread" = "Hilo";
+"Permission" = "Permiso";
+"Option" = "Opción";
+"Answer sent to the Mac" = "Respuesta enviada al Mac";
+"This iPhone isn't paired with any Mac" = "Este iPhone no está emparejado con ningún Mac";
+"Can't reach the Mac. Open Relevo to reconnect." = "No llego al Mac. Abre Relevo para reconectar.";
+
+/* AsksPanel.swift */
+"Asks you · %lld" = "Te pide · %lld";
+"Shows the requests" = "Muestra las peticiones";
+"Hides the requests" = "Oculta las peticiones";
+"Reply" = "Responder";
+"Reply to P%lld" = "Responder a P%lld";
+"Mark as done" = "Hecho";
+"Mark P%lld as done" = "Dar P%lld por hecha";
+"Discard P%lld" = "Descartar P%lld";
+"More options for P%lld" = "Más opciones de P%lld";
+"Replying to **P%lld** · %@" = "Respondiendo a **P%lld** · %@";
+"Don't reply to P%lld" = "No responder a P%lld";
+
+/* Cards.swift */
+"Switching to %@ · %@ in %lld s, with all the context" = "Pasa a %@ · %@ en %lld s, con todo el contexto";
+"Now" = "Ahora";
+"Don't hand over" = "No relevar";
+"Waiting for quota or balance to come back: it will continue with this same model, where it left off" = "Esperando a que vuelva a haber cuota o saldo: seguirá con este mismo modelo, donde lo dejó";
+"It will continue %@ with the same agent, where it left off" = "Seguirá %@ con el mismo agente, donde lo dejó";
+"when the quota resets" = "cuando se reinicie la cuota";
+"Resume now" = "Retomar ahora";
+"Don't wait" = "No esperar";
+"Wait here and continue with this model" = "Esperar aquí y seguir con este modelo";
+"No other subscription has quota available right now." = "No hay otras suscripciones con cuota disponible ahora mismo.";
+"Your plan for %@ doesn't include this service" = "Tu plan de %@ no incluye este servicio";
+"this provider" = "este proveedor";
+"%@ isn't available right now" = "%@ no está disponible ahora mismo";
+"The provider" = "El proveedor";
+"Limit reached on %@" = "Límite alcanzado en %@";
+"this subscription" = "esta suscripción";
+"Resets %@. Continue with another agent without losing the context:" = "Se reinicia %@. Continúa con otro agente sin perder el contexto:";
+"Continue with another agent without losing the context:" = "Continúa con otro agente sin perder el contexto:";
+"Queue paused" = "Cola en pausa";
+"Queued" = "En cola";
+"Edit" = "Editar";
+"Rewrite it before it's sent; it keeps its place in the queue" = "Lo reescribes antes de que se envíe; conserva su sitio en la cola";
+"Send now" = "Enviar ya";
+"Interrupts the agent and sends it this message now" = "Interrumpe al agente y le manda este mensaje ahora";
+"Remove from the queue" = "Quitar de la cola";
+"The last turn didn't end well (error, limit or stopped). Resume whenever you want." = "El último turno no terminó bien (error, límite o detenido). Reanuda cuando quieras.";
+"They go out one by one as each turn ends. ⚡ sends one now, interrupting the agent." = "Se envían uno a uno al terminar cada turno. ⚡ envía uno ya, interrumpiendo al agente.";
+"Relevo chose" = "Relevo ha elegido";
+"Suggested" = "Sugerido";
+"Undo" = "Deshacer";
+"Use" = "Usar";
+"Hide" = "Ocultar";
+
+/* CompanionClient.swift */
+"Not connected" = "Sin conectar";
+"The Mac isn't responding" = "El Mac no responde";
+"The Mac closed the connection" = "El Mac ha cerrado la conexión";
+"Can't reach the Mac (is it asleep or off the VPN?)" = "No llego al Mac (¿está dormido o fuera de la VPN?)";
+"Can't find the Mac on this network" = "No encuentro el Mac en esta red";
+"The connection was lost" = "Se ha cortado la conexión";
+"The Mac doesn't recognize this iPhone. Scan the code again in Settings › iPhone." = "El Mac no reconoce este iPhone. Vuelve a escanear el código en Ajustes › iPhone.";
+"The Mac isn't accepting connections (is it turned on in Settings › iPhone?)" = "El Mac no acepta conexiones (¿está activado en Ajustes › iPhone?)";
+"No connection to the Mac" = "Sin conexión con el Mac";
+"The host didn't give the path" = "El host no dio la ruta";
+"Couldn't upload it" = "No se pudo subir";
+"No host is paired" = "No hay ningún host emparejado";
+"No connection: it will be sent as soon as it's back" = "Sin conexión: se enviará en cuanto vuelva";
+"No connection to the host" = "Sin conexión con el host";
+"The host didn't respond" = "El host no ha respondido";
+
+/* Components.swift */
+"Connecting to %@…" = "Conectando con %@…";
+"Retry" = "Reintentar";
+"%lld%%" = "%lld %%";
+"Resets %@" = "Se reinicia %@";
+
+/* ComposerBar.swift */
+"Attach images" = "Adjuntar imágenes";
+"Next message (sent when it finishes)" = "Siguiente mensaje (se envía al terminar)";
+"Ask for a change or ask a question" = "Pide un cambio o haz una pregunta";
+"Reply or ask for something else" = "Responde o pide algo más";
+"Stop" = "Detener";
+"Stop the agent?" = "¿Detener al agente?";
+"It interrupts whatever it's doing right now. Queued messages stay paused." = "Interrumpe lo que esté haciendo ahora mismo. Los mensajes en cola se quedan en pausa.";
+"Send now (without waiting for it to finish)" = "Enviar ya (sin esperar a que termine)";
+"Add to the queue" = "Añadir a la cola";
+"It will be sent when the turn ends. Touch and hold to send it now." = "Se enviará al terminar el turno. Mantén pulsado para enviarlo ya.";
+"Send" = "Enviar";
+"Remove" = "Quitar";
+"Image not uploaded" = "Imagen sin subir";
+"Uploading image" = "Subiendo imagen";
+"Attached image" = "Imagen adjunta";
+"Choose a model" = "Elige un modelo";
+"Subscription and model: %@. %@" = "Suscripción y modelo: %@. %@";
+"%lld%% · %@" = "%lld %% · %@";
+"Quota" = "Cuota";
+"%@ quota" = "Cuota de %@";
+"%lld%% left" = "%lld %% libre";
+" · resets %@" = " · se reinicia %@";
+"If the quota runs out" = "Si se acaba la cuota";
+"Renewal pending: cancel" = "Renovación pendiente: cancelar";
+"Renew the session now" = "Renovar la sesión ahora";
+"It will be renewed when the agent finishes its turn." = "Se renovará cuando el agente termine su turno.";
+"The agent writes its handoff note and continues in a new session with the note, a summary and the trace. If it's working, this happens when its turn ends." = "El agente escribe su nota de traspaso y sigue en una sesión nueva con la nota, un resumen y la traza. Si está trabajando, se hace cuando termine su turno.";
+"Model" = "Modelo";
+"Done" = "Listo";
+"As on the host (%@)" = "Como en el host (%@)";
+"Wait here: continue with this same model when there is quota or balance again" = "Esperar aquí: seguir con este mismo modelo cuando vuelva a haber cuota o saldo";
+"Automatic: the best model with quota, and back to this one when it recovers" = "Automático: el mejor modelo con cuota, y volver a este cuando la recupere";
+"Move to the subscription with the most quota" = "Pasar a la suscripción con más cuota";
+"Tell me and let me decide" = "Avisarme y decidir yo";
+"In order: %@" = "En orden: %@";
+"Switch to %@" = "Pasar a %@";
+"Reasoning level" = "Nivel de razonamiento";
+"Reasoning level: %@" = "Nivel de razonamiento: %@";
+"Permissions: %@" = "Permisos: %@";
+
+/* EditMessageSheet.swift */
+"It keeps its place in the queue: it goes out like this when its turn comes." = "Conserva su sitio en la cola: se envía así cuando le toque.";
+"It hasn't been sent yet: it will go out like this as soon as the connection is back." = "Aún no se ha enviado: se enviará así en cuanto vuelva la conexión.";
+"Edit the message" = "Editar el mensaje";
+"Cancel" = "Cancelar";
+"Save" = "Guardar";
+
+/* LimitsView.swift */
+"No data from the Mac" = "Sin datos del Mac";
+"Limits appear when you connect to Relevo on the Mac." = "Los límites aparecen al conectar con Relevo en el Mac.";
+"Limits" = "Límites";
+"Not signed in: sign in from the Mac" = "Sin sesión: inicia sesión desde el Mac";
+"The plan doesn't include this service" = "El plan no incluye este servicio";
+"No usage data yet" = "Sin datos de uso todavía";
+"Updated %@" = "Actualizado %@";
+
+/* PairingView.swift */
+"Control Relevo from your iPhone" = "Controla Relevo desde el iPhone";
+"Follow your agents, approve permissions and continue with another provider without losing the context." = "Sigue tus agentes, aprueba permisos y continúa con otro proveedor sin perder el contexto.";
+"On the Mac, open Relevo › Settings › iPhone and turn on control from the iPhone." = "En el Mac, abre Relevo › Ajustes › iPhone y activa el control desde el iPhone.";
+"Scan the code with the iPhone's Camera or from here." = "Escanea el código con la Cámara del iPhone o desde aquí.";
+"The iPhone and the Mac must be on the same Wi‑Fi network (or on your VPN)." = "El iPhone y el Mac deben estar en la misma red Wi‑Fi (o en tu VPN).";
+"A headless server with relevo-host? Run “relevo-host pair” on it and paste the link here." = "¿Un servidor sin pantalla con relevo-host? Ejecuta «relevo-host pair» en él y pega aquí el enlace.";
+"Scan code" = "Escanear código";
+"The connection is encrypted with a key only your Mac and this iPhone have. It doesn't go through any server." = "La conexión va cifrada con una clave que solo tienen tu Mac y este iPhone. No pasa por ningún servidor.";
+
+/* Presentation.swift */
+"Default" = "Predeterminado";
+"not signed in" = "sin sesión";
+"plan without access" = "plan sin acceso";
+"exhausted" = "agotada";
+"%lld%% used" = "%lld %% usado";
+"Ask permission" = "Pedir permiso";
+"Auto-edit" = "Auto-editar";
+"Full access" = "Acceso total";
+"Plan only" = "Solo planificar";
+"The agent asks for approval before running commands or editing." = "El agente pide aprobación antes de ejecutar comandos o editar.";
+"Edits files without asking; asks permission for commands." = "Edita ficheros sin preguntar; pide permiso para comandos.";
+"No confirmations. Use it only in projects you trust." = "Sin confirmaciones. Úsalo solo en proyectos de confianza.";
+"Read-only: analyses and proposes a plan without touching anything." = "Solo lectura: analiza y propone un plan sin tocar nada.";
+"No reasoning" = "Sin razonamiento";
+"Minimal" = "Mínimo";
+"Low" = "Bajo";
+"Medium" = "Medio";
+"High" = "Alto";
+"Very high" = "Muy alto";
+"Maximum" = "Máximo";
+"Off" = "Desactivado";
+"On" = "Activado";
+"available now" = "ya disponible";
+"at %@" = "a las %@";
+"tomorrow %@" = "mañana %@";
+
+/* PushNotifications.swift */
+"The orchestrator writes to you" = "El orquestador te escribe";
+"A permission is waiting for your decision" = "Un permiso espera tu decisión";
+"Goal reached" = "Objetivo cumplido";
+"Team paused" = "Equipo en pausa";
+"Team budget exceeded" = "Presupuesto del equipo superado";
+"Daily team summary" = "Resumen del día del equipo";
+"Team audit" = "Auditoría del equipo";
+"%@ needs you" = "%@ te necesita";
+"Open it to see it" = "Ábrelo para verlo";
+"%@ is waiting for your permission" = "%@ espera tu permiso";
+"Open it to answer" = "Ábrelo para responder";
+
+/* RootView.swift */
+"Threads" = "Hilos";
+"Settings" = "Ajustes";
+
+/* SelectableTranscript.swift */
+"Select text" = "Seleccionar texto";
+"Copy all" = "Copiar todo";
+"You" = "Tú";
+"Agent" = "Agente";
+"Notice" = "Aviso";
+
+/* SettingsView.swift */
+"Add another host" = "Añadir otro host";
+"Each Mac or server running Relevo is a host with its own projects and threads. The one in use is the one you see in Threads; tap the title to switch." = "Cada Mac o servidor con Relevo es un host con sus propios proyectos e hilos. El que está en uso es el que ves en Hilos; toca el título para cambiar.";
+"In use" = "En uso";
+"Name" = "Nombre";
+"Status" = "Estado";
+"Connected via" = "Conectado por";
+"Automatic handoff" = "Relevo automático";
+"Reconnect" = "Reconectar";
+"Usage of each message" = "Consumo de cada mensaje";
+"Conversation" = "Conversación";
+"Tokens, cache and cost (API equivalent) under each reply, and what switching model or provider cost." = "Tokens, caché y coste (equivalente en API) bajo cada respuesta, y lo que costó cambiar de modelo o de proveedor.";
+"Live Activity" = "Actividad en directo";
+"Live Activities are turned off for Relevo in the iPhone's Settings." = "Las Live Activities están desactivadas para Relevo en Ajustes del iPhone.";
+"Lock Screen" = "Pantalla bloqueada";
+"Shows on the Lock Screen and in the Dynamic Island what the agent is doing and whether it needs you; permission requests can be answered from there. With the app closed, it updates if you've added your APNs key on the Mac (Settings › iPhone)." = "Muestra en la pantalla bloqueada y la Dynamic Island qué hace el agente y si te necesita; los permisos se pueden responder desde ahí. Con la app cerrada, se actualiza si en el Mac has puesto tu clave APNs (Ajustes › iPhone).";
+"Notifications from %@" = "Avisos de %@";
+"What this host notifies you of. Everything else stays in the thread and in the team's log for when you come back. “The team has stopped” includes the orchestrator not responding or the team pausing because of its budget." = "Lo que este host te notifica. Lo demás queda en el hilo y en el registro del equipo para cuando entres. «Equipo parado» incluye que el orquestador no responda o que el equipo se pause por presupuesto.";
+"Address (e.g. 100.64.0.12)" = "Dirección (p. ej. 100.64.0.12)";
+"Port (47820)" = "Puerto (47820)";
+"Save address" = "Guardar dirección";
+"Away from home" = "Fuera de casa";
+"With a VPN that reaches the Mac's network (WireGuard, Tailscale…), the iPhone tries its addresses by itself: %@. Enter another one here only if your VPN uses a different one." = "Con una VPN que llegue a la red del Mac (WireGuard, Tailscale…), el iPhone prueba solo sus direcciones: %@. Pon aquí otra solo si tu VPN usa una distinta.";
+"On the same Wi‑Fi the iPhone finds the Mac by itself. Connect once at home so it learns its addresses; after that it also reaches it through a VPN (WireGuard, Tailscale…). Or enter the Mac's address here." = "En la misma Wi‑Fi el iPhone encuentra el Mac solo. Conéctate una vez en casa para que aprenda sus direcciones; después también llegará por una VPN (WireGuard, Tailscale…). O pon aquí la dirección del Mac.";
+"%@ version" = "Versión de %@";
+"Check for updates" = "Buscar actualizaciones";
+"Update to %@" = "Actualizar a %@";
+"Host updates" = "Actualizaciones del host";
+"The host installs its signed version and restarts when none of its agents is working: no turn is cut short." = "El host instala su versión firmada y se reinicia cuando ninguno de sus agentes está trabajando: no se corta ningún turno.";
+"Unpair %@" = "Desvincular %@";
+"Forgets this host on this iPhone. To remove access for every iPhone from a Mac, use “Unpair iPhones…” in Relevo › Settings › iPhone." = "Olvida este host en el iPhone. Para quitar el acceso a todos los iPhones de un Mac, usa «Desvincular iPhones…» en Relevo › Ajustes › iPhone.";
+"Version" = "Versión";
+"The connection is encrypted (TLS) with a key only your Mac and this iPhone have. Relevo doesn't use any external server." = "La conexión va cifrada (TLS) con una clave que solo tienen tu Mac y este iPhone. Relevo no usa ningún servidor externo.";
+"Update %@ to %@?" = "¿Actualizar %@ a %@?";
+"the latest version" = "la última versión";
+"Update" = "Actualizar";
+"It installs now and the host restarts as soon as no agent is working. During the restart you'll see it disconnected for a few seconds." = "Se instala ahora y el host se reinicia en cuanto ningún agente esté trabajando. Durante el reinicio lo verás desconectado unos segundos.";
+"Unpair %@?" = "¿Desvincular %@?";
+"Unpair" = "Desvincular";
+"You'll have to scan its code again to connect." = "Tendrás que volver a escanear su código para conectarte.";
+
+/* TeamViews.swift */
+"To" = "Para";
+"View thread" = "Ver hilo";
+"Collapse" = "Plegar";
+"Expand" = "Desplegar";
+"· %lld held" = "· %lld retenidos";
+"Goal" = "Objetivo";
+"Agents" = "Agentes";
+"%@ today" = "%@ hoy";
+"Change names, models or the plan for when the quota runs out from Relevo on the computer." = "Cambia nombres, modelos o el plan si se acaba la cuota desde Relevo en el ordenador.";
+"Resume the team" = "Reanudar el equipo";
+"1 message between agents is waiting" = "1 mensaje entre agentes espera";
+"%lld messages between agents are waiting" = "%lld mensajes entre agentes esperan";
+"Pause the team" = "Pausar el equipo";
+"While paused, messages between agents wait; whatever each one is doing finishes." = "En pausa, los mensajes entre agentes esperan; lo que cada uno está haciendo termina.";
+"The team no longer exists" = "El equipo ya no existe";
+"Add a milestone" = "Añadir un hito";
+"Add" = "Añadir";
+"Milestones" = "Hitos";
+"The steps towards the goal. The orchestrator writes them and marks the ones reached; tap one to change it yourself." = "Los pasos hacia el objetivo. El orquestador los escribe y marca los conseguidos; toca uno para cambiarlo tú.";
+"Held (%lld)" = "Retenidos (%lld)";
+"They weren't delivered because the team was paused. If you discard an order, the orchestrator is told." = "No se entregaron porque el equipo estaba en pausa. Si descartas una orden, el orquestador se entera.";
+"Researched" = "Investigado";
+"Withdraw" = "Retirar";
+"Add a decision" = "Añadir una decisión";
+"Decisions" = "Decisiones";
+"What has already been decided. Relevo reminds every agent of it, also when one starts a new session or switches provider." = "Lo que ya está decidido. Relevo se lo recuerda a cada agente, también cuando empieza una sesión nueva o cambia de proveedor.";
+"Today: %@" = "Hoy: %@";
+
+/* ThreadDetailView.swift */
+"Getting the image from the Mac…" = "Trayendo la imagen del Mac…";
+"Open on the Mac" = "Abrir en el Mac";
+"Show on the Mac" = "Mostrar en el Mac";
+"“%@” is on your Mac. Relevo will open it there (Quick Look, or the Finder if it's a folder)." = "«%@» está en tu Mac. Relevo lo abrirá allí (Vista Rápida, o el Finder si es una carpeta).";
+"Show earlier messages (%lld more)" = "Ver mensajes anteriores (%lld más)";
+"%lld earlier messages are only on the Mac" = "%lld mensajes anteriores están solo en el Mac";
+"Loading conversation…" = "Cargando conversación…";
+"No messages yet" = "Hilo nuevo";
+"Ask for a change, ask a question or start a project." = "Pide un cambio, haz una pregunta o arranca un proyecto.";
+"Opens the conversation as a single text to select several paragraphs or messages" = "Abre la conversación como un solo texto para seleccionar varios párrafos o mensajes";
+"Group actions" = "Agrupar acciones";
+"Show each action" = "Ver cada acción";
+"Shows each of the agent's commands separately, or groups them into one line per run" = "Muestra cada comando del agente por separado, o los agrupa en una línea por tanda";
+"Continue with another agent" = "Continuar con otro agente";
+"No other subscriptions with quota" = "No hay otras suscripciones con cuota";
+"Hand over" = "Relevar";
+"Waiting for a background task" = "Esperando a una tarea en segundo plano";
+"Waiting for %lld background tasks" = "Esperando a %lld tareas en segundo plano";
+"The agent isn't working: it will pick up on its own when it finishes." = "El agente no está trabajando: retomará solo cuando termine.";
+"just now" = "ahora mismo";
+
+/* ThreadListView.swift */
+"Connecting to %@" = "Conectando con %@";
+"the Mac" = "el Mac";
+"No threads yet" = "Sin hilos todavía";
+"Search threads" = "Buscar hilos";
+"No projects" = "Sin proyectos";
+"Add a project on %@ and it will show up here." = "Añade un proyecto en %@ y aparecerá aquí.";
+"New thread in…" = "Nuevo hilo en…";
+"New thread" = "Nuevo hilo";
+"New thread in %@" = "Nuevo hilo en %@";
+"Team · %@" = "Equipo · %@";
+"%lld/%lld milestones" = "%lld/%lld hitos";
+"Wrote to you" = "Te escribe";
+"Waiting for your approval" = "Esperando tu aprobación";
+
+/* ThreadViewModel.swift */
+"Tool" = "Herramienta";
+"1 action" = "1 acción";
+"%lld actions" = "%lld acciones";
+"report" = "informe";
+"It has already been sent: if it's still in the queue, edit it there" = "Ya se ha enviado: si sigue en la cola, edítalo allí";
+"Opened on the Mac" = "Abierto en el Mac";
+"Couldn't read the image" = "No se pudo leer la imagen";
+
+/* TranscriptItemView.swift */
+"%lld%% cache" = "%lld\U00A0%% caché";
+"approximate cost %@" = "coste aproximado %@";
+"%@, %lld tokens reprocessed" = "%@, %lld tokens re-procesados";
+", %lld failed" = ", %lld con error";
+"The agent asks you" = "El agente te pregunta";
+"The agent has %lld questions for you" = "El agente te hace %lld preguntas";
+" · multiple choice" = " · varias opciones";
+"Another answer…" = "Otra respuesta…";
+"Skip" = "Omitir";
+"Don't send it" = "No enviarlo";
+"No connection: it will be sent when it's back" = "Sin conexión: se enviará al volver";
+"Sending…" = "Enviando…";
+"Reasoning" = "Razonamiento";
+
+/* Shared/RelevoProtocol: RelevoMarkdown (ChatScroll.swift, ImageStrip.swift, MarkdownView.swift) */
+"Go to the latest message" = "Ir al último mensaje";
+"Image %@" = "Imagen %@";
+"Remove the preview" = "Quitar la vista previa";
+"Completed" = "Hecho";
+"Pending" = "Pendiente";
+"code" = "código";
+"Copy" = "Copiar";
+"Copied" = "Copiado";
+
+/* Shared/RelevoProtocol: RelevoProtocol (Models.swift) */
+"Orchestrator" = "Orquestador";
+"Executor" = "Ejecutor";
+"Researcher" = "Investigador";
+"Team" = "Equipo";
+"The new version" = "La nueva versión";
+"%@ installed: restarts as soon as it can" = "%@ instalada: se reinicia cuando pueda";
+"%@ installed: restarts when the working agent finishes" = "%@ instalada: se reinicia cuando termine el agente que trabaja";
+"%@ installed: restarts when the %lld working agents finish" = "%@ instalada: se reinicia cuando terminen los %lld agentes que trabajan";
+"Installing…" = "Instalando…";
+"A new version is available: %@" = "Hay una versión nueva: %@";
+"Up to date (latest released: %@)" = "Al día (última publicada: %@)";
+"Not checked yet" = "Sin comprobar todavía";

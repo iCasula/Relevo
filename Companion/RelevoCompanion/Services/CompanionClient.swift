@@ -24,7 +24,7 @@ final class CompanionClient {
     private(set) var snapshot: RemoteSnapshot?
     /// Transcripts of the threads opened on this device (the subscribed one is kept live).
     private(set) var threads: [UUID: RemoteThread] = [:]
-    /// Messages you've sent that the host hasn't shown back yet, by thread: on screen at once, as «Enviando…».
+    /// Messages you've sent that the host hasn't shown back yet, by thread: on screen at once, as “Sending…”.
     private(set) var outgoing: [UUID: [Outgoing]] = [:]
     /// What the Live Activity shows, as computed by the Mac.
     private(set) var activityState: RelevoActivityState?
@@ -62,7 +62,7 @@ final class CompanionClient {
         let stored = PairingStore.loadAll()
         hosts = stored.hosts
         pairing = hosts.first { $0.serverId == stored.active } ?? hosts.first
-        state = pairing == nil ? .unpaired : .offline("Sin conectar")
+        state = pairing == nil ? .unpaired : .offline(String(localized: "Not connected"))
         loadOutbox()
         liveActivities.onRegistration = { [weak self] registration in
             guard let self, self.isConnected else { return }
@@ -259,7 +259,7 @@ final class CompanionClient {
                 self.attempts = []
                 self.allAttemptsFailed()
             } else if self.channel != nil, self.state == .connecting {
-                self.fail("El Mac no responde")
+                self.fail(String(localized: "The Mac isn't responding"))
             }
         }
     }
@@ -275,7 +275,7 @@ final class CompanionClient {
         }
         winner.onClose = { [weak self, weak winner] in
             guard let self, let winner, self.channel === winner else { return }
-            self.fail("El Mac ha cerrado la conexión")
+            self.fail(String(localized: "The Mac closed the connection"))
         }
         let generation = inbox.reset()
         inboxGeneration = generation
@@ -299,7 +299,7 @@ final class CompanionClient {
         } else if let refused = attemptErrors.first(where: { if case .posix(.ECONNREFUSED) = $0 { true } else { false } }) {
             reason = Self.describe(refused)
         } else {
-            reason = (pairing?.endpoints.count ?? 0) > 1 ? "No llego al Mac (¿está dormido o fuera de la VPN?)" : "No encuentro el Mac en esta red"
+            reason = (pairing?.endpoints.count ?? 0) > 1 ? String(localized: "Can't reach the Mac (is it asleep or off the VPN?)") : String(localized: "Can't find the Mac on this network")
         }
         fail(reason)
     }
@@ -311,12 +311,12 @@ final class CompanionClient {
         channel?.cancel()
         channel = nil
         connectedVia = nil
-        if pairing != nil, state != .unpaired { state = .offline("Sin conectar") }
+        if pairing != nil, state != .unpaired { state = .offline(String(localized: "Not connected")) }
         for continuation in pendingCreations.values { continuation.resume(returning: nil) }
         pendingCreations.removeAll()
         for continuation in pendingImages.values { continuation.resume(returning: nil) }
         pendingImages.removeAll()
-        for continuation in pendingUploads.values { continuation.resume(returning: .failure(UploadError("Se ha cortado la conexión"))) }
+        for continuation in pendingUploads.values { continuation.resume(returning: .failure(UploadError(String(localized: "The connection was lost")))) }
         pendingUploads.removeAll()
     }
 
@@ -349,10 +349,10 @@ final class CompanionClient {
 
     private static func describe(_ error: NWError) -> String {
         switch error {
-        case .tls: "El Mac no reconoce este iPhone. Vuelve a escanear el código en Ajustes › iPhone."
-        case .dns: "No encuentro el Mac en esta red"
-        case .posix(let code) where code == .ECONNREFUSED: "El Mac no acepta conexiones (¿está activado en Ajustes › iPhone?)"
-        default: "Sin conexión con el Mac"
+        case .tls: String(localized: "The Mac doesn't recognize this iPhone. Scan the code again in Settings › iPhone.")
+        case .dns: String(localized: "Can't find the Mac on this network")
+        case .posix(let code) where code == .ECONNREFUSED: String(localized: "The Mac isn't accepting connections (is it turned on in Settings › iPhone?)")
+        default: String(localized: "No connection to the Mac")
         }
     }
 
@@ -397,7 +397,7 @@ final class CompanionClient {
         case .reply(let requestId, _, _, _) where pendingUploads[requestId] == nil && acknowledged(requestId):
             break
         case .reply(let requestId, let ok, let path, let error):
-            let result: Result<String, UploadError> = ok ? path.map { .success($0) } ?? .failure(UploadError("El host no dio la ruta")) : .failure(UploadError(error ?? "No se pudo subir"))
+            let result: Result<String, UploadError> = ok ? path.map { .success($0) } ?? .failure(UploadError(String(localized: "The host didn't give the path"))) : .failure(UploadError(error ?? String(localized: "Couldn't upload it")))
             pendingUploads.removeValue(forKey: requestId)?.resume(returning: result)
         case .activity(let activity):
             activityState = activity
@@ -412,7 +412,7 @@ final class CompanionClient {
 
     func send(_ message: ClientMessage) {
         guard isConnected, let channel else {
-            toast = "Sin conexión con el Mac"
+            toast = String(localized: "No connection to the Mac")
             return
         }
         channel.send(message)
@@ -444,11 +444,11 @@ final class CompanionClient {
     /// as soon as the host is back; it leaves the screen when the host shows it back (in the transcript or in the queue).
     func sendMessage(threadId: UUID, text: String, now: Bool = false, ask: Int? = nil) {
         guard pairing != nil else {
-            toast = "No hay ningún host emparejado"
+            toast = String(localized: "No host is paired")
             return
         }
         var mine = Outgoing(id: UUID(), threadId: threadId, text: text, date: Date(), known: shown(in: threadId), ask: ask, now: now)
-        if isConnected { transmit(&mine) } else { toast = "Sin conexión: se enviará en cuanto vuelva" }
+        if isConnected { transmit(&mine) } else { toast = String(localized: "No connection: it will be sent as soon as it's back") }
         outgoing[threadId, default: []].append(mine)
         saveOutbox()
     }
@@ -487,7 +487,7 @@ final class CompanionClient {
         saveOutbox()
     }
 
-    /// The host has it: it stays as «Enviando…» until the transcript shows it, at most a minute.
+    /// The host has it: it stays as “Sending…” until the transcript shows it, at most a minute.
     private func acknowledged(_ id: UUID) -> Bool {
         for (threadId, list) in outgoing {
             guard let i = list.firstIndex(where: { $0.id == id }) else { continue }
@@ -609,7 +609,7 @@ final class CompanionClient {
 
     func createThread(in projectId: UUID) async -> UUID? {
         guard isConnected else {
-            toast = "Sin conexión con el Mac"
+            toast = String(localized: "No connection to the Mac")
             return nil
         }
         let requestId = UUID()
@@ -658,14 +658,14 @@ final class CompanionClient {
 
     /// Sends an image to the host, which keeps it for the agent: its path there, which the message names.
     func uploadImage(threadId: UUID, name: String, data: Data) async -> Result<String, UploadError> {
-        guard isConnected, let channel else { return .failure(UploadError("Sin conexión con el host")) }
+        guard isConnected, let channel else { return .failure(UploadError(String(localized: "No connection to the host"))) }
         let requestId = UUID()
         return await withCheckedContinuation { continuation in
             pendingUploads[requestId] = continuation
             channel.send(ClientMessage.uploadImage(requestId: requestId, threadId: threadId, name: name, data: data))
             Task { [weak self] in
                 try? await Task.sleep(for: .seconds(90))
-                self?.pendingUploads.removeValue(forKey: requestId)?.resume(returning: .failure(UploadError("El host no ha respondido")))
+                self?.pendingUploads.removeValue(forKey: requestId)?.resume(returning: .failure(UploadError(String(localized: "The host didn't respond"))))
             }
         }
     }

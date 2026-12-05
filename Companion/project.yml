@@ -4,7 +4,7 @@ options:
   deploymentTarget:
     iOS: "26.0"
   createIntermediateGroups: true
-  developmentLanguage: es
+  developmentLanguage: en
 packages:
   RelevoProtocol:
     path: ../Shared/RelevoProtocol
@@ -55,9 +55,9 @@ targets:
         UIApplicationSceneManifest:
           UIApplicationSupportsMultipleScenes: false
         UISupportedInterfaceOrientations: [UIInterfaceOrientationPortrait, UIInterfaceOrientationLandscapeLeft, UIInterfaceOrientationLandscapeRight]
-        NSLocalNetworkUsageDescription: Relevo busca tu Mac en la red local para que puedas seguir y controlar tus agentes desde el iPhone.
+        NSLocalNetworkUsageDescription: Relevo looks for your Mac on the local network so you can follow and control your agents from your iPhone.
         NSBonjourServices: [_relevo._tcp]
-        NSCameraUsageDescription: La cámara se usa solo para escanear el código de emparejamiento que muestra Relevo en tu Mac.
+        NSCameraUsageDescription: The camera is only used to scan the pairing code that Relevo shows on your Mac.
         ITSAppUsesNonExemptEncryption: false
         NSSupportsLiveActivities: true
         NSSupportsLiveActivitiesFrequentUpdates: true

@@ -25,25 +25,26 @@ extension RemoteAccount {
     }
 
     func modelName(_ id: String?) -> String {
-        model(id)?.name ?? ((id?.isEmpty ?? true) ? "Predeterminado" : id!)
+        model(id)?.name ?? ((id?.isEmpty ?? true) ? String(localized: "Default") : id!)
     }
 
-    /// For tight spots: "Predeterminado (Opus 5.5)" → "Opus 5.5".
+    /// For tight spots: "Default (Opus 5.5)" → "Opus 5.5". The host names it in its own language: English hosts
+    /// write "Default (…)", Spanish ones «Predeterminado (…)».
     func shortModelName(_ id: String?) -> String {
         let name = modelName(id)
-        if name.hasPrefix("Predeterminado ("), name.hasSuffix(")") {
-            return String(name.dropFirst("Predeterminado (".count).dropLast())
+        for prefix in ["Default (", "Predeterminado ("] where name.hasPrefix(prefix) && name.hasSuffix(")") {
+            return String(name.dropFirst(prefix.count).dropLast())
         }
         return name
     }
 
-    /// Short status shown next to the name in pickers ("agotada", "sin sesión"…).
+    /// Short status shown next to the name in pickers ("exhausted", "not signed in"…).
     var availabilityNote: String? {
         guard let s = status else { return nil }
-        if s.loggedIn == false { return "sin sesión" }
-        if s.noPlan { return "plan sin acceso" }
-        if s.exhausted { return "agotada" }
-        if !s.windows.isEmpty { return "\(Int(s.maxPercent.rounded())) % usado" }
+        if s.loggedIn == false { return String(localized: "not signed in") }
+        if s.noPlan { return String(localized: "plan without access") }
+        if s.exhausted { return String(localized: "exhausted") }
+        if !s.windows.isEmpty { return String(localized: "\(Int(s.maxPercent.rounded()))% used") }
         return nil
     }
 }
@@ -59,10 +60,10 @@ extension RemoteWindow {
 extension RemoteMode {
     var label: String {
         switch self {
-        case .ask: "Pedir permiso"
-        case .autoEdit: "Auto-editar"
-        case .full: "Acceso total"
-        case .plan: "Solo planificar"
+        case .ask: String(localized: "Ask permission")
+        case .autoEdit: String(localized: "Auto-edit")
+        case .full: String(localized: "Full access")
+        case .plan: String(localized: "Plan only")
         }
     }
 
@@ -77,10 +78,10 @@ extension RemoteMode {
 
     var help: String {
         switch self {
-        case .ask: "El agente pide aprobación antes de ejecutar comandos o editar."
-        case .autoEdit: "Edita ficheros sin preguntar; pide permiso para comandos."
-        case .full: "Sin confirmaciones. Úsalo solo en proyectos de confianza."
-        case .plan: "Solo lectura: analiza y propone un plan sin tocar nada."
+        case .ask: String(localized: "The agent asks for approval before running commands or editing.")
+        case .autoEdit: String(localized: "Edits files without asking; asks permission for commands.")
+        case .full: String(localized: "No confirmations. Use it only in projects you trust.")
+        case .plan: String(localized: "Read-only: analyses and proposes a plan without touching anything.")
         }
     }
 }
@@ -88,31 +89,31 @@ extension RemoteMode {
 enum EffortLabel {
     static func name(_ effort: String) -> String {
         switch effort.lowercased() {
-        case "none": "Sin razonamiento"
-        case "minimal": "Mínimo"
-        case "low": "Bajo"
-        case "medium": "Medio"
-        case "high": "Alto"
-        case "xhigh": "Muy alto"
-        case "max": "Máximo"
+        case "none": String(localized: "No reasoning")
+        case "minimal": String(localized: "Minimal")
+        case "low": String(localized: "Low")
+        case "medium": String(localized: "Medium")
+        case "high": String(localized: "High")
+        case "xhigh": String(localized: "Very high")
+        case "max": String(localized: "Maximum")
         case "ultra": "Ultra"
-        case "disabled": "Desactivado"
-        case "enabled": "Activado"
+        case "disabled": String(localized: "Off")
+        case "enabled": String(localized: "On")
         default: effort.capitalized
         }
     }
 }
 
 enum ResetFormatter {
-    /// "a las 19:16", "mañana 0:59", "jue 1:00"…
+    /// "at 19:16", "tomorrow 0:59", "Thu 1:00"…
     static func string(_ date: Date?) -> String? {
         guard let date else { return nil }
         let interval = date.timeIntervalSinceNow
-        if interval <= 0 { return "ya disponible" }
+        if interval <= 0 { return String(localized: "available now") }
         let calendar = Calendar.current
         let time = date.formatted(date: .omitted, time: .shortened)
-        if calendar.isDateInToday(date) { return "a las \(time)" }
-        if calendar.isDateInTomorrow(date) { return "mañana \(time)" }
+        if calendar.isDateInToday(date) { return String(localized: "at \(time)") }
+        if calendar.isDateInTomorrow(date) { return String(localized: "tomorrow \(time)") }
         if interval < 7 * 86_400 { return date.formatted(.dateTime.weekday(.abbreviated)) + " " + time }
         return date.formatted(date: .abbreviated, time: .shortened)
     }

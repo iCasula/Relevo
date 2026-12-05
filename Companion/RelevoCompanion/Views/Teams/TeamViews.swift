@@ -23,7 +23,7 @@ extension RemoteTeamMember.Task {
     }
 }
 
-/// "Orq." / "Ejecutor 1" with the role's icon and colour.
+/// "Orchestrator" / "Executor 1" with the role's icon and colour.
 struct RoleChip: View {
     let role: RemoteTeamRole
     let name: String
@@ -77,7 +77,7 @@ struct AgentMessageRow: View {
             HStack(spacing: 5) {
                 Image(systemName: outgoing ? "arrow.up.right" : sender.role.symbol)
                     .foregroundStyle(sender.role.color)
-                if outgoing { Text("Para") }
+                if outgoing { Text("To") }
                 Text(sender.name)
                     .fontWeight(.semibold)
                     .foregroundStyle(.primary)
@@ -88,7 +88,7 @@ struct AgentMessageRow: View {
                 Spacer(minLength: 4)
                 if let id = sender.threadId, id != currentThread {
                     NavigationLink(value: id) {
-                        Text("Ver hilo")
+                        Text("View thread")
                     }
                     .font(.caption.weight(.medium))
                 }
@@ -124,7 +124,7 @@ struct AgentMessageRow: View {
             guard isLong else { return }
             withAnimation(.snappy(duration: 0.2)) { toggle(item.id) }
         }
-        .accessibilityAction(named: isExpanded ? "Plegar" : "Desplegar") { if isLong { toggle(item.id) } }
+        .accessibilityAction(named: isExpanded ? "Collapse" : "Expand") { if isLong { toggle(item.id) } }
     }
 
     /// The opening lines without tags or markdown marks.
@@ -155,9 +155,9 @@ struct TeamStrip: View {
             HStack(spacing: 6) {
                 Button(action: showTeam) {
                     HStack(spacing: 5) {
-                        Label(team.isPaused ? "En pausa" : "Equipo", systemImage: team.isPaused ? "pause.circle.fill" : "person.3.sequence")
+                        Label(team.isPaused ? "Paused" : "Team", systemImage: team.isPaused ? "pause.circle.fill" : "person.3.sequence")
                         if let held = team.heldList?.count, held > 0 {
-                            Text("· \(held) retenidos")
+                            Text("· \(held) held")
                                 .foregroundStyle(.orange)
                         }
                         if let count = team.milestones?.count, count > 0 {
@@ -173,7 +173,7 @@ struct TeamStrip: View {
                 // The orchestrator's open requests to you, from any other thread of the team.
                 if client.pinsAsks, let asks = team.asks, !asks.isEmpty, let lead = team.lead, lead.threadId != currentThread {
                     NavigationLink(value: lead.threadId) {
-                        Label("Te pide · \(asks.count)", systemImage: "pin.fill")
+                        Label("Asks you · \(asks.count)", systemImage: "pin.fill")
                             .font(.caption.weight(.semibold))
                             .foregroundStyle(.orange)
                             .padding(.horizontal, 9)
@@ -226,7 +226,7 @@ struct TeamSheet: View {
         NavigationStack {
             List {
                 if let team {
-                    Section("Objetivo") {
+                    Section("Goal") {
                         Text(team.goal)
                             .font(.callout)
                             .textSelection(.enabled)
@@ -244,12 +244,12 @@ struct TeamSheet: View {
                         }
                     } header: {
                         HStack {
-                            Text("Agentes")
+                            Text("Agents")
                             Spacer()
-                            if let total = TeamSpend.total(team) { Text("\(total) hoy").textCase(nil) }
+                            if let total = TeamSpend.total(team) { Text("\(total) today").textCase(nil) }
                         }
                     } footer: {
-                        Text("Cambia nombres, modelos o el plan si se acaba la cuota desde Relevo en el ordenador.")
+                        Text("Change names, models or the plan for when the quota runs out from Relevo on the computer.")
                     }
                     if let held = team.heldList, !held.isEmpty {
                         HeldSection(team: team, held: held, client: client)
@@ -261,27 +261,27 @@ struct TeamSheet: View {
                     }
                     Section {
                         if team.isPaused {
-                            Button("Reanudar el equipo", systemImage: "play.fill") { client.send(.teamAction(teamId: team.id, action: "resume")) }
+                            Button("Resume the team", systemImage: "play.fill") { client.send(.teamAction(teamId: team.id, action: "resume")) }
                             if let held = team.held, held > 0 {
-                                Text(held == 1 ? "1 mensaje entre agentes espera" : "\(held) mensajes entre agentes esperan")
+                                Text(held == 1 ? "1 message between agents is waiting" : "\(held) messages between agents are waiting")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
                         } else {
-                            Button("Pausar el equipo", systemImage: "pause.fill") { client.send(.teamAction(teamId: team.id, action: "pause")) }
+                            Button("Pause the team", systemImage: "pause.fill") { client.send(.teamAction(teamId: team.id, action: "pause")) }
                         }
                     } footer: {
-                        Text("En pausa, los mensajes entre agentes esperan; lo que cada uno está haciendo termina.")
+                        Text("While paused, messages between agents wait; whatever each one is doing finishes.")
                     }
                     .disabled(!client.isConnected)
                 } else {
-                    ContentUnavailableView("El equipo ya no existe", systemImage: "person.3")
+                    ContentUnavailableView("The team no longer exists", systemImage: "person.3")
                 }
             }
-            .navigationTitle("Equipo")
+            .navigationTitle("Team")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .confirmationAction) { Button("Listo") { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
             }
         }
     }
@@ -333,28 +333,28 @@ private struct MilestonesSection: View {
                 .buttonStyle(.plain)
                 .disabled(!client.isConnected)
                 .swipeActions {
-                    Button("Quitar", systemImage: "trash", role: .destructive) {
+                    Button("Remove", systemImage: "trash", role: .destructive) {
                         client.send(.teamMemory(teamId: team.id, kind: "milestone", add: nil, remove: String(milestone.id), toggle: nil))
                     }
                 }
             }
             HStack {
-                TextField("Añadir un hito", text: $draft, axis: .vertical)
+                TextField("Add a milestone", text: $draft, axis: .vertical)
                     .lineLimit(1...3)
                     .submitLabel(.done)
                     .onSubmit(add)
-                Button("Añadir", systemImage: "plus.circle.fill", action: add)
+                Button("Add", systemImage: "plus.circle.fill", action: add)
                     .labelStyle(.iconOnly)
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !client.isConnected)
             }
         } header: {
             HStack {
-                Text("Hitos")
+                Text("Milestones")
                 Spacer()
                 if !list.isEmpty { Text("\(team.milestonesDone)/\(list.count)").textCase(nil) }
             }
         } footer: {
-            Text("Los pasos hacia el objetivo. El orquestador los escribe y marca los conseguidos; toca uno para cambiarlo tú.")
+            Text("The steps towards the goal. The orchestrator writes them and marks the ones reached; tap one to change it yourself.")
         }
     }
 
@@ -388,9 +388,9 @@ private struct HeldSection: View {
                         .font(.callout)
                         .lineLimit(6)
                     HStack {
-                        Button("Enviar", systemImage: "paperplane") { client.send(.teamHeld(teamId: team.id, id: message.id, action: "send")) }
+                        Button("Send", systemImage: "paperplane") { client.send(.teamHeld(teamId: team.id, id: message.id, action: "send")) }
                             .buttonStyle(.borderedProminent)
-                        Button("Descartar", systemImage: "trash", role: .destructive) { client.send(.teamHeld(teamId: team.id, id: message.id, action: "discard")) }
+                        Button("Discard", systemImage: "trash", role: .destructive) { client.send(.teamHeld(teamId: team.id, id: message.id, action: "discard")) }
                             .buttonStyle(.bordered)
                     }
                     .controlSize(.small)
@@ -399,10 +399,10 @@ private struct HeldSection: View {
                 .padding(.vertical, 2)
             }
         } header: {
-            Label("Retenidos (\(held.count))", systemImage: "pause.circle")
+            Label("Held (\(held.count))", systemImage: "pause.circle")
                 .foregroundStyle(.orange)
         } footer: {
-            Text("No se entregaron porque el equipo estaba en pausa. Si descartas una orden, el orquestador se entera.")
+            Text("They weren't delivered because the team was paused. If you discard an order, the orchestrator is told.")
         }
     }
 }
@@ -414,7 +414,7 @@ private struct FindingsSection: View {
     let client: CompanionClient
 
     var body: some View {
-        Section("Investigado") {
+        Section("Researched") {
             ForEach(findings.reversed()) { finding in
                 DisclosureGroup {
                     VStack(alignment: .leading, spacing: 6) {
@@ -442,7 +442,7 @@ private struct FindingsSection: View {
                     }
                 }
                 .swipeActions {
-                    Button("Quitar", systemImage: "trash", role: .destructive) {
+                    Button("Remove", systemImage: "trash", role: .destructive) {
                         client.send(.teamMemory(teamId: team.id, kind: "finding", add: nil, remove: String(finding.id), toggle: nil))
                     }
                 }
@@ -468,31 +468,31 @@ private struct DecisionsSection: View {
                         Text(decision.text)
                             .font(.callout)
                             .textSelection(.enabled)
-                        Text(decision.by == "usuario" ? "Tú" : decision.by ?? "")
+                        Text(decision.by == "usuario" || decision.by == "user" ? String(localized: "You") : decision.by ?? "")
                             .font(.caption2)
                             .foregroundStyle(.tertiary)
                     }
                 }
                 .swipeActions {
-                    Button("Retirar", systemImage: "trash", role: .destructive) {
+                    Button("Withdraw", systemImage: "trash", role: .destructive) {
                         client.send(.teamDecisions(teamId: team.id, add: nil, remove: String(decision.id)))
                     }
                     .disabled(!client.isConnected)
                 }
             }
             HStack {
-                TextField("Añadir una decisión", text: $draft, axis: .vertical)
+                TextField("Add a decision", text: $draft, axis: .vertical)
                     .lineLimit(1...3)
                     .submitLabel(.done)
                     .onSubmit(add)
-                Button("Añadir", systemImage: "plus.circle.fill", action: add)
+                Button("Add", systemImage: "plus.circle.fill", action: add)
                     .labelStyle(.iconOnly)
                     .disabled(draft.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty || !client.isConnected)
             }
         } header: {
-            Text("Decisiones")
+            Text("Decisions")
         } footer: {
-            Text("Lo que ya está decidido. Relevo se lo recuerda a cada agente, también cuando empieza una sesión nueva o cambia de proveedor.")
+            Text("What has already been decided. Relevo reminds every agent of it, also when one starts a new session or switches provider.")
         }
     }
 
@@ -535,7 +535,7 @@ private struct MemberRow: View {
                         .lineLimit(2)
                 }
                 if let spend = TeamSpend.text(member.today) {
-                    Text("Hoy: \(spend)")
+                    Text("Today: \(spend)")
                         .font(.caption2.monospacedDigit())
                         .foregroundStyle(.tertiary)
                 }

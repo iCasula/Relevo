@@ -9,13 +9,13 @@ final class AntigravityProvider: Provider {
     let info = ProviderInfo(
         displayName: "Gemini", shortName: "Gemini", agentName: "Antigravity",
         symbol: "sparkle", tint: Color(red: 0.27, green: 0.52, blue: 0.96),
-        auth: .cliLogin(help: "Abre Terminal con Antigravity CLI (`agy`) para iniciar sesión con tu cuenta de Google."),
+        auth: .cliLogin(help: String(localized: "Opens Terminal with Antigravity CLI (`agy`) to sign in with your Google account.")),
         // agy keeps its login in the keychain under a fixed name; with its own HOME it can't see it,
         // so a second (e.g. personal) login stays inside this folder.
-        isolation: IsolationSpec(label: "Carpeta aislada para agy (HOME propio)") { dir, env in
+        isolation: IsolationSpec(label: String(localized: "Isolated folder for agy (its own HOME)")) { dir, env in
             for (k, v) in AntigravityHome.prepare(dir) { env[k] = v }
         },
-        missingBinaryHelp: "No encuentro Antigravity CLI (`agy`). Instala Antigravity desde https://antigravity.google."
+        missingBinaryHelp: String(localized: "Can't find Antigravity CLI (`agy`). Install Antigravity from https://antigravity.google.")
     )
 
     var fallbackModels: [ModelOption] {
@@ -58,9 +58,9 @@ final class AntigravityProvider: Provider {
     /// an expired token at once corrupt the saved login.
     @MainActor func probe(_ account: Account) async -> AccountProbe {
         guard let launch = Binaries.launch(for: account) else {
-            return AccountProbe(status: AccountStatus(error: "Antigravity CLI (`agy`) no encontrada"))
+            return AccountProbe(status: AccountStatus(error: String(localized: "Antigravity CLI (`agy`) not found")))
         }
-        let signedOut = AccountProbe(status: AccountStatus(loggedIn: false, error: "Inicia sesión en Antigravity"))
+        let signedOut = AccountProbe(status: AccountStatus(loggedIn: false, error: String(localized: "Sign in to Antigravity")))
         let home = AntigravityRuns.home(of: launch)
         guard case .output(let usageOut, let usageErr) = await AntigravityRuns.background(account, launch, ["-p=/usage"]) else {
             return signedOut
@@ -72,7 +72,7 @@ final class AntigravityProvider: Provider {
             if err.lowercased().contains("sign in") || err.lowercased().contains("not logged") || LimitDetector.isAuth(err) {
                 return signedOut
             }
-            status.error = err.isEmpty ? "No se pudo leer el uso" : String(err.suffix(200))
+            status.error = err.isEmpty ? String(localized: "Couldn't read the usage") : String(err.suffix(200))
         }
         var list: [ModelOption] = []
         if case .output(let modelsOut, _) = await AntigravityRuns.background(account, launch, ["models"]) {
@@ -85,7 +85,7 @@ final class AntigravityProvider: Provider {
         guard let launch = Binaries.launch(for: account) else { store.flash(info.missingBinaryHelp); return }
         let isolated = account.configDir?.isEmpty == false
         TerminalLauncher.run(Binaries.commandLine(launch, extraArgs: []),
-                             title: "Iniciar sesión en Antigravity (Gemini)\(isolated ? " · cuenta aislada de Relevo; tu agy de siempre no se toca. Abre con ⌘-clic el enlace que muestra" : ""). Cuando veas el prompt, sal con /exit o Ctrl+C.")
+                             title: String(localized: "Sign in to Antigravity (Gemini)\(isolated ? String(localized: " · account isolated by Relevo; your usual agy isn't touched. ⌘-click the link it shows to open it") : ""). When you see the prompt, exit with /exit or Ctrl+C."))
     }
 
     /// Account email from the local session file (`id_token_email`, or the email claim of `id_token`).

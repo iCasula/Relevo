@@ -54,10 +54,10 @@ struct TurnUsageFooter: View {
                 }
                 if usage.hasTokens {
                     Text("\(TokenFormat.short(t.total)) tokens")
-                    if let share = t.cacheShare, t.prompt > 0 { Text("\(TokenFormat.percent(share)) caché") }
+                    if let share = t.cacheShare, t.prompt > 0 { Text("\(TokenFormat.percent(share)) cache") }
                     if let cost = usage.cost { Text((usage.costEstimated ? "≈ " : "") + TokenFormat.usd(cost)) }
                 } else if let context = usage.context {
-                    Text("contexto \(TokenFormat.short(context))")
+                    Text("context \(TokenFormat.short(context))")
                 }
             }
             .font(.caption2.monospacedDigit())
@@ -65,7 +65,7 @@ struct TurnUsageFooter: View {
             .contentShape(Rectangle())
         }
         .buttonStyle(.plain)
-        .help("Consumo de este turno")
+        .help("This turn's usage")
         .popover(isPresented: $showDetail, arrowEdge: .bottom) {
             TurnUsageDetail(usage: usage)
         }
@@ -79,13 +79,13 @@ struct TurnUsageDetail: View {
     var body: some View {
         let t = usage.tokens
         VStack(alignment: .leading, spacing: 12) {
-            Text("Consumo del turno").font(.headline)
+            Text("Turn usage").font(.headline)
             if let kind = usage.switchKind {
                 VStack(alignment: .leading, spacing: 4) {
                     Label(kind.label, systemImage: kind.symbol).font(.subheadline.weight(.semibold)).foregroundStyle(.orange)
                     if let detail = usage.switchDetail { Text(detail).font(.caption).foregroundStyle(.secondary) }
                     if let overhead = usage.overhead {
-                        Text("Re-procesó ≈ \(TokenFormat.short(overhead)) tokens que, sin el cambio, se habrían leído de caché"
+                        Text(String(localized: "Reprocessed ≈ \(TokenFormat.short(overhead)) tokens that, without the switch, would have been read from cache")
                              + (usage.overheadCost.map { " (≈ \(TokenFormat.usd($0)))" } ?? "") + ".")
                             .font(.caption)
                             .fixedSize(horizontal: false, vertical: true)
@@ -95,18 +95,18 @@ struct TurnUsageDetail: View {
             }
             if usage.hasTokens {
                 Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 4) {
-                    row("Entrada sin caché", t.input)
-                    row("Leída de caché", t.cacheRead)
-                    row("Escrita en caché", t.cacheWrite)
-                    row("Salida", t.output)
-                    if t.reasoning > 0 { row("  de ella, razonamiento", t.reasoning) }
+                    row(String(localized: "Uncached input"), t.input)
+                    row(String(localized: "Cache read"), t.cacheRead)
+                    row(String(localized: "Cache write"), t.cacheWrite)
+                    row(String(localized: "Output"), t.output)
+                    if t.reasoning > 0 { row(String(localized: "  of which reasoning"), t.reasoning) }
                     Divider().gridCellUnsizedAxes(.horizontal)
                     row("Total", t.total, bold: true)
                 }
                 .font(.callout.monospacedDigit())
                 if usage.parts.count > 1 {
                     VStack(alignment: .leading, spacing: 2) {
-                        Text("Por modelo").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
+                        Text("By model").font(.caption.weight(.semibold)).foregroundStyle(.secondary)
                         ForEach(usage.parts, id: \.self) { part in
                             Text("\(ModelNames.display(part.model ?? "?", account: nil, store: store)): \(TokenFormat.short(part.total))")
                                 .font(.caption.monospacedDigit())
@@ -116,20 +116,20 @@ struct TurnUsageDetail: View {
             }
             VStack(alignment: .leading, spacing: 3) {
                 if let cost = usage.cost {
-                    Text((usage.paid ? "Gasto" : "Coste equivalente en API") + ": " + (usage.costEstimated ? "≈ " : "") + TokenFormat.usd(cost))
+                    Text((usage.paid ? String(localized: "Spend") : String(localized: "API-equivalent cost")) + ": " + (usage.costEstimated ? "≈ " : "") + TokenFormat.usd(cost))
                         .font(.callout.weight(.medium))
-                    Text(usage.paid ? "Pago por uso: estimado con los precios de lista." :
-                            usage.costEstimated ? "Estimado con los precios de lista; tu suscripción no cobra por token." :
-                            "Calculado por el propio CLI a precios de lista; tu suscripción no cobra por token.")
+                    Text(usage.paid ? "Pay-per-use: estimated with list prices." :
+                            usage.costEstimated ? "Estimated with list prices; your subscription doesn't charge per token." :
+                            "Calculated by the CLI itself at list prices; your subscription doesn't charge per token.")
                         .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                 }
                 if let context = usage.context {
-                    let window = usage.contextWindow.map { " de \(TokenFormat.short($0))" } ?? ""
-                    Text("Contexto al terminar: \(TokenFormat.short(context))\(window)").font(.caption).foregroundStyle(.secondary)
+                    let window = usage.contextWindow.map { String(localized: " of \(TokenFormat.short($0))") } ?? ""
+                    Text("Context at the end: \(TokenFormat.short(context))\(window)").font(.caption).foregroundStyle(.secondary)
                 }
                 HStack(spacing: 10) {
                     if let ms = usage.durationMs { Text(TokenFormat.duration(Double(ms) / 1000)) }
-                    if usage.tools > 0 { Text(usage.tools == 1 ? "1 herramienta" : "\(usage.tools) herramientas") }
+                    if usage.tools > 0 { Text(usage.tools == 1 ? "1 tool" : "\(usage.tools) tools") }
                 }
                 .font(.caption).foregroundStyle(.secondary)
             }
@@ -158,32 +158,32 @@ struct ThreadUsageButton: View {
         Button {
             show.toggle()
         } label: {
-            Label("Consumo", systemImage: "chart.bar.xaxis")
+            Label("Usage", systemImage: "chart.bar.xaxis")
         }
-        .help("Tokens y coste de este hilo")
+        .help("Tokens and cost of this thread")
         .popover(isPresented: $show, arrowEdge: .bottom) {
             let report = UsageAnalytics.build(store.trace.usageRecords(since: nil, thread: thread.id), store: store)
             VStack(alignment: .leading, spacing: 12) {
-                Text("Consumo del hilo").font(.headline)
+                Text("Thread usage").font(.headline)
                 if let context = runtime.context {
                     VStack(alignment: .leading, spacing: 4) {
                         let window = runtime.contextWindow ?? 0
-                        Text("Contexto: \(TokenFormat.short(context))" + (window > 0 ? " de \(TokenFormat.short(window))" : ""))
+                        Text(String(localized: "Context: \(TokenFormat.short(context))") + (window > 0 ? String(localized: " of \(TokenFormat.short(window))") : ""))
                             .font(.callout)
                         if window > 0 { ProgressView(value: min(1, Double(context) / Double(window))) }
                     }
                 }
                 if report.isEmpty {
-                    Text("Aún no hay turnos con datos de tokens en este hilo.").font(.callout).foregroundStyle(.secondary)
+                    Text("No turns with token data in this thread yet.").font(.callout).foregroundStyle(.secondary)
                 } else {
                     Grid(alignment: .leading, horizontalSpacing: 14, verticalSpacing: 4) {
-                        GridRow { Text("Turnos").foregroundStyle(.secondary); Text("\(report.turns)") }
+                        GridRow { Text("Turns").foregroundStyle(.secondary); Text("\(report.turns)") }
                         GridRow { Text("Tokens").foregroundStyle(.secondary); Text(TokenFormat.short(report.tokens.total)) }
-                        GridRow { Text("Leído de caché").foregroundStyle(.secondary); Text(report.tokens.cacheShare.map(TokenFormat.percent) ?? "—") }
-                        GridRow { Text("Coste (equiv. API)").foregroundStyle(.secondary); Text("≈ " + TokenFormat.usd(report.cost)) }
+                        GridRow { Text("Read from cache").foregroundStyle(.secondary); Text(report.tokens.cacheShare.map(TokenFormat.percent) ?? "—") }
+                        GridRow { Text("Cost (API equiv.)").foregroundStyle(.secondary); Text("≈ " + TokenFormat.usd(report.cost)) }
                         if report.switchOverhead > 0 {
                             GridRow {
-                                Text("Por cambios").foregroundStyle(.secondary)
+                                Text("From switches").foregroundStyle(.secondary)
                                 Text("\(report.switches.count) · \(TokenFormat.short(report.switchOverhead)) · \(TokenFormat.usd(report.switchCost))")
                                     .foregroundStyle(.orange)
                             }
@@ -202,7 +202,7 @@ struct ThreadUsageButton: View {
                         }
                     }
                 }
-                Button("Abrir estadísticas de consumo") {
+                Button("Open usage statistics") {
                     show = false
                     openWindow(id: "usage")
                 }

@@ -1,7 +1,7 @@
 import SwiftUI
 import AppKit
 
-/// Settings › Integraciones: window capture and the MCP server for outside agents.
+/// Settings › Integrations: window capture and the MCP server for outside agents.
 struct IntegrationsSettings: View {
     @Environment(AppStore.self) private var store
     @State private var showToken = false
@@ -10,63 +10,63 @@ struct IntegrationsSettings: View {
     var body: some View {
         Form {
             Section {
-                Toggle("Capturar ventanas con \(WindowCapture.shortcutLabel)", isOn: binding(\.captureEnabled))
-                Toggle("Incluir el texto y los controles de la ventana", isOn: binding(\.captureIncludeText))
+                Toggle("Capture windows with \(WindowCapture.shortcutLabel)", isOn: binding(\.captureEnabled))
+                Toggle("Include the window's text and controls", isOn: binding(\.captureIncludeText))
                     .disabled(!store.settings.captureEnabled)
                 HStack {
-                    Button("Capturar ahora") { WindowCapture.captureIntoDraft(store: store) }
-                    Button("Abrir carpeta de capturas") {
+                    Button("Capture now") { WindowCapture.captureIntoDraft(store: store) }
+                    Button("Open captures folder") {
                         try? FileManager.default.createDirectory(at: WindowCapture.folder, withIntermediateDirectories: true)
                         NSWorkspace.shared.open(WindowCapture.folder)
                     }
                 }
-                Text("Con el atajo, Relevo captura la ventana que tienes delante (el simulador, el navegador…) y la añade al mensaje que estás escribiendo. Con el texto incluido, el agente sabe qué es cada botón y dónde está. Pide permiso de Grabación de pantalla y, para el texto, de Accesibilidad.")
+                Text("With the shortcut, Relevo captures the window in front of you (the simulator, the browser…) and adds it to the message you're writing. With the text included, the agent knows what each button is and where it is. It asks for Screen Recording permission and, for the text, Accessibility.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } header: {
-                Text("Captura de ventana")
+                Text("Window capture")
             }
 
             Section {
-                Toggle("Permitir que agentes externos usen Relevo (MCP)", isOn: binding(\.mcpEnabled))
-                Picker("Acceso", selection: binding(\.mcpFullAccess)) {
-                    Text("Solo lectura: proyectos, hilos, consumo y cuentas").tag(false)
-                    Text("Completo: también crear hilos, escribir, detener y relevar").tag(true)
+                Toggle("Let external agents use Relevo (MCP)", isOn: binding(\.mcpEnabled))
+                Picker("Access", selection: binding(\.mcpFullAccess)) {
+                    Text("Read-only: projects, threads, usage and accounts").tag(false)
+                    Text("Full: also create threads, write, stop and hand over").tag(true)
                 }
                 .disabled(!store.settings.mcpEnabled)
-                LabeledContent("Dirección", value: MCPServer.shared.url)
+                LabeledContent("Address", value: MCPServer.shared.url)
                 if let error = MCPServer.shared.lastError, store.settings.mcpEnabled {
                     Label(error, systemImage: "exclamationmark.triangle").foregroundStyle(.orange).font(.caption)
                 }
-                LabeledContent("Conectar") {
+                LabeledContent("Connect") {
                     HStack {
-                        Button("Copiar para Claude Code") { copy(claudeCommand) }
-                            .help("Comando claude mcp add con la dirección y el token")
-                        Button("Copiar para Codex") { copy(codexConfig) }
-                            .help("Bloque para ~/.codex/config.toml; el token va en la variable RELEVO_MCP_TOKEN")
+                        Button("Copy for Claude Code") { copy(claudeCommand) }
+                            .help("claude mcp add command with the address and the token")
+                        Button("Copy for Codex") { copy(codexConfig) }
+                            .help("Block for ~/.codex/config.toml; the token goes in the RELEVO_MCP_TOKEN variable")
                     }
                 }
                 .disabled(!store.settings.mcpEnabled)
                 LabeledContent("Token") {
                     HStack {
-                        Button(showToken ? "Ocultar" : "Mostrar") {
+                        Button(showToken ? "Hide" : "Show") {
                             if !showToken { token = MCPServer.shared.token }
                             showToken.toggle()
                         }
-                        Button("Nuevo token") {
+                        Button("New token") {
                             token = MCPServer.shared.regenerateToken()
                             showToken = true
                         }
-                        .help("Los agentes ya conectados dejan de tener acceso")
+                        .help("Agents that are already connected lose access")
                     }
                 }
                 .disabled(!store.settings.mcpEnabled)
                 if showToken {
                     Text(token).font(.caption.monospaced()).textSelection(.enabled)
                 }
-                Text("Un Claude Code o un Codex en tu terminal pueden ver tus hilos y, con acceso completo, lanzarlos y dirigirlos. Solo escucha en este Mac (127.0.0.1) y pide el token; con «Nuevo token» los agentes ya conectados dejan de tener acceso.")
+                Text("A Claude Code or Codex in your terminal can see your threads and, with full access, start and steer them. It only listens on this Mac (127.0.0.1) and asks for the token; with “New token”, agents that are already connected lose access.")
                     .font(.caption).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
             } header: {
-                Text("Agentes externos (MCP)")
+                Text("External agents (MCP)")
             }
         }
         .formStyle(.grouped)
@@ -88,7 +88,7 @@ struct IntegrationsSettings: View {
     private func copy(_ text: String) {
         NSPasteboard.general.clearContents()
         NSPasteboard.general.setString(text, forType: .string)
-        store.flash("Copiado")
+        store.flash(String(localized: "Copied"))
     }
 
     private func binding<T>(_ key: WritableKeyPath<AppSettings, T>) -> Binding<T> {

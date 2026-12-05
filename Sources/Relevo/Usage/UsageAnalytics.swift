@@ -6,10 +6,10 @@ enum UsagePeriod: String, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .today: return "Hoy"
-        case .week: return "7 días"
-        case .month: return "30 días"
-        case .all: return "Todo"
+        case .today: return String(localized: "Today")
+        case .week: return String(localized: "7 days")
+        case .month: return String(localized: "30 days")
+        case .all: return String(localized: "All")
         }
     }
 
@@ -234,16 +234,16 @@ enum UsageAnalytics {
         if r.cost > 0, r.switchCost / r.cost >= 0.03 {
             let worst = r.switchSummary.first
             out.append(Insight(id: "switch", symbol: "arrow.triangle.swap",
-                               title: "Los cambios de modelo o proveedor suponen el \(TokenFormat.percent(r.switchCost / r.cost)) del coste",
-                               detail: "\(r.switches.count) cambios re-procesaron \(TokenFormat.short(r.switchOverhead)) tokens sin caché (≈ \(TokenFormat.usd(r.switchCost)))"
-                                   + (worst.map { ", sobre todo «\($0.kind.label.lowercased())»" } ?? "")
-                                   + ". Cambia al empezar un tema nuevo, no a mitad de uno largo."))
+                               title: String(localized: "Model or provider switches make up \(TokenFormat.percent(r.switchCost / r.cost)) of the cost"),
+                               detail: String(localized: "\(r.switches.count) switches re-processed \(TokenFormat.short(r.switchOverhead)) tokens without cache (≈ \(TokenFormat.usd(r.switchCost)))")
+                                   + (worst.map { String(localized: ", mostly “\($0.kind.label.lowercased())”") } ?? "")
+                                   + String(localized: ". Switch when you start a new topic, not halfway through a long one.")))
         }
         if r.notWorthSwitching > 0 {
             out.append(Insight(id: "notworth", symbol: "scalemass",
-                               title: "\(r.notWorthSwitching) tareas sencillas a mitad de hilos largos: bajar de modelo no compensaba",
-                               detail: "Por tokens habrías ahorrado \(TokenFormat.usd(r.notWorthNaiveSavings)), pero re-procesar el contexto en el otro modelo (y luego volver) costaba más. "
-                                   + "Para preguntas sueltas, mejor un hilo nuevo con un modelo barato."))
+                               title: String(localized: "\(r.notWorthSwitching) simple tasks halfway through long threads: a cheaper model wasn't worth it"),
+                               detail: String(localized: "By tokens you'd have saved \(TokenFormat.usd(r.notWorthNaiveSavings)), but re-processing the context on the other model (and then going back) cost more. ")
+                                   + String(localized: "For one-off questions, a new thread with a cheap model is better.")))
         }
         // Long conversations: every message pays for reading the whole context again (even cached).
         var lastByThread: [UUID: UsageRecord] = [:]
@@ -253,11 +253,11 @@ enum UsageAnalytics {
             guard let kind = store.account(rec.accountId)?.kind ?? ProviderRegistry.find(rec.provider)?.kind,
                   let p = pricing.price(provider: kind, model: rec.model, name: rec.modelName), let context = rec.context else { continue }
             let perTurn = Double(context) * p.read / 1_000_000
-            let title = store.threads.first { $0.id == rec.threadId }?.title ?? "un hilo"
+            let title = store.threads.first { $0.id == rec.threadId }?.title ?? String(localized: "a thread")
             out.append(Insight(id: "context-\(rec.threadId)", symbol: "text.word.spacing",
-                               title: "«\(title)» lleva \(TokenFormat.short(context)) tokens de contexto",
-                               detail: "Cada mensaje cuesta ≈ \(TokenFormat.usd(perTurn)) solo en releerlo (aunque esté en caché), y más por cada petición del agente. "
-                                   + "Compactar el contexto o seguir en un hilo nuevo con el traspaso lo abarata.",
+                               title: String(localized: "“\(title)” has \(TokenFormat.short(context)) tokens of context"),
+                               detail: String(localized: "Each message costs ≈ \(TokenFormat.usd(perTurn)) just to read it again (even when cached), and more for each request the agent makes. ")
+                                   + String(localized: "Compacting the context or carrying on in a new thread with the handoff makes it cheaper."),
                                threadId: rec.threadId))
         }
         // Providers whose turns barely hit the cache re-process everything on every message.
@@ -265,14 +265,14 @@ enum UsageAnalytics {
             let tokens = r.records.filter { $0.provider == p.provider }.reduce(TokenUsage()) { $0 + $1.tokens }
             if let share = tokens.cacheShare, share < 0.3, tokens.prompt > 100_000 {
                 out.append(Insight(id: "cache-\(p.provider)", symbol: "bolt.slash",
-                                   title: "\(providerName(p.provider)) apenas reutiliza caché (\(TokenFormat.percent(share)))",
-                                   detail: "Sus turnos vuelven a procesar casi todo el contexto: en hilos largos sale más caro que un proveedor con caché."))
+                                   title: String(localized: "\(providerName(p.provider)) barely reuses the cache (\(TokenFormat.percent(share)))"),
+                                   detail: String(localized: "Its turns process almost the whole context again: in long threads it costs more than a provider with caching.")))
             }
         }
         if let idle = r.switchSummary.first(where: { $0.kind == .idle }), idle.count >= 2 {
             out.append(Insight(id: "idle", symbol: "clock.badge.exclamationmark",
-                               title: "Retomar hilos tras más de una hora re-procesó \(TokenFormat.short(idle.overhead)) tokens",
-                               detail: "La caché de los proveedores caduca (en Claude Code, a la hora). Al volver a un hilo largo, el primer mensaje cuesta como empezar."))
+                               title: String(localized: "Resuming threads after more than an hour re-processed \(TokenFormat.short(idle.overhead)) tokens"),
+                               detail: String(localized: "Providers' caches expire (in Claude Code, after an hour). When you come back to a long thread, the first message costs as much as starting over.")))
         }
         return out
     }

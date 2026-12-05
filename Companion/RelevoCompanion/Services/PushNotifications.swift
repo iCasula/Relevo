@@ -102,11 +102,13 @@ final class LocalAlerts {
     private var seen: [String: [String: Double]] = UserDefaults.standard.dictionary(forKey: "localAlertsSeen") as? [String: [String: Double]] ?? [:]
 
     private static let titles = [
-        "pedir": "El orquestador te pide algo", "orquestador": "El orquestador te escribe", "guard": "Un permiso espera tu decisión", "fin": "Objetivo cumplido",
-        "pausa": "Equipo en pausa", "parado": "El equipo está parado", "presupuesto": "Presupuesto del equipo superado", "resumen": "Resumen del día del equipo", "auditoria": "Auditoría del equipo",
+        "pedir": String(localized: "The orchestrator asks you for something"), "orquestador": String(localized: "The orchestrator writes to you"),
+        "guard": String(localized: "A permission is waiting for your decision"), "fin": String(localized: "Goal reached"),
+        "pausa": String(localized: "Team paused"), "parado": String(localized: "The team has stopped"),
+        "presupuesto": String(localized: "Team budget exceeded"), "resumen": String(localized: "Daily team summary"), "auditoria": String(localized: "Team audit"),
     ]
 
-    /// The «Avisos» switch of the host each kind of attention belongs to.
+    /// The Notifications switch of the host each kind of attention belongs to.
     private static let groups = ["pedir": "pedir", "guard": "permiso", "parado": "parado", "pausa": "parado", "auditoria": "auditoria"]
 
     /// Looks at a host's snapshot and notifies what is new. `open`: the thread on screen (not notified).
@@ -116,7 +118,7 @@ final class LocalAlerts {
         // A host that knows <relevo:pedir> says when you're needed: only that and the permissions passed on to you
         // (a member's own permission goes to the orchestrator first). Older hosts: everything, as before.
         let asks = snapshot.hostFeatures?.contains("askUser") == true
-        // A host with «Avisos» switches: what you turned on there (Ajustes), and nothing else.
+        // A host with Notifications switches: what you turned on there (Settings), and nothing else.
         let kinds = snapshot.hostFeatures?.contains("notifyKinds") == true ? snapshot.hostSettings?.notify ?? [:] : nil
         let wanted: (RemoteThreadSummary) -> Bool = { thread in
             guard asks else { return true }
@@ -139,8 +141,8 @@ final class LocalAlerts {
                     mine[key] = at
                     if thread.needsApproval { mine["p|\(id)"] = at; alive.insert("p|\(id)") }
                     if !first, thread.id != open {
-                        post(title: Self.titles[attention.kind] ?? "\(who) te necesita", subtitle: thread.title,
-                             body: attention.text ?? "Ábrelo para verlo", serverId: serverId, threadId: thread.id)
+                        post(title: Self.titles[attention.kind] ?? String(localized: "\(who) needs you"), subtitle: thread.title,
+                             body: attention.text ?? String(localized: "Open it to see it"), serverId: serverId, threadId: thread.id)
                     }
                     continue
                 }
@@ -151,8 +153,8 @@ final class LocalAlerts {
                 if mine[key] == nil {
                     mine[key] = Date().timeIntervalSince1970
                     if !first, thread.id != open {
-                        post(title: "\(who) espera tu permiso", subtitle: thread.title,
-                             body: thread.preview ?? "Ábrelo para responder", serverId: serverId, threadId: thread.id)
+                        post(title: String(localized: "\(who) is waiting for your permission"), subtitle: thread.title,
+                             body: thread.preview ?? String(localized: "Open it to answer"), serverId: serverId, threadId: thread.id)
                     }
                 }
             }

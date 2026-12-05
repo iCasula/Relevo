@@ -39,7 +39,8 @@ that already did some work can be given a coordinator and become a team.
 Agents coordinate through **tags in their replies**. Relevo reads them, delivers each order to the right thread
 and keeps the records. Nothing else is needed from the agent, which is why any model can take any role.
 
-The tag names are in Spanish, like the rest of the product's interface:
+The tag names are Spanish words. They are a protocol that agents read and write, so they stay the same whatever
+language the apps are shown in:
 
 | Tag | Meaning |
 |---|---|

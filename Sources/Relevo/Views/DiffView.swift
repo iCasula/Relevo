@@ -30,7 +30,7 @@ struct DiffSheet: View {
             if loading {
                 ProgressView().frame(maxWidth: .infinity, maxHeight: .infinity)
             } else if files.isEmpty {
-                ContentUnavailableView("Sin cambios", systemImage: "checkmark.circle", description: Text("No hay diferencias en los ficheros."))
+                ContentUnavailableView("No changes", systemImage: "checkmark.circle", description: Text("No differences in the files."))
             } else {
                 HSplitView {
                     fileList.frame(minWidth: 220, idealWidth: 260, maxWidth: 360)
@@ -41,8 +41,8 @@ struct DiffSheet: View {
         }
         .frame(minWidth: 900, minHeight: 600)
         .task { await load() }
-        .confirmationDialog("¿Restaurar los ficheros a como estaban antes de este turno?", isPresented: $confirmRestore) {
-            Button("Restaurar", role: .destructive) {
+        .confirmationDialog("Restore the files to how they were before this turn?", isPresented: $confirmRestore) {
+            Button("Restore", role: .destructive) {
                 Task {
                     do {
                         if let turnItem { try await runtime.restoreBefore(turnItem) }
@@ -51,9 +51,9 @@ struct DiffSheet: View {
                 }
             }
         } message: {
-            Text("Se deshacen los cambios de este turno y de los siguientes en la carpeta del hilo (los ignorados por git no se tocan). Lo de ahora se guarda antes y lo puedes recuperar con «Deshacer». Al agente se le avisa con tu próximo mensaje.")
+            Text("The changes from this turn and the following ones are undone in the thread's folder (files git ignores aren't touched). What's there now is saved first and you can get it back with “Undo”. The agent is told with your next message.")
         }
-        .alert("No se pudo restaurar", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
+        .alert("Couldn't restore", isPresented: Binding(get: { error != nil }, set: { if !$0 { error = nil } })) {
             Button("OK") { error = nil }
         } message: { Text(error ?? "") }
     }
@@ -64,16 +64,16 @@ struct DiffSheet: View {
                 Text(title).font(.headline)
                 let added = files.reduce(0) { $0 + $1.added }
                 let removed = files.reduce(0) { $0 + $1.removed }
-                Text("\(files.count) \(files.count == 1 ? "fichero" : "ficheros") · +\(added) −\(removed)")
+                Text(files.count == 1 ? "\(files.count) file · +\(added) −\(removed)" : "\(files.count) files · +\(added) −\(removed)")
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
             }
             Spacer()
             if turnItem != nil {
-                Button("Restaurar a antes de este turno…", systemImage: "arrow.uturn.backward") { confirmRestore = true }
+                Button("Restore to before this turn…", systemImage: "arrow.uturn.backward") { confirmRestore = true }
                     .disabled(runtime.isRunning)
-                    .help(runtime.isRunning ? "Detén al agente antes de restaurar" : "Devuelve los ficheros a como estaban antes de este turno")
+                    .help(runtime.isRunning ? "Stop the agent before restoring" : "Puts the files back as they were before this turn")
             }
-            Button("Cerrar") { dismiss() }.keyboardShortcut(.cancelAction)
+            Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
         }
         .padding(14)
     }
@@ -104,7 +104,7 @@ struct DiffSheet: View {
                             .font(.callout.monospaced().weight(.semibold))
                             .padding(.horizontal, 12).padding(.vertical, 8)
                         if file.isBinary {
-                            Text("Fichero binario").foregroundStyle(.secondary).padding(12)
+                            Text("Binary file").foregroundStyle(.secondary).padding(12)
                         }
                         ForEach(file.lines) { line in
                             DiffLineRow(line: line, comment: comments.first { $0.file == file.path && $0.line == (line.new ?? line.old ?? -1) },
@@ -129,12 +129,12 @@ struct DiffSheet: View {
 
     private func commentEditor(file: String, line: DiffFile.Line) -> some View {
         HStack(alignment: .top, spacing: 8) {
-            TextField("Comentario para el agente sobre esta línea", text: $draft, axis: .vertical)
+            TextField("Comment for the agent about this line", text: $draft, axis: .vertical)
                 .textFieldStyle(.roundedBorder)
                 .lineLimit(1...5)
                 .onSubmit { addComment(file: file, line: line) }
-            Button("Añadir") { addComment(file: file, line: line) }.disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
-            Button("Cancelar") { editing = nil }
+            Button("Add") { addComment(file: file, line: line) }.disabled(draft.trimmingCharacters(in: .whitespaces).isEmpty)
+            Button("Cancel") { editing = nil }
         }
         .padding(10)
         .background(.quaternary.opacity(0.4))
@@ -150,10 +150,10 @@ struct DiffSheet: View {
 
     private var commentBar: some View {
         HStack {
-            Label("\(comments.count) \(comments.count == 1 ? "comentario" : "comentarios")", systemImage: "text.bubble")
+            Label(comments.count == 1 ? "\(comments.count) comment" : "\(comments.count) comments", systemImage: "text.bubble")
             Spacer()
-            Button("Descartar") { comments.removeAll() }
-            Button(runtime.isRunning ? "Poner en cola para el agente" : "Enviar al agente") {
+            Button("Discard") { comments.removeAll() }
+            Button(runtime.isRunning ? "Queue for the agent" : "Send to the agent") {
                 runtime.sendReviewComments(comments)
                 dismiss()
             }
@@ -253,15 +253,15 @@ struct TurnChangesFooter: View {
         Button {
             show = true
         } label: {
-            Label("\(changes.files) \(changes.files == 1 ? "fichero" : "ficheros") · +\(changes.added) −\(changes.removed)", systemImage: "doc.badge.ellipsis")
+            Label(changes.files == 1 ? "\(changes.files) file · +\(changes.added) −\(changes.removed)" : "\(changes.files) files · +\(changes.added) −\(changes.removed)", systemImage: "doc.badge.ellipsis")
                 .font(.caption2.monospacedDigit())
                 .foregroundStyle(.secondary)
         }
         .buttonStyle(.plain)
-        .help("Ver lo que cambió este turno, comentarlo o deshacerlo")
+        .help("See what this turn changed, comment on it or undo it")
         .sheet(isPresented: $show) {
             if let path = store.workPath(runtime.thread) {
-                DiffSheet(title: "Cambios de este turno", path: path, from: changes.before, to: changes.after, runtime: runtime, turnItem: item)
+                DiffSheet(title: String(localized: "This turn's changes"), path: path, from: changes.before, to: changes.after, runtime: runtime, turnItem: item)
             }
         }
     }

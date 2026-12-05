@@ -32,14 +32,14 @@ export function openNewProject() {
     const root = snap(hostId)?.hostSettings?.projectsRoot ?? '';
     s.el.innerHTML = `<div class="sheet-title">${t('Add project')}</div>
       ${hosts.length > 1 ? `<div class="form-row" style="padding:0">${t('On {host}', { host: hostSelect(hosts, hostId, 'data-host-sel') })}</div>` : ''}
-      <div class="seg"><button class="${mode === 0 ? 'on' : ''}" data-mode="0">${t('Open an existing folder')}</button><button class="${mode === 1 ? 'on' : ''}" data-mode="1">${t('Create a new project')}</button></div>
+      <div class="seg"><button class="${mode === 0 ? 'on' : ''}" data-mode="0">${t("Open existing folder")}</button><button class="${mode === 1 ? 'on' : ''}" data-mode="1">${t("Create new project")}</button></div>
       ${mode === 0 ? `<div class="sheet-sub">${t("Choose the project's folder. The agents will work inside it.")}</div>
         <label class="form-row" style="padding:0"><input type="checkbox" class="check" data-agents checked> ${t('Set up shared memory (AGENTS.md) if there is none')}</label>`
       : `<div class="form-group">
           <div class="form-row"><span style="width:80px">${t('Name')}</span><input class="field-input grow" data-name placeholder="${t('my-project')}"></div>
           <div class="form-row"><span style="width:80px">${t('Location')}</span><input class="field-input grow mono" data-loc value="${esc(root)}"><button class="btn" data-pick-loc>${t('Choose…')}</button></div>
           <div class="form-row"><label><input type="checkbox" class="check" data-git checked> ${t('Initialize a git repository')}</label></div>
-          <div class="form-row"><label><input type="checkbox" class="check" data-agents checked> ${t('Shared memory for all the agents (AGENTS.md)')}</label></div></div>`}
+          <div class="form-row"><label><input type="checkbox" class="check" data-agents checked> ${t("Shared memory for all agents (AGENTS.md)")}</label></div></div>`}
       <div class="caption red" data-err></div>
       <div class="sheet-buttons"><span class="grow"></span><button class="btn" data-no>${t('Cancel')}</button>
         <button class="btn primary" data-yes>${mode === 0 ? t('Choose folder…') : t('Create')}</button></div>`;
@@ -139,7 +139,7 @@ function drawAccounts(body, state, redraw) {
   body.className = 'settings-body split';
   const statusIc = (a) => (a.status?.loggedIn === false ? `<span class="st warn">${icon('exclamationmark.circle.fill', { size: 15 })}</span>` : a.status?.loggedIn ? `<span class="st ok">${icon('checkmark.circle.fill', { size: 15 })}</span>` : `<span class="st off">${icon('pause.circle', { size: 15 })}</span>`);
   body.innerHTML = `<div class="acct-list">${hostPickerHTML(state) ? `<div style="padding:10px 10px 0">${hostPickerHTML(state)}</div>` : ''}<div class="items">${accounts.map((a) => `<button class="acct-item${a.id === state.account ? ' on' : ''}${a.hidden ? ' hidden-acc' : ''}" data-acc="${esc(a.id)}">${badge(a, 18)}<div class="grow"><div class="nm">${esc(a.name)}</div><div class="em">${a.hidden ? tc('subscription', 'Hidden') : esc(a.status?.email ?? a.agentName)}</div></div>${a.hidden ? `<span class="st off">${icon('eye.slash', { size: 14 })}</span>` : statusIc(a)}</button>`).join('')}</div>
-    <div class="bottom"><button class="tb-btn" data-add-acc title="${t('Add a provider')}">${icon('plus', { size: 13 })}</button><button class="tb-btn" data-del-acc${state.account ? '' : ' disabled'}>${icon('minus', { size: 13 })}</button><span class="grow"></span><button class="btn link small" data-detect>${t('Detect CLIs')}</button></div></div>
+    <div class="bottom"><button class="tb-btn" data-add-acc title="${t("Add provider")}">${icon('plus', { size: 13 })}</button><button class="tb-btn" data-del-acc${state.account ? '' : ' disabled'}>${icon('minus', { size: 13 })}</button><span class="grow"></span><button class="btn link small" data-detect>${t('Detect CLIs')}</button></div></div>
     <div class="acct-detail" data-detail></div>`;
   bindHostPicker(body, state, redraw);
   body.querySelectorAll('[data-acc]').forEach((b) => { b.onclick = () => { state.account = b.dataset.acc; redraw(); }; });
@@ -191,7 +191,7 @@ function drawAccounts(body, state, redraw) {
     <div class="form-group">${has(hostId, 'hideAccounts') ? `<div class="form-row"><label class="te-check" style="margin:0"><input type="checkbox" class="check" data-hide-acc${a.hidden ? ' checked' : ''}><span>${t("<b>Hide this subscription</b> · it doesn't appear when choosing a model or in teams, and Relevo doesn't use it for handoffs or check it. Threads that already use it stay on it. It is kept as it is: untick this to use it again.")}</span></label></div>` : ''}
       <div class="form-row"><span style="width:120px">${t('Name')}</span><input class="field-input grow" data-f="name" value="${esc(a.name)}"></div>
       ${def.type === 'api' && def.preset === 'custom' ? `<div class="form-row"><span style="width:120px">${t('API URL')}</span><input class="field-input grow mono" data-f="baseURL" value="${esc(def.baseURL ?? '')}"></div><div class="form-row"><span style="width:120px">${t('Models')}</span><input class="field-input grow mono" data-f="models" value="${esc((def.models ?? []).join(', '))}"></div>` : ''}
-      ${def.type === 'acp' && def.preset === 'custom' ? `<div class="form-row"><span style="width:120px">${t('Path to the executable')}</span><input class="field-input grow mono" data-f="command" value="${esc(def.command ?? '')}"></div><div class="form-row"><span style="width:120px">${t('ACP arguments')}</span><input class="field-input grow mono" data-f="args" value="${esc((def.args ?? []).join(' '))}"></div>` : ''}
+      ${def.type === 'acp' && def.preset === 'custom' ? `<div class="form-row"><span style="width:120px">${t("Executable path")}</span><input class="field-input grow mono" data-f="command" value="${esc(def.command ?? '')}"></div><div class="form-row"><span style="width:120px">${t('ACP arguments')}</span><input class="field-input grow mono" data-f="args" value="${esc((def.args ?? []).join(' '))}"></div>` : ''}
       <div class="form-row"><span class="grow"></span><button class="btn" data-save-cfg>${t('Save changes')}</button></div></div>
     ${cliKey ? `<div class="form-section">${t('Program')}</div>
     <div class="form-group"><div class="form-row"><input class="field-input grow mono" data-cli placeholder="${found ? esc(found) : t('Path to {program}', { program: `${cliName}${sn.hostPlatform === 'win32' ? '.exe' : ''}` })}" value="${esc(custom)}"><button class="btn" data-save-cli>${t('Save')}</button></div>
@@ -350,10 +350,10 @@ function drawGeneral(body, state, redraw) {
       <div class="form-row"><div class="l">${t('Seconds before handing over')}</div><input type="number" class="field-input" style="width:70px" min="0" max="300" data-set="relayDelay" value="${st.relayDelay ?? 10}"></div>
     </div>
     <div class="form-section">${t('Relevo suggests')}</div>
-    <div class="form-group"><div class="form-row"><div class="l">${t('Choose the model to suit the task')}<span class="cap">${t('As you type, it suggests the right subscription, model and reasoning for the task, using up first the quota that would otherwise be lost. In the middle of a thread it only suggests a change if it is worth the handoff.')}</span></div>
+    <div class="form-group"><div class="form-row"><div class="l">${t("Choose the model for the task")}<span class="cap">${t('As you type, it suggests the right subscription, model and reasoning for the task, using up first the quota that would otherwise be lost. In the middle of a thread it only suggests a change if it is worth the handoff.')}</span></div>
       <select class="field" data-set="suggestMode">${opt('off', t('Off'), st.suggestMode)}${opt('suggest', t('Suggest (accepted with one click)'), st.suggestMode)}${opt('auto', t('Apply automatically'), st.suggestMode)}</select></div></div>
     <div class="form-section">${t('Conversation titles')}</div>
-    <div class="form-group"><div class="form-row"><div class="l">${t('Set the topic as the title with AI')}<span class="cap">${t("A cheap model with no reasoning sums up what the thread is about. If the first message doesn't make it clear, it waits for the next one.")}</span></div><input type="checkbox" class="switch" data-set="aiTitles"${st.aiTitles !== false ? ' checked' : ''}></div></div>
+    <div class="form-group"><div class="form-row"><div class="l">${t("Use the topic as the title, with AI")}<span class="cap">${t("A cheap model with no reasoning sums up what the thread is about. If the first message doesn't make it clear, it waits for the next one.")}</span></div><input type="checkbox" class="switch" data-set="aiTitles"${st.aiTitles !== false ? ' checked' : ''}></div></div>
     ${has(hostId, 'notifyKinds') ? `<div class="form-section">${t('Notifications')}</div>
     <div class="form-group"><div class="form-row"><div class="caption">${t("What this host notifies you about, on the iPhone and on the desktop. The rest stays in the thread and in the team's log for when you come back.")}</div></div>
       ${NOTIFY_KINDS.map(([k, label, cap]) => `<div class="form-row"><div class="l">${t(label)}<span class="cap">${t(cap)}</span></div><input type="checkbox" class="switch" data-notify="${k}"${st.notify?.[k] ? ' checked' : ''}></div>`).join('')}</div>` : ''}
@@ -639,7 +639,7 @@ function usageBody(r, metric) {
   const cachePct = total.tokens ? (total.cacheTokens ?? 0) / total.tokens * 100 : 0;
   const tiles = `<div class="tiles">
     <div class="tile"><div class="tt">Tokens</div><div class="tv">${shortTokens(total.tokens)}</div><div class="td">${tn(total.turns, '{n} turn', '{n} turns')}</div></div>
-    <div class="tile"><div class="tt">${t('Equivalent API cost')}</div><div class="tv">≈ ${usd(total.cost)}</div><div class="td">${t("your subscriptions don't charge this way; it is for comparing")}</div></div>
+    <div class="tile"><div class="tt">${t("API-equivalent cost")}</div><div class="tv">≈ ${usd(total.cost)}</div><div class="td">${t("your subscriptions don't charge this way; it is for comparing")}</div></div>
     <div class="tile"><div class="tt">${t('Read from cache')}</div><div class="tv">${total.cacheTokens ? pct(cachePct) : '—'}</div><div class="td">${t('{tokens} uncached tokens', { tokens: shortTokens(total.tokens - (total.cacheTokens ?? 0)) })}</div></div>
     <div class="tile"><div class="tt">${t('Threads')}</div><div class="tv">${r.byThread.length}</div><div class="td">${t('with usage in the period')}</div></div></div>`;
   // Per day, stacked by provider.
@@ -650,7 +650,7 @@ function usageBody(r, metric) {
   const fmt = (v) => (metric === 'cost' ? usd(v) : shortTokens(v));
   const every = Math.max(1, Math.ceil(r.byDay.length / 10));
   const grid = [0.25, 0.5, 0.75, 1].map((f) => `<div class="grid" style="bottom:${20 + f * 210}px"><span>${fmt(max * f)}</span></div>`).join('');
-  const day = `<div class="u-section"><h2>${t('By day')}</h2><div class="sub">${metric === 'cost' ? t('Equivalent API cost by provider') : t('Tokens by provider')}</div>
+  const day = `<div class="u-section"><h2>${t('By day')}</h2><div class="sub">${metric === 'cost' ? t("API-equivalent cost by provider") : t('Tokens by provider')}</div>
     <div class="legend">${providers.map((p) => `<span><i style="background:${chartColor(p)}"></i>${esc(p[0].toUpperCase() + p.slice(1))}</span>`).join('')}</div>
     <div class="chart">${grid}${r.byDay.map((d, i) => `<div class="col" title="${esc(`${new Date(`${d.day}T12:00`).toLocaleDateString(locale(), { weekday: 'long', day: 'numeric', month: 'short' })}\n${providers.map((p) => `${p}: ${fmt(val(d, p))}`).join('\n')}`)}">${providers.map((p) => `<i style="height:${(val(d, p) / max) * 210}px;background:${chartColor(p)}"></i>`).join('')}${i % every === 0 ? `<span class="xl">${new Date(`${d.day}T12:00`).toLocaleDateString(locale(), { day: 'numeric', month: 'short' })}</span>` : ''}</div>`).join('')}</div></div>`;
   // Weekday × hour heatmap.
@@ -808,7 +808,7 @@ export async function openDiff({ hostId, threadId, title, load, restoreItemId })
 }
 
 export function openTurnDiff(hostId, threadId, userItemId) {
-  openDiff({ hostId, threadId, title: t('Changes in this turn'), restoreItemId: userItemId, load: async () => {
+  openDiff({ hostId, threadId, title: t("This turn's changes"), restoreItemId: userItemId, load: async () => {
     const r = await request(hostId, { turnChanges: { threadId, itemId: userItemId } });
     if (!r.ok) { toast(r.error); return ''; }
     return r.changes.diff;
@@ -824,7 +824,7 @@ export async function gitMenu(anchor, hostId, threadId) {
   const g = st.ok ? st.git : null;
   const items = [{ info: wt ? t('Worktree · {branch} (from {base})', { branch: wt.branch, base: wt.base ?? 'HEAD' }) : g?.repo ? t("Branch {branch} · the project's folder", { branch: g.branch }) : t('The folder is not a git repository') }];
   if (g?.repo) {
-    items.push({ label: t('Changes in the thread…'), icon: 'doc.badge.ellipsis', action: () => openDiff({ hostId, threadId, title: t('Changes in the thread'), load: async () => { const r = await request(hostId, { gitDiff: { threadId } }); return r.ok ? r.diff : ''; } }) },
+    items.push({ label: t("Thread changes…"), icon: 'doc.badge.ellipsis', action: () => openDiff({ hostId, threadId, title: t("Thread changes"), load: async () => { const r = await request(hostId, { gitDiff: { threadId } }); return r.ok ? r.diff : ''; } }) },
       { label: 'Commit…', icon: 'checkmark.circle', action: () => openCommit(hostId, threadId) });
   }
   const p = pr?.ok ? pr.pr : null;

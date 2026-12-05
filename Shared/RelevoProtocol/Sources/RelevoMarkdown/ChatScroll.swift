@@ -98,8 +98,8 @@ public struct JumpToBottomButton: View {
         .background(.regularMaterial, in: .circle)
         .overlay(Circle().stroke(.quaternary))
         .shadow(color: .black.opacity(0.12), radius: 6, y: 2)
-        .help("Ir al último mensaje")
-        .accessibilityLabel("Ir al último mensaje")
+        .help("Go to the latest message")
+        .accessibilityLabel("Go to the latest message")
         .transition(.scale(scale: 0.6).combined(with: .opacity))
     }
 }

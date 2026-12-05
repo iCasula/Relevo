@@ -66,7 +66,7 @@ final class CompanionServer {
         parameters.allowLocalEndpointReuse = true
         let nwPort = NWEndpoint.Port(rawValue: wanted) ?? .any
         guard let listener = try? NWListener(using: parameters, on: nwPort) else {
-            lastError = "No se pudo abrir el puerto \(wanted)"
+            lastError = String(localized: "Couldn't open port \(wanted)")
             return
         }
         listener.service = NWListener.Service(name: creds.serverId, type: CompanionTransport.serviceType)
@@ -83,7 +83,7 @@ final class CompanionServer {
                     if allowFallback, wanted != 0 {
                         // Port taken: any free port still works through Bonjour on the local network.
                         self.restart(port: 0, allowFallback: false)
-                        self.lastError = "El puerto \(wanted) está ocupado; uso otro (solo vale en la red local)"
+                        self.lastError = String(localized: "Port \(wanted) is in use; using another one (works on the local network only)")
                     } else {
                         self.lastError = error.localizedDescription
                     }
@@ -285,7 +285,7 @@ final class CompanionPeer {
             break // teams live on Relevo hosts
         case .newThread(let projectId, let requestId):
             guard let project = store.project(projectId), let t = store.newThread(in: project, select: false) else {
-                send(.toast("No se pudo crear el hilo"))
+                send(.toast(String(localized: "Couldn't create the thread")))
                 return
             }
             send(.created(requestId: requestId, threadId: t.id))
@@ -294,13 +294,13 @@ final class CompanionPeer {
         case .fetchImage(let requestId, let threadId, let path, let maxPixel):
             guard let t = thread(threadId), FilePaths.isMentioned(path, in: t), FileReference.isImage(path),
                   let url = FilePaths.resolve(path, thread: t, projectPath: store.project(t.projectId)?.path) else {
-                send(.image(requestId: requestId, data: nil, error: "Esa imagen no está disponible en el Mac"))
+                send(.image(requestId: requestId, data: nil, error: String(localized: "That image isn't available on the Mac")))
                 return
             }
             let size = min(max(maxPixel, 64), 3000)
             Task { @MainActor [weak self] in
                 let data = await Task.detached(priority: .userInitiated) { FilePaths.jpeg(url, maxPixel: size) }.value
-                self?.send(.image(requestId: requestId, data: data, error: data == nil ? "No se pudo leer la imagen" : nil))
+                self?.send(.image(requestId: requestId, data: data, error: data == nil ? String(localized: "Couldn't read the image") : nil))
             }
         case .openOnMac(let threadId, let path):
             guard let t = thread(threadId), FilePaths.isMentioned(path, in: t) else { return }
@@ -311,13 +311,13 @@ final class CompanionPeer {
             deviceId = registration.deviceId
             LiveActivityPusher.shared.register(registration)
         case .uploadImage(let requestId, _, _, _):
-            send(.reply(requestId: requestId, ok: false, path: nil, error: "El Mac no admite imágenes adjuntas desde el iPhone"))
+            send(.reply(requestId: requestId, ok: false, path: nil, error: String(localized: "The Mac doesn't accept images attached from the iPhone")))
         case .renewNow:
             break   // Relevo hosts only: the Mac app doesn't list "renewNow"
         case .hostUpdate:
             break   // Relevo hosts only: the Mac app updates itself
         case .setNotify:
-            break   // Relevo hosts only: the Mac app has no «Avisos» switches
+            break   // Relevo hosts only: the Mac app has no "Notifications" switches
         }
     }
 

@@ -53,11 +53,11 @@ struct ModelPricing: Codable {
         { "match": "[ -]sol\\b", "input": 2, "output": 10, "cacheRead": 0.1 },
         { "match": "terra", "input": 1, "output": 5, "cacheRead": 0.05 },
         { "match": "luna", "input": 0.1, "output": 0.5, "cacheRead": 0.01 },
-        { "match": "gemini.*flash", "input": 0.75, "output": 3.75, "cacheRead": 0.075, "note": "precio de lanzamiento hasta el 31-12-2026" },
+        { "match": "gemini.*flash", "input": 0.75, "output": 3.75, "cacheRead": 0.075, "note": "launch price until 2026-12-31" },
         { "match": "glm.*flash", "input": 0.15, "output": 0.5, "cacheRead": 0.03 },
         { "match": "glm", "input": 1.4, "output": 4.4, "cacheRead": 0.26 },
-        { "match": "deepseek.*flash", "input": 0.3, "output": 1.2, "cacheRead": 0.006, "note": "tarifa en hora punta; en horario valle cuesta la mitad" },
-        { "match": "deepseek", "input": 1.32, "output": 3.96, "cacheRead": 0.044, "note": "tarifa en hora punta; en horario valle cuesta la mitad" },
+        { "match": "deepseek.*flash", "input": 0.3, "output": 1.2, "cacheRead": 0.006, "note": "peak-hour rate; off-peak it costs half" },
+        { "match": "deepseek", "input": 1.32, "output": 3.96, "cacheRead": 0.044, "note": "peak-hour rate; off-peak it costs half" },
         { "match": "kimi.*k3|\\bk3\\b", "input": 3, "output": 15, "cacheRead": 0.3 },
         { "match": "kimi|\\bk2", "input": 0.95, "output": 4, "cacheRead": 0.16 }
       ]
@@ -82,7 +82,7 @@ struct ModelPricing: Codable {
             {
               "asOf": "\(shared.asOf)",
               "prices": [
-                { "match": "ejemplo-modelo", "input": 1.0, "output": 4.0, "cacheRead": 0.1 }
+                { "match": "example-model", "input": 1.0, "output": 4.0, "cacheRead": 0.1 }
               ]
             }
             """

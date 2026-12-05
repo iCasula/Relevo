@@ -70,7 +70,7 @@ enum Git {
 
     static func checked(_ path: String, _ args: [String], env: [String: String] = [:], timeout: TimeInterval = 60) async throws -> String {
         let r = await run(path, args, env: env, timeout: timeout)
-        guard r.ok else { throw GitError(message: r.message.isEmpty ? "git \(args.first ?? "") falló" : r.message) }
+        guard r.ok else { throw GitError(message: r.message.isEmpty ? String(localized: "git \(args.first ?? "") failed") : r.message) }
         return r.out
     }
 
@@ -243,7 +243,7 @@ enum GitHubCLI {
     }
 
     static func run(_ path: String, _ args: [String], timeout: TimeInterval = 60) async -> CommandRunner.Result {
-        guard let gh = executable else { return CommandRunner.Result(status: -1, out: "", err: "No encuentro el CLI de GitHub (gh). Instálalo con «brew install gh» e inicia sesión con «gh auth login».") }
+        guard let gh = executable else { return CommandRunner.Result(status: -1, out: "", err: String(localized: "Can't find the GitHub CLI (gh). Install it with “brew install gh” and sign in with “gh auth login”.")) }
         return await CommandRunner.run(gh, args, cwd: path, env: ["GH_PROMPT_DISABLED": "1", "NO_COLOR": "1"], timeout: timeout)
     }
 

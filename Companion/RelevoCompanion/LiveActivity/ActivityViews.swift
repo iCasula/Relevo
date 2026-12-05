@@ -5,11 +5,11 @@ import RelevoProtocol
 extension RelevoActivityState.Phase {
     var label: String {
         switch self {
-        case .needsYou: "Te necesita"
-        case .limit: "Límite"
-        case .working: "Trabajando"
-        case .finished: "Terminado"
-        case .idle: "En pausa"
+        case .needsYou: String(localized: "Needs you")
+        case .limit: String(localized: "Limit")
+        case .working: String(localized: "Working")
+        case .finished: String(localized: "Finished")
+        case .idle: String(localized: "Paused")
         }
     }
 
@@ -40,22 +40,22 @@ extension RelevoActivityState {
 
     /// Done and talking to you (the orchestrator waiting for your answer) reads apart from a plain "finished".
     var isReady: Bool { phase == .finished && ready == true }
-    var phaseLabel: String { isReady ? "Te espera" : phase.label }
+    var phaseLabel: String { isReady ? String(localized: "Waiting for you") : phase.label }
     var phaseSymbol: String { isReady ? "bubble.left.and.text.bubble.right.fill" : phase.symbol }
     var phaseColor: Color { isReady ? .green : phase.color }
 
-    /// "2 trabajando · 1 te espera · y 1 más"
+    /// "2 working · 1 waiting for you · and 1 more"
     var countsLine: String? {
         var parts: [String] = []
-        if running > 0, agents == nil { parts.append("\(running) trabajando") }
-        if waiting > 0 { parts.append(waiting == 1 ? "1 te espera" : "\(waiting) te esperan") }
-        if let others, others > 0 { parts.append(others == 1 ? "y 1 cosa más" : "y \(others) cosas más") }
+        if running > 0, agents == nil { parts.append(String(localized: "\(running) working")) }
+        if waiting > 0 { parts.append(waiting == 1 ? String(localized: "1 waiting for you") : String(localized: "\(waiting) waiting for you")) }
+        if let others, others > 0 { parts.append(others == 1 ? String(localized: "and 1 more") : String(localized: "and \(others) more")) }
         return parts.isEmpty ? nil : parts.joined(separator: " · ")
     }
 }
 
 extension RelevoActivityState.Agent {
-    /// "Ejecutor 1" → "E1", "Orquestador" → "Orq", "Investigador" → "Inv".
+    /// "Executor 1" → "E1", "Orchestrator" → "Orc", "Researcher" → "Res" (the names the host gives them).
     var short: String {
         let digits = name.filter(\.isNumber)
         if !digits.isEmpty, let first = name.first { return "\(first)\(digits)" }
@@ -72,12 +72,12 @@ extension RelevoActivityState.Agent {
 
     var stateLabel: String {
         switch state {
-        case "needsYou": "te necesita"
-        case "working": "trabajando"
-        case "background": "en segundo plano"
-        case "reviewing": "permiso al orquestador"
-        case "limit": "sin cuota"
-        default: "libre"
+        case "needsYou": String(localized: "needs you")
+        case "working": String(localized: "working")
+        case "background": String(localized: "in the background")
+        case "reviewing": String(localized: "asking the orchestrator")
+        case "limit": String(localized: "out of quota")
+        default: String(localized: "idle")
         }
     }
 
@@ -143,7 +143,7 @@ struct PhaseBadge: View {
 
     var body: some View {
         let color = isStale ? Color.gray : state.phaseColor
-        Label(isStale ? "Sin actualizar" : state.phaseLabel, systemImage: isStale ? "clock.badge.questionmark" : state.phaseSymbol)
+        Label(isStale ? String(localized: "Not updated") : state.phaseLabel, systemImage: isStale ? "clock.badge.questionmark" : state.phaseSymbol)
             .font(.caption.weight(.semibold))
             .foregroundStyle(color)
             .padding(.horizontal, 8)
@@ -201,7 +201,7 @@ struct ActivityLockScreenView: View {
             }
 
             if isStale, state.approval == nil {
-                Text("Último estado conocido: \(state.phaseLabel.lowercased()). Abre Relevo para ver cómo va.")
+                Text("Last known state: \(state.phaseLabel.lowercased()). Open Relevo to see how it's going.")
                     .font(.subheadline)
                     .foregroundStyle(.secondary)
                     .lineLimit(2)

@@ -1,0 +1,948 @@
+/* Spanish for Relevo for Mac: models, stores, agents, providers and notifications (non-view code). */
+
+/* ACPAgent.swift */
+"Connecting to %@…" = "Conectando con %@…";
+"%@ didn't start: %@" = "%@ no arrancó: %@";
+"Couldn't resume the session: %@" = "No se pudo reanudar la sesión: %@";
+"%@ can't resume sessions." = "%@ no permite reanudar sesiones.";
+"Unexpected response from %@." = "Respuesta inesperada de %@.";
+"%@ is working…" = "%@ está trabajando…";
+"%@ refused the request" = "%@ rechazó la petición";
+"Reached the maximum number of tokens" = "Se alcanzó el máximo de tokens";
+"Tool" = "Herramienta";
+"%@ wants to use a tool" = "%@ quiere usar una herramienta";
+"Cancel" = "Cancelar";
+"%@ exited unexpectedly (code %d)." = "%@ terminó inesperadamente (código %d).";
+
+/* AgentTypes.swift */
+"New task: %@" = "Nueva tarea: %@";
+"Plan updated (%lld/%lld done)" = "Plan actualizado (%lld/%lld hecho)";
+" → in progress" = " → en curso";
+" → completed" = " → completada";
+" → pending" = " → pendiente";
+" → discarded" = " → descartada";
+"Task #%@%@" = "Tarea #%@%@";
+"Check tasks" = "Consultar tareas";
+"\n… (output truncated)" = "\n… (salida truncada)";
+
+/* AntigravityAgent.swift */
+"Gemini is working…" = "Gemini está trabajando…";
+"The Antigravity session isn't valid, and Relevo doesn't open the browser on its own." = "La sesión de Antigravity no es válida, y Relevo no abre el navegador por su cuenta.";
+"Antigravity returned an error." = "Antigravity devolvió un error.";
+"tool" = "herramienta";
+"action" = "acción";
+"Gemini needs permission for: %@" = "Gemini necesita permiso para: %@";
+"Antigravity can't ask in headless mode and denied the action. You can allow it and retry this step." = "Antigravity no puede preguntar en modo headless y denegó la acción. Puedes permitirla y reintentar este paso.";
+"Allow and retry" = "Permitir y reintentar";
+"Ignore" = "Ignorar";
+"Antigravity exited with code %d." = "Antigravity terminó con código %d.";
+"day" = "día";
+"weekly limit" = "límite semanal";
+
+/* ClaudeAgent.swift */
+"Claude is working…" = "Claude está trabajando…";
+"The “%@” mode will apply when this turn ends" = "El modo «%@» se aplicará al terminar este turno";
+"Finished in the background: %@. The agent resumes." = "Terminó en segundo plano: %@. El agente retoma.";
+"task" = "tarea";
+"a task" = "una tarea";
+"Retrying the API call…" = "Reintentando la llamada a la API…";
+"Claude compacted the context" = "Claude ha compactado el contexto";
+"The run ended with an error (%@)." = "La ejecución terminó con error (%@).";
+"usage" = "uso";
+"You've reached Claude's %@ limit." = "Has alcanzado el límite de %@ de Claude.";
+"Task #%@" = "Tarea #%@";
+"%lld questions from the agent" = "%lld preguntas del agente";
+"Skip" = "Omitir";
+"Path: %@" = "Ruta: %@";
+"Allow" = "Permitir";
+"Allow for this session" = "Permitir en esta sesión";
+"Deny" = "Denegar";
+"Couldn't resume the Claude session." = "No se pudo reanudar la sesión de Claude.";
+"Claude Code exited unexpectedly (code %d)." = "Claude Code terminó inesperadamente (código %d).";
+"Week" = "Semana";
+"Week · Opus" = "Semana · Opus";
+"Week · Sonnet" = "Semana · Sonnet";
+"model" = "modelo";
+"Week · %@" = "Semana · %@";
+"Default (%@)" = "Predeterminado (%@)";
+
+/* CodexAgent.swift */
+"Connecting to Codex…" = "Conectando con Codex…";
+"Codex didn't start: %@" = "Codex no arrancó: %@";
+"Unexpected response from Codex when creating the thread." = "Respuesta inesperada de Codex al crear el hilo.";
+"Couldn't resume the Codex thread: %@" = "No se pudo reanudar el hilo de Codex: %@";
+"Codex is working…" = "Codex está trabajando…";
+"Codex is retrying: %@" = "Codex reintenta: %@";
+"Codex compacted the context" = "Codex ha compactado el contexto";
+"Codex switched to model %@" = "Codex cambió al modelo %@";
+"Codex returned an error." = "Codex devolvió un error.";
+"command" = "comando";
+"File edit" = "Edición";
+"Edit files" = "Editar ficheros";
+"Edit %@" = "Editar %@";
+"Search “%@”" = "Buscar “%@”";
+"Image" = "Imagen";
+"Generating image" = "Generando imagen";
+"\n(exit code %lld)" = "\n(código de salida %lld)";
+"In %@" = "En %@";
+"Run: %@" = "Ejecutar: %@";
+"Allow writing to %@" = "Permitir escritura en %@";
+"Apply file changes" = "Aplicar cambios en ficheros";
+"Codex exited unexpectedly (code %d)." = "Codex terminó inesperadamente (código %d).";
+
+/* ZaiAgent.swift */
+"GLM is working…" = "GLM está trabajando…";
+"GLM returned an error." = "GLM devolvió un error.";
+"ZCode asked for a permission that can't be shown in headless mode; switch to “Auto-edit” or “Full access” if it gets stuck." = "ZCode pidió un permiso que no puede mostrarse en modo headless; cambia a «Auto-editar» o «Acceso total» si se bloquea.";
+"ZCode exited with code %d." = "ZCode terminó con código %d.";
+"ZCode has no model available. Sign in with “zcode login zai” from Settings › Subscriptions." = "ZCode no tiene un modelo disponible. Inicia sesión con «zcode login zai» desde Ajustes › Suscripciones.";
+
+/* AnthropicAPIProvider.swift */
+"Pay-per-use with an API key (DeepSeek offers no subscription or OAuth)." = "Pago por uso con API key (DeepSeek no ofrece suscripción ni OAuth).";
+"Relevo keeps the key in your Keychain and only sends it to the provider's official API." = "Relevo guarda la clave en tu Llavero y solo la envía a la API oficial del proveedor.";
+"%@ is used through Claude Code: install the `claude` CLI." = "%@ se usa a través de Claude Code: instala la CLI `claude`.";
+"Create an API key at %@ and paste it in Settings › Subscriptions › %@" = "Crea una API key en %@ y pégala en Ajustes › Suscripciones › %@";
+"Add your %@ API key in Settings" = "Añade tu API key de %@ en Ajustes";
+"Pay-per-use" = "Pago por uso";
+"Invalid %@ API key" = "API key de %@ no válida";
+"Balance: " = "Saldo: ";
+"No balance left at %@" = "Sin saldo en %@";
+"Couldn't check the balance" = "No se pudo consultar el saldo";
+
+/* AntigravityProvider.swift */
+"Opens Terminal with Antigravity CLI (`agy`) to sign in with your Google account." = "Abre Terminal con Antigravity CLI (`agy`) para iniciar sesión con tu cuenta de Google.";
+"Isolated folder for agy (its own HOME)" = "Carpeta aislada para agy (HOME propio)";
+"Can't find Antigravity CLI (`agy`). Install Antigravity from https://antigravity.google." = "No encuentro Antigravity CLI (`agy`). Instala Antigravity desde https://antigravity.google.";
+"Antigravity CLI (`agy`) not found" = "Antigravity CLI (`agy`) no encontrada";
+"Sign in to Antigravity" = "Inicia sesión en Antigravity";
+"Couldn't read the usage" = "No se pudo leer el uso";
+"Sign in to Antigravity (Gemini)%@. When you see the prompt, exit with /exit or Ctrl+C." = "Iniciar sesión en Antigravity (Gemini)%@. Cuando veas el prompt, sal con /exit o Ctrl+C.";
+" · account isolated by Relevo; your usual agy isn't touched. ⌘-click the link it shows to open it" = " · cuenta aislada de Relevo; tu agy de siempre no se toca. Abre con ⌘-clic el enlace que muestra";
+
+/* ClaudeProvider.swift */
+"Opens Terminal with `claude auth login` (OAuth for your Claude Pro/Max/Team subscription)." = "Abre Terminal con `claude auth login` (OAuth de tu suscripción Claude Pro/Max/Team).";
+"Configuration folder (CLAUDE_CONFIG_DIR)" = "Carpeta de configuración (CLAUDE_CONFIG_DIR)";
+"Can't find the Claude Code CLI (`claude`). Install it with `curl -fsSL https://claude.ai/install.sh | bash`." = "No encuentro la CLI de Claude Code (`claude`). Instálala con `curl -fsSL https://claude.ai/install.sh | bash`.";
+"Default" = "Predeterminado";
+"Haiku 4.5 · no reasoning" = "Haiku 4.5 · sin razonamiento";
+"`claude` CLI not found" = "CLI `claude` no encontrada";
+"Sign in to Claude (%@)" = "Iniciar sesión en Claude (%@)";
+"No subscription limits" = "Sin límites de suscripción";
+"Timed out" = "Tiempo de espera agotado";
+
+/* CodexProvider.swift */
+"Opens the ChatGPT login (Plus/Pro/Team plan) in the browser through Codex." = "Abre el navegador con el login de ChatGPT (plan Plus/Pro/Team) a través de Codex.";
+"Configuration folder (CODEX_HOME)" = "Carpeta de configuración (CODEX_HOME)";
+"Can't find the Codex CLI. Install the ChatGPT/Codex app or `npm i -g @openai/codex`." = "No encuentro la CLI de Codex. Instala la app de ChatGPT/Codex o `npm i -g @openai/codex`.";
+"`codex` CLI not found" = "CLI `codex` no encontrada";
+"Codex didn't respond" = "Codex no respondió";
+"Not signed in to ChatGPT" = "Sin sesión de ChatGPT";
+"1 limit reset available" = "1 reinicio de límites disponible";
+"%lld limit resets available" = "%lld reinicios de límites disponibles";
+"Signed in to ChatGPT for %@" = "Sesión de ChatGPT iniciada en %@";
+"The ChatGPT login didn't complete: %@" = "No se completó el login de ChatGPT: %@";
+"Complete the ChatGPT login in the browser…" = "Completa el login de ChatGPT en el navegador…";
+"Sign in to ChatGPT / Codex" = "Iniciar sesión en ChatGPT / Codex";
+
+/* KimiProvider.swift */
+"Opens Terminal with `kimi login` (device code for your Kimi Code subscription)." = "Abre Terminal con `kimi login` (código de dispositivo de tu suscripción Kimi Code).";
+"Configuration folder (KIMI_CODE_HOME)" = "Carpeta de configuración (KIMI_CODE_HOME)";
+"Can't find Kimi Code CLI (`kimi`). Install it with `brew install kimi-code`." = "No encuentro Kimi Code CLI (`kimi`). Instálala con `brew install kimi-code`.";
+"Kimi Code needs you to sign in: Settings › Subscriptions › Kimi › Sign in." = "Kimi Code necesita iniciar sesión: Ajustes › Suscripciones › Kimi › Iniciar sesión.";
+"Sign in to Kimi Code (%@). Choose your subscription's region and open the URL it shows." = "Iniciar sesión en Kimi Code (%@). Elige la región de tu suscripción y abre la URL que aparece.";
+"`kimi` CLI not found" = "CLI `kimi` no encontrada";
+"Sign in to Kimi Code" = "Inicia sesión en Kimi Code";
+"Couldn't check Kimi's usage" = "No se pudo consultar el uso de Kimi";
+"Kimi didn't return the usage" = "Kimi no devolvió el uso";
+"Month" = "Mes";
+"Month (total)" = "Mes (total)";
+"Your current plan doesn't include Kimi Code" = "Tu plan actual no incluye Kimi Code";
+"No quota data" = "Sin datos de cuota";
+
+/* Provider.swift */
+"Provider not available in this version of Relevo." = "Proveedor no disponible en esta versión de Relevo.";
+"Provider “%@” not available." = "Proveedor «%@» no disponible.";
+
+/* ZaiProvider.swift */
+"Opens Terminal with `zcode login zai` (GLM Coding Plan authorization in the browser)." = "Abre Terminal con `zcode login zai` (autorización en el navegador del GLM Coding Plan).";
+"Can't find ZCode. Install Z.ai's ZCode app." = "No encuentro ZCode. Instala la app ZCode de Z.ai.";
+"Sign in to Z.ai (%@)" = "Iniciar sesión en Z.ai (%@)";
+"Sign in to ZCode" = "Inicia sesión en ZCode";
+"No connection to Z.ai" = "Sin conexión con Z.ai";
+"The Z.ai session has expired" = "La sesión de Z.ai ha caducado";
+"Day" = "Día";
+"%lld wk" = "%lld sem";
+"%lld mo" = "%lld meses";
+"Limit" = "Límite";
+"The Z.ai session has expired: open ZCode or click “Sign in”" = "La sesión de Z.ai ha caducado: abre ZCode o pulsa «Iniciar sesión»";
+
+/* CompanionMapper.swift */
+"Asked you a question · tap to answer" = "Te ha hecho una pregunta · toca para responder";
+"Permission" = "Permiso";
+"Waiting for your approval" = "Esperando tu aprobación";
+" · resets %@" = " · se reinicia %@";
+"The plan doesn't include the service" = "El plan no incluye el servicio";
+"Model overloaded" = "Modelo saturado";
+"Limit reached" = "Límite alcanzado";
+" · hand it over to another agent" = " · relévalo a otro agente";
+"Working…" = "Trabajando…";
+
+/* CompanionServer.swift */
+"Couldn't open port %u" = "No se pudo abrir el puerto %u";
+"Port %u is in use; using another one (works on the local network only)" = "El puerto %u está ocupado; uso otro (solo vale en la red local)";
+"Couldn't create the thread" = "No se pudo crear el hilo";
+"That image isn't available on the Mac" = "Esa imagen no está disponible en el Mac";
+"Couldn't read the image" = "No se pudo leer la imagen";
+"The Mac doesn't accept images attached from the iPhone" = "El Mac no admite imágenes adjuntas desde el iPhone";
+
+/* LiveActivityPusher.swift */
+"That file isn't a valid APNs key (.p8)" = "Ese fichero no es una clave APNs (.p8) válida";
+"Key saved in the Keychain" = "Clave guardada en el Llavero";
+"The key, the Team ID or the Key ID is missing" = "Falta la clave, el Team ID o el Key ID";
+"No iPhone has registered its Live Activity yet" = "Ningún iPhone ha registrado todavía su Live Activity";
+"%@ needs you" = "%@ te necesita";
+"A permission is pending" = "Hay un permiso pendiente";
+"%@: limit reached" = "%@: límite alcanzado";
+"Hand it over to another agent" = "Relévalo a otro agente";
+"%@ has finished" = "%@ ha terminado";
+"%@ · %@: %@ sent" = "%@ · %@: %@ enviado";
+"%@ · %@: APNs replied %lld %@" = "%@ · %@: APNs respondió %lld %@";
+"no connection to APNs" = "sin conexión con APNs";
+"Couldn't use the APNs key" = "No se pudo usar la clave APNs";
+
+/* MCPServer.swift (read by outside agents; Spanish users' agents keep getting the Spanish menu path) */
+"Relevo only allows read access. The user can enable full access in Relevo › Settings › Integrations." = "Relevo only allows read access. The user can enable full access in Relevo › Ajustes › Integraciones.";
+"an external agent" = "agente externo";
+
+/* ThreadRuntime.swift */
+"Can't find “%@” on this Mac" = "No encuentro «%@» en este Mac";
+"There's no active subscription. Add one in Settings › Subscriptions." = "No hay ninguna suscripción activa. Añade una en Ajustes › Suscripciones.";
+"Comparison: the same task on several agents, each in its own worktree" = "Comparación: la misma tarea en varios agentes, cada uno en su worktree";
+" · context of “%@” handed over" = " · contexto de «%@» traspasado";
+"the thread" = "el hilo";
+"Works in its own worktree: branch %@ from %@ (%@). The project's uncommitted changes aren't copied." = "Trabaja en su propio worktree: rama %@ desde %@ (%@). Los cambios sin commit del proyecto no se copian.";
+"Couldn't create the worktree: %@. The thread works in the project folder." = "No se pudo crear el worktree: %@. El hilo trabaja en la carpeta del proyecto.";
+"Preparing the context handoff…" = "Preparando el traspaso de contexto…";
+"Model changed to %@" = "Modelo cambiado a %@";
+"another agent" = "otro agente";
+"Relevo: %@ → %@ · context and trace handed over" = "Relevo: %@ → %@ · contexto y traza traspasados";
+"Resuming…" = "Retomando…";
+"Starting %@…" = "Iniciando %@…";
+"%@ had closed; reopening it to resume the conversation" = "%@ se había cerrado; lo reabro retomando la conversación";
+"Project not found" = "Proyecto no encontrado";
+"from the Mac" = "desde el Mac";
+"with ⌘." = "con ⌘.";
+"to hand over to another agent" = "para relevar a otro agente";
+"to send your message now" = "para enviar tu mensaje ya";
+"from the iPhone (%@)" = "desde el iPhone (%@)";
+"from %@" = "desde un %@";
+"Stopping…" = "Deteniendo…";
+"Stopped %@" = "Detenido %@";
+"Retrying with permission…" = "Reintentando con permiso…";
+"Answered" = "Respondido";
+"“%@”" = "«%@»";
+"Canceled what the agent had running in the background: %@" = "Se ha cancelado lo que el agente tenía en segundo plano: %@";
+"Canceled" = "Cancelado";
+"Thinking…" = "Pensando…";
+"Waiting for your approval…" = "Esperando tu aprobación…";
+"Waiting for your answer…" = "Esperando tu respuesta…";
+"Expired" = "Expirado";
+"Couldn't resume the previous session; continuing with the handed-over context" = "La sesión anterior no se pudo reanudar; continúo con el contexto traspasado";
+"Add your API key in Settings › Subscriptions › %@" = "Añade tu API key en Ajustes › Suscripciones › %@";
+"Sign in to this subscription from Settings › Subscriptions" = "Inicia sesión en esta suscripción desde Ajustes › Suscripciones";
+"No other subscription has quota" = "No hay otra suscripción con cuota";
+"None of the subscriptions on your list has quota" = "Ninguna suscripción de tu lista tiene cuota";
+"Relevo: automatic handoff to %@ · %@" = "Relevo automático a %@ · %@";
+"%@, and this plan doesn't reset: choose another agent." = "%@, y este plan no se reinicia: elige otro agente.";
+"%@: waiting for the quota to reset and carrying on %@" = "%@: espero a que se reinicie la cuota y sigo %@";
+"%@'s quota has reset: the agent picks up where it left off" = "La cuota de %@ se ha reiniciado: el agente retoma donde lo dejó";
+"The agent stopped responding (its process ended). Send the message again or hand it over to another agent." = "El agente dejó de responder (su proceso terminó). Vuelve a enviar el mensaje o relévalo a otro agente.";
+"a command" = "un comando";
+"Running for %lld min: %@" = "Lleva %lld min ejecutando: %@";
+"No activity for %lld min · you can stop it or hand it over to another agent" = "Sin actividad desde hace %lld min · puedes detenerlo o relevarlo a otro agente";
+"Stop the agent before restoring." = "Detén al agente antes de restaurar.";
+"Files restored to before “%@”" = "Ficheros restaurados a antes de «%@»";
+" · undone" = " · deshecho";
+"Pause of %lld h %lld min" = "Pausa de %lld h %lld min";
+"Reasoning level changed" = "Nivel de razonamiento cambiado";
+"%@ reopened" = "%@ reabierto";
+" · re-processed %@ tokens without cache" = " · re-procesó %@ tokens sin caché";
+
+/* Advisor.swift */
+"Simple task" = "Tarea sencilla";
+"Normal task" = "Tarea normal";
+"Hard task" = "Tarea difícil";
+"explain" = "explicar";
+"edit" = "editar";
+"refactor" = "refactorizar";
+"debug" = "depurar";
+"design" = "diseñar";
+"solved %lld of %lld similar tasks" = "resolvió %lld de %lld tareas parecidas";
+"pay-per-use: doesn't spend your subscriptions' quota" = "pago por uso: no gasta cuota de tus suscripciones";
+"no quota data" = "sin datos de cuota";
+"%lld%% of “%@” is left and resets %@" = "le queda un %lld %% de «%@» que se reinicia %@";
+"soon" = "pronto";
+"quota to spare (%@: %lld%% free" = "le sobra cuota (%@: %lld %% libre";
+", resets %@" = ", se reinicia %@";
+"worth thinking harder" = "conviene que piense más";
+"no need for much reasoning" = "no hace falta razonar mucho";
+"%@ is %@" = "%@ es %@";
+"for %@, %@" = "a %@ %@";
+"%@ has no quota now" = "%@ no tiene cuota ahora";
+"Relevo will hand over the context" = "Relevo le pasará el contexto";
+"switching now re-processes up to %@ tokens of context" = "cambiar ahora re-procesa hasta %@ tokens de contexto";
+
+/* AppStore.swift */
+"No new CLIs" = "No hay CLIs nuevas";
+"Added %lld subscriptions" = "Añadidas %lld suscripciones";
+"%@: new model, %@" = "%@: modelo nuevo, %@";
+"%@: new models, %@" = "%@: modelos nuevos, %@";
+"“%@” finished successfully" = "«%@» terminó bien";
+"“%@” failed" = "«%@» falló";
+"Finished successfully" = "Terminó bien";
+"Failed (code %d)" = "Falló (código %d)";
+"# %@\n\nShared project memory for all agents (Claude, Codex, Gemini, GLM).\nWrite down conventions, decisions and the state of the work here so that any agent can carry on.\n\n## Conventions\n\n## Current state\n" = "# %@\n\nMemoria compartida del proyecto para todos los agentes (Claude, Codex, Gemini, GLM).\nAnota aquí convenciones, decisiones y el estado del trabajo para que cualquier agente pueda continuar.\n\n## Convenciones\n\n## Estado actual\n";
+"Shared memory ready: AGENTS.md (+ CLAUDE.md and GEMINI.md import it)" = "Memoria compartida lista: AGENTS.md (+ CLAUDE.md y GEMINI.md la importan)";
+"Approval pending · %@" = "Aprobación pendiente · %@";
+"Turn finished" = "Turno terminado";
+
+/* ModelCatalog.swift */
+"fast and cheap" = "rápido y barato";
+"balanced" = "equilibrado";
+"one of the most powerful" = "de los más potentes";
+
+/* UsageAnalytics.swift */
+"Today" = "Hoy";
+"7 days" = "7 días";
+"30 days" = "30 días";
+"All" = "Todo";
+"Model or provider switches make up %@ of the cost" = "Los cambios de modelo o proveedor suponen el %@ del coste";
+"%lld switches re-processed %@ tokens without cache (≈ %@)" = "%lld cambios re-procesaron %@ tokens sin caché (≈ %@)";
+", mostly “%@”" = ", sobre todo «%@»";
+". Switch when you start a new topic, not halfway through a long one." = ". Cambia al empezar un tema nuevo, no a mitad de uno largo.";
+"%lld simple tasks halfway through long threads: a cheaper model wasn't worth it" = "%lld tareas sencillas a mitad de hilos largos: bajar de modelo no compensaba";
+"By tokens you'd have saved %@, but re-processing the context on the other model (and then going back) cost more. " = "Por tokens habrías ahorrado %@, pero re-procesar el contexto en el otro modelo (y luego volver) costaba más. ";
+"For one-off questions, a new thread with a cheap model is better." = "Para preguntas sueltas, mejor un hilo nuevo con un modelo barato.";
+"a thread" = "un hilo";
+"“%@” has %@ tokens of context" = "«%@» lleva %@ tokens de contexto";
+"Each message costs ≈ %@ just to read it again (even when cached), and more for each request the agent makes. " = "Cada mensaje cuesta ≈ %@ solo en releerlo (aunque esté en caché), y más por cada petición del agente. ";
+"Compacting the context or carrying on in a new thread with the handoff makes it cheaper." = "Compactar el contexto o seguir en un hilo nuevo con el traspaso lo abarata.";
+"%@ barely reuses the cache (%@)" = "%@ apenas reutiliza caché (%@)";
+"Its turns process almost the whole context again: in long threads it costs more than a provider with caching." = "Sus turnos vuelven a procesar casi todo el contexto: en hilos largos sale más caro que un proveedor con caché.";
+"Resuming threads after more than an hour re-processed %@ tokens" = "Retomar hilos tras más de una hora re-procesó %@ tokens";
+"Providers' caches expire (in Claude Code, after an hour). When you come back to a long thread, the first message costs as much as starting over." = "La caché de los proveedores caduca (en Claude Code, a la hora). Al volver a un hilo largo, el primer mensaje cuesta como empezar.";
+
+/* TokenUsage.swift */
+"Model switch" = "Cambio de modelo";
+"Handoff to another agent" = "Relevo a otro agente";
+"Reasoning change" = "Cambio de razonamiento";
+"Agent reopened" = "Agente reabierto";
+"Cache expired after a pause" = "Caché caducada tras una pausa";
+
+/* UsageImporter.swift */
+"Pause of %lld h" = "Pausa de %lld h";
+
+/* Comparisons.swift, Worktrees.swift */
+"The repository doesn't have any commits yet." = "El repositorio aún no tiene ningún commit.";
+"The thread has no worktree." = "El hilo no tiene worktree.";
+"“%@” isn't a git repository." = "«%@» no es un repositorio git.";
+"The worktree has uncommitted changes. Commit them first (Git button › Commit)." = "El worktree tiene cambios sin commit. Haz commit primero (botón Git › Commit).";
+"The project folder has uncommitted changes: save or discard them before merging." = "La carpeta del proyecto tiene cambios sin commit: guárdalos o descártalos antes de fusionar.";
+"The project folder is on “%@”, not on “%@”. Switch its branch to merge." = "La carpeta del proyecto está en «%@», no en «%@». Cámbiala de rama para fusionar.";
+"There are conflicts when merging; nothing was changed.\n%@" = "Hay conflictos al fusionar; no se ha cambiado nada.\n%@";
+
+/* GitTools.swift */
+"git %@ failed" = "git %@ falló";
+"Can't find the GitHub CLI (gh). Install it with “brew install gh” and sign in with “gh auth login”." = "No encuentro el CLI de GitHub (gh). Instálalo con «brew install gh» e inicia sesión con «gh auth login».";
+
+/* PRWatcher.swift */
+"PR #%lld: checks failing; telling the agent" = "PR #%lld: checks fallando; aviso al agente";
+"PR #%lld: updates; telling the agent" = "PR #%lld: novedades; aviso al agente";
+"PR #%lld: all checks green" = "PR #%lld: todos los checks en verde";
+"PR #%lld merged; no longer watching it" = "PR #%lld fusionado; dejo de vigilarlo";
+"PR #%lld closed; no longer watching it" = "PR #%lld cerrado; dejo de vigilarlo";
+
+/* WindowCapture.swift */
+"Relevo needs Screen Recording permission (System Settings › Privacy & Security). Grant it and capture again." = "Relevo necesita permiso de Grabación de pantalla (Ajustes del Sistema › Privacidad y seguridad). Dáselo y vuelve a capturar.";
+"There's no window to capture." = "No hay ninguna ventana que capturar.";
+"Couldn't access the %@ window." = "No se pudo acceder a la ventana de %@.";
+"Couldn't save the capture." = "No se pudo guardar la captura.";
+"[Capture of “%@%@”: %@" = "[Captura de «%@%@»: %@";
+" · the window's text and controls: %@" = " · texto y controles de la ventana: %@";
+"Capture of %@ added to the message" = "Captura de %@ añadida al mensaje";
+" (no text: the Accessibility permission is missing)" = " (sin texto: falta el permiso de Accesibilidad)";
+
+/* Environment.swift */
+"Done. Go back to Relevo and click “Refresh”. You can close this window." = "Listo. Vuelve a Relevo y pulsa «Actualizar». Puedes cerrar esta ventana.";
+
+/* LineProcess.swift */
+"The process exited (%d). %@" = "El proceso terminó (%d). %@";
+"Couldn't write to the process" = "No se pudo escribir en el proceso";
+
+/* Models.swift */
+"Ask permission" = "Pedir permiso";
+"Auto-edit" = "Auto-editar";
+"Full access" = "Acceso total";
+"Plan only" = "Solo planificar";
+"The agent asks for approval before running commands or editing." = "El agente pide aprobación antes de ejecutar comandos o editar.";
+"Edits project files without asking; asks permission for commands." = "Edita ficheros del proyecto sin preguntar; pide permiso para comandos.";
+"No confirmations. Use it only in projects you trust." = "Sin confirmaciones. Úsalo solo en proyectos de confianza.";
+"Read-only: analyzes and proposes a plan without touching anything." = "Solo lectura: analiza y propone un plan sin tocar nada.";
+"Tell me and let me decide" = "Avisarme y decidir yo";
+"Move to the subscription with the most quota" = "Pasar a la suscripción con más cuota";
+"Move to the ones I choose, in order" = "Pasar a las que elija, en orden";
+"Wait for the reset and carry on" = "Esperar a que se reinicie y seguir";
+"New thread" = "Nuevo hilo";
+"Suggest (accept with one click)" = "Sugerir (se acepta con un clic)";
+"Apply automatically" = "Aplicar automáticamente";
+
+/* RelevoApp.swift */
+"New thread in a worktree" = "Nuevo hilo en un worktree";
+"Add project…" = "Añadir proyecto…";
+"Agents" = "Agentes";
+"Refresh limits" = "Actualizar límites";
+"Capture window for the message" = "Capturar ventana para el mensaje";
+"Stop agent" = "Detener agente";
+"Actions" = "Acciones";
+"Usage" = "Consumo";
+"Token usage…" = "Consumo de tokens…";
+"Show each message's usage" = "Mostrar consumo de cada mensaje";
+
+/* WorkState.swift */
+"%@ (step %lld of %lld)" = "%@ (paso %lld de %lld)";
+" (half done)" = " (a medias)";
+"No reasoning" = "Sin razonamiento";
+"Minimal" = "Mínimo";
+"Low" = "Bajo";
+"Medium" = "Medio";
+"High" = "Alto";
+"Very high" = "Muy alto";
+"Max" = "Máximo";
+"Off" = "Desactivado";
+"On" = "Activado";
+
+/* Relevo for Mac: Sources/Relevo/Views. A key used by several views appears once, under the first file that uses it. */
+
+/* CompanionSettings.swift */
+"Allow controlling Relevo from the iPhone" = "Permitir controlar Relevo desde el iPhone";
+"Relevo Companion connects over the local network with TLS encryption and a key that only the paired iPhone has. From the iPhone you can send messages, approve permissions and turn on full access." = "Relevo Companion se conecta por la red local con cifrado TLS y una clave que solo tiene el iPhone emparejado. Desde el iPhone se pueden enviar mensajes, aprobar permisos y activar el acceso total.";
+"Status" = "Estado";
+"Waiting for connections on port %@" = "Esperando conexiones en el puerto %@";
+"Starting…" = "Arrancando…";
+"Pair an iPhone" = "Emparejar un iPhone";
+"1. Open the Camera on the iPhone and point it at this code." = "1. Abre la Cámara del iPhone y apunta a este código.";
+"2. Tap the banner to open it in the Relevo app." = "2. Toca el aviso para abrirlo en la app Relevo.";
+"You can also send yourself the link (AirDrop, Messages) and open or paste it in the app." = "También puedes enviarte el enlace (AirDrop, Mensajes) y abrirlo o pegarlo en la app.";
+"Copy link" = "Copiar enlace";
+"Pairing link copied" = "Enlace de emparejamiento copiado";
+"Unpair iPhones…" = "Desvincular iPhones…";
+"Away from home (optional)" = "Fuera de casa (opcional)";
+"Fixed address" = "Dirección fija";
+"e.g. 100.64.0.12 or mac.tailnet.ts.net" = "p. ej. 100.64.0.12 o mac.tailnet.ts.net";
+"On the same Wi‑Fi the iPhone finds the Mac by itself, and it learns its addresses (%@) so it can also reach it through a VPN that reaches this network, such as WireGuard. Enter another address here only if your VPN uses a different one (e.g. Tailscale's) and scan the code again." = "En la misma Wi‑Fi el iPhone encuentra el Mac solo, y aprende sus direcciones (%@) para llegar también a través de una VPN que alcance esta red, como WireGuard. Pon aquí otra dirección solo si tu VPN usa una distinta (p. ej. la de Tailscale) y vuelve a escanear el código.";
+"Connected iPhones" = "iPhones conectados";
+"None right now" = "Ninguno ahora mismo";
+"Unpair all iPhones?" = "¿Desvincular todos los iPhones?";
+"Unpair" = "Desvincular";
+"A new key is generated. You'll have to scan the code again on each iPhone." = "Se genera una clave nueva. Tendrás que volver a escanear el código en cada iPhone.";
+"To keep the iPhone's Lock Screen and Dynamic Island up to date while the app is closed, the Mac sends the updates through Apple's notification service (APNs) with your own key. Without it, the activity only updates while the app is open." = "Para que la pantalla bloqueada y la Dynamic Island del iPhone sigan al día con la app cerrada, el Mac envía las actualizaciones por el servicio de notificaciones de Apple (APNs) con tu propia clave. Sin ella, la actividad solo se actualiza con la app abierta.";
+"10 characters, e.g. ABCDE12345" = "10 caracteres, p. ej. ABCDE12345";
+"APNs key ID" = "ID de la clave APNs";
+"APNs key (.p8)" = "Clave APNs (.p8)";
+"Saved in the Keychain" = "Guardada en el Llavero";
+"Remove" = "Quitar";
+"Change…" = "Cambiar…";
+"Choose file…" = "Elegir fichero…";
+"activity running" = "actividad en curso";
+"can start on its own" = "puede iniciarse sola";
+"production" = "producción";
+"development" = "desarrollo";
+"Send status now" = "Enviar estado ahora";
+"Live Activities" = "Actividad en directo (Live Activities)";
+"Create the key at developer.apple.com › Certificates, Identifiers & Profiles › Keys › “+” › Apple Push Notifications service (APNs). The Team ID is shown under Membership. The key is stored in your Keychain and only used to talk to APNs." = "Crea la clave en developer.apple.com › Certificates, Identifiers & Profiles › Keys › «+» › Apple Push Notifications service (APNs). El Team ID aparece en Membership. La clave se guarda en tu Llavero y solo se usa para hablar con APNs.";
+"Choose the APNs key (AuthKey_XXXXXXXXXX.p8) you downloaded from developer.apple.com" = "Elige la clave APNs (AuthKey_XXXXXXXXXX.p8) que descargaste de developer.apple.com";
+
+/* CompareViews.swift */
+"The same task for several agents" = "La misma tarea a varios agentes";
+"Each agent works in its own worktree from the same commit and receives this thread's conversation. When they finish, you compare the changes and keep one." = "Cada agente trabaja en su propio worktree desde el mismo commit y recibe la conversación de este hilo. Cuando terminen, comparas los cambios y te quedas con uno.";
+"Each agent works in its own worktree from the same commit. When they finish, you compare the changes and keep one." = "Cada agente trabaja en su propio worktree desde el mismo commit. Cuando terminen, comparas los cambios y te quedas con uno.";
+"Task" = "Tarea";
+"%lld of %lld" = "%lld de %lld";
+"≈ %@ to start" = "≈ %@ al empezar";
+"Add agent" = "Añadir agente";
+"They use quota from every subscription at once" = "Gastan cuota de cada suscripción a la vez";
+"; each one reads the thread's %@ context tokens from scratch." = "; cada uno lee de cero los %@ tokens de contexto del hilo.";
+"Launch %lld agents" = "Lanzar %lld agentes";
+"Comparison" = "Comparación";
+"Refresh" = "Actualizar";
+"Close" = "Cerrar";
+"Changes in %@" = "Cambios de %@";
+"Keep this result?" = "¿Quedarte con este resultado?";
+"Merge and delete the other worktrees" = "Fusionar y borrar los demás worktrees";
+"Merge and keep the others" = "Fusionar y conservar los demás";
+"Its changes are committed on its branch and merged into the original thread's worktree." = "Se hace commit de sus cambios en su rama y se fusiona en el worktree del hilo original.";
+"Its changes are committed on its branch and merged into the project's current branch." = "Se hace commit de sus cambios en su rama y se fusiona en la rama actual del proyecto.";
+"The one you kept" = "El elegido";
+"Out of quota" = "Sin cuota";
+"Ended with an error" = "Terminó con error";
+"Finished" = "Terminado";
+"%lld file · +%lld −%lld" = "%lld fichero · +%lld −%lld";
+"%lld files · +%lld −%lld" = "%lld ficheros · +%lld −%lld";
+"View thread" = "Ver hilo";
+"Changes" = "Cambios";
+"Keep this one" = "Quedarme con este";
+"Merged. " = "Fusionado. ";
+
+/* ComposerView.swift */
+"Send now: interrupts the agent and sends it this right away, without losing the context (⌘↩)" = "Enviar ya: interrumpe al agente y le manda esto ahora, sin perder el contexto (⌘↩)";
+"Add to the queue: it's sent when the turn ends (↩︎)" = "Añadir a la cola: se enviará al terminar el turno (↩︎)";
+"Stop (⌘.)" = "Detener (⌘.)";
+"Send (↩︎) · new line with ⇧↩︎" = "Enviar (↩︎) · nueva línea con ⇧↩︎";
+"Write the next message: it's sent when the turn ends…" = "Escribe el siguiente mensaje: se enviará cuando termine el turno…";
+"Ask for a change, ask a question or start a project…" = "Pide un cambio, haz una pregunta o arranca un proyecto…";
+"Reply or ask for something else…" = "Responde o pide algo más…";
+"Manage subscriptions…" = "Gestionar suscripciones…";
+"Choose a subscription" = "Elige una suscripción";
+"If this thread runs out of quota" = "Si se acaba la cuota en este hilo";
+"plan without access" = "plan sin acceso";
+"exhausted" = "agotada";
+"%lld%% used" = "%lld%% usado";
+"not signed in" = "sin sesión";
+"Provider and model" = "Proveedor y modelo";
+"When you send, Relevo will hand the thread's context over to %@" = "Al enviar, Relevo pasará el contexto del hilo a %@";
+"Reasoning level" = "Nivel de razonamiento";
+"Reasoning level: how much the model “thinks” before answering (higher = better at hard tasks, slower and uses more quota)" = "Nivel de razonamiento: cuánto «piensa» el modelo antes de responder (más alto = mejor en tareas difíciles, más lento y gasta más cuota)";
+"resets %@" = "se reinicia %@";
+
+/* DiffView.swift */
+"No changes" = "Sin cambios";
+"No differences in the files." = "No hay diferencias en los ficheros.";
+"Restore the files to how they were before this turn?" = "¿Restaurar los ficheros a como estaban antes de este turno?";
+"Restore" = "Restaurar";
+"The changes from this turn and the following ones are undone in the thread's folder (files git ignores aren't touched). What's there now is saved first and you can get it back with “Undo”. The agent is told with your next message." = "Se deshacen los cambios de este turno y de los siguientes en la carpeta del hilo (los ignorados por git no se tocan). Lo de ahora se guarda antes y lo puedes recuperar con «Deshacer». Al agente se le avisa con tu próximo mensaje.";
+"Couldn't restore" = "No se pudo restaurar";
+"Restore to before this turn…" = "Restaurar a antes de este turno…";
+"Stop the agent before restoring" = "Detén al agente antes de restaurar";
+"Puts the files back as they were before this turn" = "Devuelve los ficheros a como estaban antes de este turno";
+"Binary file" = "Fichero binario";
+"Comment for the agent about this line" = "Comentario para el agente sobre esta línea";
+"Add" = "Añadir";
+"%lld comment" = "%lld comentario";
+"%lld comments" = "%lld comentarios";
+"Discard" = "Descartar";
+"Queue for the agent" = "Poner en cola para el agente";
+"Send to the agent" = "Enviar al agente";
+"See what this turn changed, comment on it or undo it" = "Ver lo que cambió este turno, comentarlo o deshacerlo";
+"This turn's changes" = "Cambios de este turno";
+
+/* GitViews.swift */
+"Worktree · %@ (from %@)" = "Worktree · %@ (desde %@)";
+"Branch %@ · project folder" = "Rama %@ · carpeta del proyecto";
+"Thread changes…" = "Cambios del hilo…";
+"Open PR #%lld (%@)" = "Abrir PR #%lld (%@)";
+"Watch checks and comments" = "Vigilar checks y comentarios";
+"Merge into %@" = "Fusionar en %@";
+"the base branch" = "la rama base";
+"Branch %@ merged into %@" = "Rama %@ fusionada en %@";
+"the base" = "la base";
+"Show in Finder" = "Mostrar en Finder";
+"Open in Terminal" = "Abrir en Terminal";
+"Delete worktree…" = "Eliminar worktree…";
+"Own worktree: %@" = "Worktree propio: %@";
+"Git: changes, commit, push and PR" = "Git: cambios, commit, push y PR";
+"Thread changes" = "Cambios del hilo";
+"Delete this thread's worktree?" = "¿Eliminar el worktree de este hilo?";
+"Delete folder and branch" = "Eliminar carpeta y rama";
+"Delete only the folder" = "Eliminar solo la carpeta";
+"Anything not in a commit is lost. If you also delete the branch, its unmerged commits are lost." = "Lo que no esté en un commit se pierde. Si borras también la rama, sus commits sin fusionar se pierden.";
+"Worktree deleted; the thread is back in the project folder" = "Worktree eliminado; el hilo vuelve a la carpeta del proyecto";
+"open" = "abierto";
+"merged" = "fusionado";
+"closed" = "cerrado";
+"No uncommitted changes." = "No hay cambios sin commit.";
+"Message" = "Mensaje";
+"Write with AI" = "Escribir con IA";
+"In English, without co-author lines or mentions of AI" = "En inglés, sin líneas de coautor ni menciones a la IA";
+"Watch the PR (checks, comments and conflicts)" = "Vigilar el PR (checks, comentarios y conflictos)";
+"Every two minutes it checks the PR with gh and wakes the agent if something fails or someone comments" = "Cada dos minutos lo mira con gh y despierta al agente si algo falla o te comentan";
+"Commit and push" = "Commit y push";
+"Commit, push and create PR" = "Commit, push y crear PR";
+"Couldn't write the message (is a utility model available?)." = "No se pudo escribir el mensaje (¿hay un modelo de utilidad disponible?).";
+"Committing…" = "Haciendo commit…";
+"Pushing %@…" = "Subiendo %@…";
+"Creating the PR…" = "Creando el PR…";
+"PR #%lld created" = "PR #%lld creado";
+" · watching it" = " · lo vigilo";
+
+/* IntegrationsSettings.swift */
+"Capture windows with %@" = "Capturar ventanas con %@";
+"Include the window's text and controls" = "Incluir el texto y los controles de la ventana";
+"Capture now" = "Capturar ahora";
+"Open captures folder" = "Abrir carpeta de capturas";
+"With the shortcut, Relevo captures the window in front of you (the simulator, the browser…) and adds it to the message you're writing. With the text included, the agent knows what each button is and where it is. It asks for Screen Recording permission and, for the text, Accessibility." = "Con el atajo, Relevo captura la ventana que tienes delante (el simulador, el navegador…) y la añade al mensaje que estás escribiendo. Con el texto incluido, el agente sabe qué es cada botón y dónde está. Pide permiso de Grabación de pantalla y, para el texto, de Accesibilidad.";
+"Window capture" = "Captura de ventana";
+"Let external agents use Relevo (MCP)" = "Permitir que agentes externos usen Relevo (MCP)";
+"Access" = "Acceso";
+"Read-only: projects, threads, usage and accounts" = "Solo lectura: proyectos, hilos, consumo y cuentas";
+"Full: also create threads, write, stop and hand over" = "Completo: también crear hilos, escribir, detener y relevar";
+"Address" = "Dirección";
+"Connect" = "Conectar";
+"Copy for Claude Code" = "Copiar para Claude Code";
+"claude mcp add command with the address and the token" = "Comando claude mcp add con la dirección y el token";
+"Copy for Codex" = "Copiar para Codex";
+"Block for ~/.codex/config.toml; the token goes in the RELEVO_MCP_TOKEN variable" = "Bloque para ~/.codex/config.toml; el token va en la variable RELEVO_MCP_TOKEN";
+"Hide" = "Ocultar";
+"Show" = "Mostrar";
+"New token" = "Nuevo token";
+"Agents that are already connected lose access" = "Los agentes ya conectados dejan de tener acceso";
+"A Claude Code or Codex in your terminal can see your threads and, with full access, start and steer them. It only listens on this Mac (127.0.0.1) and asks for the token; with “New token”, agents that are already connected lose access." = "Un Claude Code o un Codex en tu terminal pueden ver tus hilos y, con acceso completo, lanzarlos y dirigirlos. Solo escucha en este Mac (127.0.0.1) y pide el token; con «Nuevo token» los agentes ya conectados dejan de tener acceso.";
+"External agents (MCP)" = "Agentes externos (MCP)";
+"Copied" = "Copiado";
+
+/* ItemViews.swift */
+"Undo" = "Deshacer";
+"Reasoning" = "Razonamiento";
+"1 action" = "1 acción";
+"%lld actions" = "%lld acciones";
+"Hide these actions" = "Ocultar estas acciones";
+"Show these actions" = "Ver estas acciones";
+"View handoff" = "Ver traspaso";
+"Opens the exact package the agent received: work state + transcript" = "Abre el paquete exacto que recibió el agente: estado de trabajo + transcripción";
+"The agent asks you" = "El agente te pregunta";
+"The agent asks you %lld questions" = "El agente te hace %lld preguntas";
+"multiple choice" = "varias opciones";
+"Another answer…" = "Otra respuesta…";
+"Answer" = "Responder";
+"Don't answer: the agent carries on by itself" = "No responder: el agente seguirá por su cuenta";
+"The agent asks for permission" = "El agente pide permiso";
+
+/* LimitPlanViews.swift */
+"ask me" = "avisarme";
+"the one with the most quota" = "la de más cuota";
+"wait for the reset" = "esperar al reinicio";
+"empty list" = "lista vacía";
+", then " = ", luego ";
+"If quota runs out: %@" = "Si se acaba la cuota: %@";
+"As in Settings (%@)" = "Como en Ajustes (%@)";
+"Switch to…" = "Pasar a…";
+"Several, in order…" = "Varias, en orden…";
+"If the quota runs out" = "Si se acaba la cuota";
+"They're tried in this order; any that are also out of quota are skipped. If none is left, the thread waits for the quota to reset and carries on." = "Se prueban en este orden; las que también estén sin cuota se saltan. Si no queda ninguna, el hilo espera a que se reinicie la cuota y sigue.";
+"Deleted subscription" = "Suscripción eliminada";
+"At reset time (or as soon as there's quota again, if the provider doesn't say when), Relevo asks the same agent to pick up where it left off. Its session keeps all the context. Relevo needs to be open; if the Mac was asleep, it carries on when it wakes." = "A la hora del reinicio (o en cuanto vuelva a haber cuota, si el proveedor no la dice), Relevo le pide al mismo agente que siga donde lo dejó. Su sesión conserva todo el contexto. Hace falta que Relevo esté abierto; si el Mac estaba dormido, sigue al despertar.";
+"Save" = "Guardar";
+
+/* MainView.swift */
+"All your AI subscriptions in one place.\nSwitch agents when you hit a limit, without losing the context." = "Todas tus suscripciones de IA en un mismo sitio.\nCambia de agente cuando llegues a un límite sin perder el contexto.";
+"Add project" = "Añadir proyecto";
+"Subscriptions" = "Suscripciones";
+"Choose a thread or start a new one" = "Elige un hilo o empieza uno nuevo";
+"Disabled" = "Desactivada";
+"CLI not installed" = "CLI no instalada";
+"Signed out" = "Sin sesión";
+"Connected" = "Conectada";
+"Checking…" = "Comprobando…";
+"now" = "ya disponible";
+"at %@" = "a las %@";
+"tomorrow %@" = "mañana %@";
+
+/* QuickActionViews.swift */
+"Show output…" = "Ver salida…";
+"Edit actions…" = "Editar acciones…";
+"Project actions: build, tests… (⌃1…⌃9)" = "Acciones del proyecto: compilar, tests… (⌃1…⌃9)";
+"Run" = "Ejecución";
+"Stop" = "Detener";
+"Sends the end of the output to the agent (useful with build or test errors)" = "Manda el final de la salida al agente (útil con errores de compilación o tests)";
+"No runs" = "Sin ejecuciones";
+"Running" = "En curso";
+"Succeeded" = "Terminó bien";
+"Failed (%d)" = "Falló (%d)";
+"Actions for %@" = "Acciones de %@";
+"Commands you run from the thread's toolbar, in its folder (or its worktree), with your shell. The first nine have the shortcuts ⌃1…⌃9." = "Comandos que lanzas desde la barra del hilo, en su carpeta (o su worktree), con tu shell. Las nueve primeras tienen atajo ⌃1…⌃9.";
+"Name" = "Nombre";
+"Command" = "Comando";
+"Run when a worktree is created" = "Ejecutar al crear un worktree";
+"Empty" = "Vacía";
+"New action" = "Nueva acción";
+"Build (Xcode)" = "Compilar (Xcode)";
+"This project has no actions" = "Este proyecto no tiene acciones";
+
+/* SettingsView.swift */
+"Integrations" = "Integraciones";
+"You already have a subscription from each provider (one per provider)" = "Ya tienes una suscripción de cada proveedor (una por proveedor)";
+"Add provider" = "Añadir proveedor";
+"Detect CLIs" = "Detectar CLIs";
+"Relevo uses each CLI's official sign-in (OAuth): Claude Code, Codex, Antigravity and ZCode. One subscription per provider; you don't need API keys." = "Relevo usa el login oficial (OAuth) de cada CLI: Claude Code, Codex, Antigravity y ZCode. Una suscripción por proveedor; no necesitas API keys.";
+"Enabled" = "Activa";
+"Saved in the Keychain (paste another one to change it)" = "Guardada en el Llavero (pega otra para cambiarla)";
+"Delete" = "Borrar";
+"The key is only stored in your Keychain and only sent to the official %@ API." = "La clave solo se guarda en tu Llavero y solo se envía a la API oficial de %@.";
+"Account" = "Cuenta";
+"Session" = "Sesión";
+"Create API key at %@" = "Crear API key en %@";
+"Check" = "Comprobar";
+"Configuration" = "Configuración";
+"Default folder" = "Predeterminada";
+"Optional: a folder of its own keeps this session apart from the CLI you use outside Relevo (another account, other settings). Empty = the usual one." = "Opcional: una carpeta propia aísla esta sesión de la CLI que usas fuera de Relevo (otra cuenta, otros ajustes). Vacío = la de siempre.";
+"Executable path" = "Ruta del ejecutable";
+"Not found" = "No encontrado";
+"Save changes" = "Guardar cambios";
+"Sign in again" = "Volver a iniciar sesión";
+"Sign in" = "Iniciar sesión";
+"Handoff between agents" = "Relevo entre agentes";
+"Default subscription" = "Suscripción por defecto";
+"The one with the most free quota" = "La que tenga más cuota libre";
+"Relevo suggests" = "Relevo sugiere";
+"Choose the model for the task" = "Elegir modelo según la tarea";
+"While you write, it suggests the subscription, model and reasoning the task needs, using up first the quota that would otherwise be lost. Midway through a thread it only suggests switching if the handoff pays off." = "Mientras escribes, propone la suscripción, el modelo y el razonamiento justos para la tarea, gastando antes la cuota que se iba a perder. A mitad de un hilo solo propone cambiar si compensa el traspaso.";
+"Classify the task with AI" = "Clasificar la tarea con IA";
+"Uses the helper model that writes the titles, with a short call after a pause in your typing. If you turn it off, a free local heuristic is used." = "Usa el modelo auxiliar de los títulos, con una llamada corta tras una pausa al escribir. Si lo desactivas, una heurística local y gratuita.";
+"Each model's strength, the effort per task and the keywords: in model-tiers.json." = "Potencia de cada modelo, esfuerzo por tarea y palabras clave: en model-tiers.json.";
+"Customize…" = "Personalizar…";
+"Conversation titles" = "Títulos de conversación";
+"Use the topic as the title, with AI" = "Poner el tema como título con IA";
+"A cheap model without reasoning sums up what the thread is about. If the first message doesn't make it clear, it waits for the next one." = "Un modelo barato y sin razonamiento resume de qué va el hilo. Si el primer mensaje no aclara nada, espera al siguiente.";
+"Helper model (titles and suggestions)" = "Modelo auxiliar (títulos y sugerencias)";
+"Automatic (the cheapest available)" = "Automático (el más barato disponible)";
+"Right now: %@ · %@" = "Ahora mismo: %@ · %@";
+"Default permissions" = "Permisos por defecto";
+"Refresh limits every" = "Actualizar límites cada";
+"Data" = "Datos";
+"Threads, handoff transcripts and settings are stored only on this Mac. Relevo doesn't store tokens: it uses each official CLI's sessions." = "Los hilos, las transcripciones de traspaso y la configuración se guardan solo en este Mac. Relevo no guarda tokens: usa las sesiones de cada CLI oficial.";
+"Open existing folder" = "Abrir carpeta existente";
+"Create new project" = "Crear proyecto nuevo";
+"Choose the project folder. The agents will work inside it." = "Elige la carpeta del proyecto. Los agentes trabajarán dentro de ella.";
+"Set up shared memory (AGENTS.md) if there is none" = "Configurar memoria compartida (AGENTS.md) si no existe";
+"my-project" = "mi-proyecto";
+"Location" = "Ubicación";
+"Choose…" = "Elegir…";
+"Initialize a git repository" = "Inicializar repositorio git";
+"Shared memory for all agents (AGENTS.md)" = "Memoria compartida para todos los agentes (AGENTS.md)";
+"Choose folder…" = "Elegir carpeta…";
+"Create" = "Crear";
+"Choose" = "Elegir";
+"What a thread does when its agent runs out of quota, unless the thread has its own setting (in its model menu). When handing over, it passes the request on with all the context; when waiting, the same agent picks up where it left off once the quota resets." = "Lo que hace un hilo cuando su agente se queda sin cuota, salvo que el hilo tenga lo suyo (en su menú de modelo). Al relevar, pasa la petición con todo el contexto; al esperar, el mismo agente sigue donde lo dejó cuando se reinicia.";
+"Edit order…" = "Editar orden…";
+"If quota runs out (default)" = "Si se acaba la cuota (por defecto)";
+"This subscription hasn't provided its list of models yet." = "Esta suscripción aún no ha dado su lista de modelos.";
+"New" = "Nuevo";
+"Refresh list" = "Actualizar lista";
+"The ones you uncheck don't appear in the thread's model menu (Mac and iPhone), or in handoffs, comparisons or suggestions. Threads that already use one keep it. The list is requested from the provider every time Relevo starts and at every quota check." = "Los que desmarques no salen en el menú del modelo del hilo (Mac e iPhone), ni en relevos, comparaciones o sugerencias. Los hilos que ya usan uno lo conservan. La lista se pide al proveedor cada vez que arranca Relevo y en cada comprobación de cuota.";
+"Models" = "Modelos";
+"Not checked yet in this session" = "Aún no se ha comprobado en esta sesión";
+"Provider's list checked %@" = "Lista del proveedor comprobada %@";
+
+/* SidebarView.swift */
+"Projects" = "Proyectos";
+"No projects yet" = "Aún no hay proyectos";
+"Start a thread" = "Empieza un hilo";
+"New thread in %@" = "Nuevo hilo en %@";
+"Set up shared memory (AGENTS.md)" = "Configurar memoria compartida (AGENTS.md)";
+"Remove from Relevo…" = "Quitar de Relevo…";
+"Remove “%@” from Relevo?" = "¿Quitar «%@» de Relevo?";
+"Remove and delete its threads" = "Quitar y borrar sus hilos";
+"The project folder isn't touched; only the threads saved in Relevo are deleted." = "La carpeta del proyecto no se toca; solo se eliminan los hilos guardados en Relevo.";
+"Rename…" = "Renombrar…";
+"Regenerate title with AI" = "Regenerar título con IA";
+"Delete thread" = "Eliminar hilo";
+"Rename thread" = "Renombrar hilo";
+"Title" = "Título";
+"One of several agents doing the same task" = "Uno de varios agentes haciendo la misma tarea";
+"Own worktree · %@" = "Worktree propio · %@";
+"Topic set by AI · right-click to rename" = "Tema puesto por IA · clic derecho para renombrar";
+" · watched" = " · vigilado";
+"Waiting for a background task: " = "Esperando a una tarea en segundo plano: ";
+"Waiting for %lld background tasks: " = "Esperando a %lld tareas en segundo plano: ";
+"Limits" = "Límites";
+"Token usage (⌥⌘U)" = "Consumo de tokens (⌥⌘U)";
+"Refresh limits (⇧⌘R)" = "Actualizar límites (⇧⌘R)";
+"Subscriptions and settings" = "Suscripciones y ajustes";
+"Add a subscription in Settings" = "Añade una suscripción en Ajustes";
+"Not signed in · click to sign in" = "Sin sesión · pulsa para iniciar";
+"The plan doesn't include this service" = "El plan no incluye este servicio";
+"Resets %@" = "Se reinicia %@";
+"No usage figures yet" = "Sin datos de uso todavía";
+"Limit reached · available %@" = "Límite alcanzado · disponible %@";
+"Updated %@" = "Actualizado %@";
+
+/* ThreadView.swift */
+"Showing each of the agent's actions" = "Mostrando cada acción del agente";
+"Agent's actions grouped" = "Acciones del agente agrupadas";
+"Group actions" = "Agrupar acciones";
+"Show each action" = "Ver cada acción";
+"Group the agent's commands and tools into one line per batch (⌥⌘T)" = "Agrupar los comandos y herramientas del agente en una línea por tanda (⌥⌘T)";
+"Show each of the agent's commands and tools separately (⌥⌘T)" = "Ver cada comando y herramienta del agente por separado (⌥⌘T)";
+"Trace" = "Traza";
+"Work state: plan, where the agent was, files touched and git (what another agent would receive)" = "Estado del trabajo: plan, por dónde iba el agente, ficheros tocados y git (lo que recibiría otro agente)";
+"See the agents doing this same task and keep the best one" = "Ver a los agentes que hacen esta misma tarea y quedarte con el mejor";
+"Several agents" = "Varios agentes";
+"The same task for several agents, each in its own worktree, so you can keep the best result" = "La misma tarea a varios agentes, cada uno en su worktree, para quedarte con el mejor resultado";
+"Open in VS Code" = "Abrir en VS Code";
+"Project" = "Proyecto";
+"Project actions" = "Acciones del proyecto";
+"Continue the last request with…" = "Continuar la última petición con…";
+"Handoff" = "Relevo";
+"Hands the conversation (with all its context) over to another subscription" = "Pasa la conversación (con todo su contexto) a otra suscripción";
+"no plan" = "sin plan";
+"What shall we do in %@?" = "¿Qué hacemos en %@?";
+"this project" = "este proyecto";
+"Choose a subscription and model below. If you hit a limit, switch agents and Relevo hands them all the context." = "Elige suscripción y modelo abajo. Si llegas a un límite, cambia de agente y Relevo le pasa todo el contexto.";
+"Waiting for a background task" = "Esperando a una tarea en segundo plano";
+"Waiting for %lld background tasks" = "Esperando a %lld tareas en segundo plano";
+"The agent isn't working: it will pick up again by itself when that finishes." = "El agente no está trabajando: retomará solo cuando termine.";
+"just now" = "ahora mismo";
+"Queue paused" = "Cola en pausa";
+"Queued · sent as each turn ends" = "En cola · se envían al terminar cada turno";
+"Resume" = "Reanudar";
+"Send the next message in the queue" = "Enviar el siguiente mensaje de la cola";
+"Send now: interrupts the agent and sends it this message right away" = "Enviar ya: interrumpe al agente y le manda este mensaje ahora";
+"Remove from the queue" = "Quitar de la cola";
+"The last turn didn't end well (error, limit or stopped). Check and resume whenever you like." = "El último turno no terminó bien (error, límite o detenido). Revisa y reanuda cuando quieras.";
+"Relevo chose" = "Relevo ha elegido";
+"Suggested" = "Sugerido";
+"Use" = "Usar";
+"Use this subscription, model and reasoning (⇧⌘U)" = "Usar esta suscripción, modelo y razonamiento (⇧⌘U)";
+"Hide until the next message" = "Ocultar hasta el próximo mensaje";
+"Task classified by the helper model" = "Tarea clasificada por el modelo auxiliar";
+"Task classified without AI (local heuristic)" = "Tarea clasificada sin IA (heurística local)";
+"Handing over to **%@ · %@** in %lld s, with all the context" = "Pasa a **%@ · %@** en %lld s, con todo el contexto";
+"Now" = "Ahora";
+"Don't hand over" = "No relevar";
+"The same agent will pick up where it left off %@" = "Seguirá %@ con el mismo agente, donde lo dejó";
+"when the quota resets" = "cuando se reinicie la cuota";
+"Resume now" = "Retomar ahora";
+"Don't wait" = "No esperar";
+"Your plan with %@ doesn't include this service right now" = "Tu plan de %@ no incluye este servicio ahora mismo";
+"this provider" = "este proveedor";
+"%@ isn't available right now" = "%@ no está disponible ahora mismo";
+"The provider" = "El proveedor";
+"Limit reached on %@" = "Límite alcanzado en %@";
+"this subscription" = "esta suscripción";
+"You're still signed in, but the subscription doesn't give access (has it expired?). Continue with another agent without losing the context:" = "La sesión sigue iniciada, pero la suscripción no da acceso (¿ha caducado?). Continúa con otro agente sin perder el contexto:";
+"The model is overloaded. Choose another model below or continue with another agent without losing the context:" = "El modelo está saturado. Elige otro modelo abajo o continúa con otro agente sin perder el contexto:";
+"Resets %@. Continue now with another agent without losing the context:" = "Se reinicia %@. Continúa ahora con otro agente sin perder el contexto:";
+"Continue now with another agent without losing the context:" = "Continúa ahora con otro agente sin perder el contexto:";
+"Left off at: %@" = "Iba por: %@";
+"No other subscription has quota available right now." = "No hay otras suscripciones con cuota disponible ahora mismo.";
+
+/* TurnUsageViews.swift */
+"%@ cache" = "%@ caché";
+"context %@" = "contexto %@";
+"This turn's usage" = "Consumo de este turno";
+"Turn usage" = "Consumo del turno";
+"Reprocessed ≈ %@ tokens that, without the switch, would have been read from cache" = "Re-procesó ≈ %@ tokens que, sin el cambio, se habrían leído de caché";
+"Uncached input" = "Entrada sin caché";
+"Cache read" = "Leída de caché";
+"Cache write" = "Escrita en caché";
+"Output" = "Salida";
+"  of which reasoning" = "  de ella, razonamiento";
+"By model" = "Por modelo";
+"Spend" = "Gasto";
+"API-equivalent cost" = "Coste equivalente en API";
+"Pay-per-use: estimated with list prices." = "Pago por uso: estimado con los precios de lista.";
+"Estimated with list prices; your subscription doesn't charge per token." = "Estimado con los precios de lista; tu suscripción no cobra por token.";
+"Calculated by the CLI itself at list prices; your subscription doesn't charge per token." = "Calculado por el propio CLI a precios de lista; tu suscripción no cobra por token.";
+" of %@" = " de %@";
+"Context at the end: %@%@" = "Contexto al terminar: %@%@";
+"1 tool" = "1 herramienta";
+"%lld tools" = "%lld herramientas";
+"Tokens and cost of this thread" = "Tokens y coste de este hilo";
+"Thread usage" = "Consumo del hilo";
+"Context: %@" = "Contexto: %@";
+"No turns with token data in this thread yet." = "Aún no hay turnos con datos de tokens en este hilo.";
+"Turns" = "Turnos";
+"Read from cache" = "Leído de caché";
+"Cost (API equiv.)" = "Coste (equiv. API)";
+"From switches" = "Por cambios";
+"Open usage statistics" = "Abrir estadísticas de consumo";
+
+/* UsageView.swift */
+"No usage data yet" = "Aún no hay datos de consumo";
+"Relevo records the tokens of each turn from this version on (and has imported what Claude Code kept from your earlier threads). Come back once you've done some work." = "Relevo apunta los tokens de cada turno desde esta versión (y ha importado lo que guardaba Claude Code de tus hilos anteriores). Vuelve cuando hayas trabajado un poco.";
+"Tokens and cost by message, model and provider" = "Tokens y coste por mensaje, modelo y proveedor";
+"Period" = "Periodo";
+"Metric" = "Medida";
+"%lld turns · %@ output" = "%lld turnos · %@ de salida";
+"of which %@ actual spend (pay-per-use)" = "de ello %@ gasto real (pago por uso)";
+"your subscriptions don't charge this way; it's for comparison" = "tus suscripciones no cobran así; sirve para comparar";
+"%@ uncached input tokens" = "%@ tokens de entrada sin caché";
+"Model or provider switches" = "Cambios de modelo o proveedor";
+"no switches in this period" = "ningún cambio en el periodo";
+"%lld switches · %@ tokens reprocessed" = "%lld cambios · %@ tokens re-procesados";
+"Costs at list prices as of %@ (Claude: the ones Claude Code calculates). For a subscription it's an equivalent for comparing models, not what you pay." = "Costes con precios de lista a %@ (Claude: los que calcula Claude Code). Para una suscripción es un equivalente para comparar modelos, no lo que pagas.";
+" Includes earlier turns imported from Claude Code's history." = " Incluye turnos anteriores importados del historial de Claude Code.";
+"Edit prices…" = "Editar precios…";
+"Cost" = "Coste";
+"Insights" = "Conclusiones";
+"Open the thread" = "Abrir el hilo";
+"By day" = "Por día";
+"Tokens by provider" = "Tokens por proveedor";
+"API-equivalent cost by provider" = "Coste equivalente en API por proveedor";
+"Provider" = "Proveedor";
+"No usage" = "Sin uso";
+"Mon" = "lun";
+"Tue" = "mar";
+"Wed" = "mié";
+"Thu" = "jue";
+"Fri" = "vie";
+"Sat" = "sáb";
+"Sun" = "dom";
+"By hour" = "Por hora";
+"When your agents work (day of the week × hour)" = "Cuándo trabajan tus agentes (día de la semana × hora)";
+"Hour" = "Hora";
+"%@ tokens · %lld turns · %@" = "%@ tokens · %lld turnos · %@";
+"Turns, tokens and cost; “OK” = turns finished without an error" = "Turnos, tokens y coste; «OK» = turnos terminados sin error";
+"Model" = "Modelo";
+"Input" = "Entrada";
+"Cache" = "Caché";
+"Per turn" = "Por turno";
+"Switches" = "Cambios";
+"What the switches cost" = "Lo que costaron los cambios";
+"When you switch model or provider, the context is processed again without cache. It's compared with a normal turn of the same model." = "Al cambiar de modelo o de proveedor el contexto se procesa otra vez sin caché. Se compara con un turno normal del mismo modelo.";
+"No model or provider switches in this period." = "Ningún cambio de modelo ni de proveedor en este periodo.";
+"Deleted thread" = "Hilo eliminado";
+"Could have been done with a cheaper model" = "Podían hacerse con un modelo más barato";
+"Simple tasks finished without an error by a model far above what they needed. The alternative cost includes what switching models would have cost." = "Tareas sencillas terminadas sin error con un modelo muy por encima de lo que pedían. El coste alternativo incluye lo que habría costado cambiar de modelo.";
+"Nothing worth it: for %lld simple tasks, switching models would have cost more than it saved." = "Nada que compense: en %lld tareas sencillas el cambio de modelo habría costado más que el ahorro.";
+"No simple tasks done with an oversized model in this period." = "No hay tareas sencillas hechas con modelos de más en este periodo.";
+"savings ≈ %@ (%@)" = "ahorro ≈ %@ (%@)";
+"%lld simple task" = "%lld tarea sencilla";
+"%lld simple tasks" = "%lld tareas sencillas";
+": %@ with %@; with %@ ≈ %@" = ": %@ con %@; con %@ ≈ %@";
+", including %@ for switching models." = ", incluidos %@ de cambiar de modelo.";
+"AI confirms %lld of %lld" = "La IA confirma %lld de %lld";
+"savings ≈ %@" = "ahorro ≈ %@";
+"Reviewing…" = "Revisando…";
+"Review with AI" = "Revisar con IA";
+"Asks the utility model (the one used for titles) which ones really could have been done with the cheap model" = "Pregunta al modelo de utilidad (el de los títulos) cuáles podían hacerse de verdad con el modelo barato";
+"Hide examples" = "Ocultar ejemplos";
+"Show examples" = "Ver ejemplos";
+
+/* WorkStateSheet.swift */
+"Work state" = "Estado del trabajo";
+"Recorded live in SQLite: it works even if the agent has run out of quota" = "Grabado en vivo en SQLite: sirve aunque el agente se haya quedado sin cuota";
+"Copy" = "Copiar";
+"No trace for this thread yet." = "Todavía no hay traza para este hilo.";
+"Reading the trace and git…" = "Leyendo traza y git…";
+
+/* Shared/RelevoProtocol: RelevoMarkdown (ChatScroll.swift, ImageStrip.swift, MarkdownView.swift) */
+"Go to the latest message" = "Ir al último mensaje";
+"Image %@" = "Imagen %@";
+"Remove the preview" = "Quitar la vista previa";
+"Completed" = "Hecho";
+"Pending" = "Pendiente";
+"code" = "código";
+
+/* Shared/RelevoProtocol: RelevoProtocol (Models.swift) */
+"Orchestrator" = "Orquestador";
+"Executor" = "Ejecutor";
+"Researcher" = "Investigador";
+"Team" = "Equipo";
+"The new version" = "La nueva versión";
+"%@ installed: restarts as soon as it can" = "%@ instalada: se reinicia cuando pueda";
+"%@ installed: restarts when the working agent finishes" = "%@ instalada: se reinicia cuando termine el agente que trabaja";
+"%@ installed: restarts when the %lld working agents finish" = "%@ instalada: se reinicia cuando terminen los %lld agentes que trabajan";
+"Installing…" = "Instalando…";
+"A new version is available: %@" = "Hay una versión nueva: %@";
+"Up to date (latest released: %@)" = "Al día (última publicada: %@)";
+"Not checked yet" = "Sin comprobar todavía";

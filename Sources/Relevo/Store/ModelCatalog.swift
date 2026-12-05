@@ -137,6 +137,6 @@ struct ModelCatalog: Codable {
     }
 
     static func tierLabel(_ power: Double) -> String {
-        power <= 3 ? "rápido y barato" : power <= 6.5 ? "equilibrado" : "de los más potentes"
+        power <= 3 ? String(localized: "fast and cheap") : power <= 6.5 ? String(localized: "balanced") : String(localized: "one of the most powerful")
     }
 }

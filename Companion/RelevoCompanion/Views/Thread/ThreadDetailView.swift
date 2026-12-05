@@ -61,17 +61,17 @@ struct ThreadDetailView: View {
             .quickLookPreview($viewModel.previewURL)
             .overlay {
                 if viewModel.loadingPreview {
-                    ProgressView("Trayendo la imagen del Mac…")
+                    ProgressView("Getting the image from the Mac…")
                         .padding(20)
                         .glassEffect(.regular, in: .rect(cornerRadius: 20))
                 }
             }
-            .confirmationDialog("Abrir en el Mac", isPresented: Binding(get: { viewModel.pathToOpenOnMac != nil },
+            .confirmationDialog("Open on the Mac", isPresented: Binding(get: { viewModel.pathToOpenOnMac != nil },
                                                                         set: { if !$0 { viewModel.pathToOpenOnMac = nil } }),
                                 titleVisibility: .visible, presenting: viewModel.pathToOpenOnMac) { path in
-                Button("Mostrar en el Mac") { viewModel.openOnMac(path) }
+                Button("Show on the Mac") { viewModel.openOnMac(path) }
             } message: { path in
-                Text("«\(path)» está en tu Mac. Relevo lo abrirá allí (Vista Rápida, o el Finder si es una carpeta).")
+                Text("“\(path)” is on your Mac. Relevo will open it there (Quick Look, or the Finder if it's a folder).")
             }
             .sensoryFeedback(.warning, trigger: viewModel.pendingApprovals) { old, new in new > old }
             .sensoryFeedback(.success, trigger: viewModel.isRunning) { old, new in old && !new }
@@ -82,12 +82,12 @@ struct ThreadDetailView: View {
             LazyVStack(alignment: .leading, spacing: 14) {
                 ChatTopSpacer()
                 if viewModel.canLoadEarlier {
-                    Button("Ver mensajes anteriores (\(viewModel.hiddenCount) más)") { viewModel.loadEarlier() }
+                    Button("Show earlier messages (\(viewModel.hiddenCount) more)") { viewModel.loadEarlier() }
                         .font(.caption)
                         .buttonStyle(.bordered)
                         .frame(maxWidth: .infinity)
                 } else if viewModel.hiddenCount > 0 {
-                    Text("\(viewModel.hiddenCount) mensajes anteriores están solo en el Mac")
+                    Text("\(viewModel.hiddenCount) earlier messages are only on the Mac")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .frame(maxWidth: .infinity)
@@ -136,10 +136,10 @@ struct ThreadDetailView: View {
         }
         .overlay {
             if viewModel.isLoading {
-                ProgressView("Cargando conversación…")
+                ProgressView("Loading conversation…")
             } else if viewModel.items.isEmpty {
-                ContentUnavailableView("Hilo nuevo", systemImage: "bubble.left.and.text.bubble.right",
-                                       description: Text("Pide un cambio, haz una pregunta o arranca un proyecto."))
+                ContentUnavailableView("No messages yet", systemImage: "bubble.left.and.text.bubble.right",
+                                       description: Text("Ask for a change, ask a question or start a project."))
             }
         }
     }
@@ -150,20 +150,20 @@ struct ThreadDetailView: View {
             Button {
                 selecting = viewModel.selectableTranscript
             } label: {
-                Label("Seleccionar texto", systemImage: "text.cursor")
+                Label("Select text", systemImage: "text.cursor")
             }
             .disabled(viewModel.items.isEmpty)
-            .accessibilityHint("Abre la conversación como un solo texto para seleccionar varios párrafos o mensajes")
+            .accessibilityHint("Opens the conversation as a single text to select several paragraphs or messages")
         }
         ToolbarItem(placement: .topBarTrailing) {
-            // Each command the agent runs as its own row, or each run of them folded into one "N acciones" row.
+            // Each command the agent runs as its own row, or each run of them folded into one "N actions" row.
             Button {
                 withAnimation(.snappy) { viewModel.showTools.toggle() }
             } label: {
-                Label(viewModel.showTools ? "Agrupar acciones" : "Ver cada acción",
+                Label(viewModel.showTools ? "Group actions" : "Show each action",
                       systemImage: viewModel.showTools ? "rectangle.compress.vertical" : "rectangle.expand.vertical")
             }
-            .accessibilityHint("Muestra cada comando del agente por separado, o los agrupa en una línea por tanda")
+            .accessibilityHint("Shows each of the agent's commands separately, or groups them into one line per run")
         }
         ToolbarItem(placement: .topBarTrailing) {
             // Values only, so the menu isn't rebuilt (and closed) each time the agent's output redraws the screen.
@@ -193,9 +193,9 @@ private struct RelayMenu: View, Equatable {
 
     var body: some View {
         Menu {
-            Section("Continuar con otro agente") {
+            Section("Continue with another agent") {
                 if items.isEmpty {
-                    Text("No hay otras suscripciones con cuota")
+                    Text("No other subscriptions with quota")
                 }
                 ForEach(items, id: \.candidate) { item in
                     Button {
@@ -207,7 +207,7 @@ private struct RelayMenu: View, Equatable {
                 }
             }
         } label: {
-            Label("Relevar", systemImage: "arrow.triangle.2.circlepath")
+            Label("Hand over", systemImage: "arrow.triangle.2.circlepath")
         }
         .disabled(!enabled)
     }
@@ -224,7 +224,7 @@ private struct WaitingRow: View {
                 Image(systemName: "clock")
                     .foregroundStyle(.secondary)
                 VStack(alignment: .leading, spacing: 3) {
-                    Text(tasks.count == 1 ? "Esperando a una tarea en segundo plano" : "Esperando a \(tasks.count) tareas en segundo plano")
+                    Text(tasks.count == 1 ? "Waiting for a background task" : "Waiting for \(tasks.count) background tasks")
                         .font(.callout.weight(.medium))
                         .foregroundStyle(.secondary)
                     ForEach(tasks) { task in
@@ -232,7 +232,7 @@ private struct WaitingRow: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                     }
-                    Text("El agente no está trabajando: retomará solo cuando termine.")
+                    Text("The agent isn't working: it will pick up on its own when it finishes.")
                         .font(.caption)
                         .foregroundStyle(.tertiary)
                 }
@@ -243,7 +243,7 @@ private struct WaitingRow: View {
 
     static func elapsed(since start: Date, now: Date) -> String {
         let minutes = Int(now.timeIntervalSince(start) / 60)
-        if minutes < 1 { return "ahora mismo" }
+        if minutes < 1 { return String(localized: "just now") }
         if minutes < 60 { return "\(minutes) min" }
         return "\(minutes / 60) h \(minutes % 60) min"
     }

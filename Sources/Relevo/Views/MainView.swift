@@ -94,7 +94,7 @@ struct WelcomeView: View {
                 }
                 Text("Relevo")
                     .font(.system(size: 34, weight: .semibold, design: .rounded))
-                Text("Todas tus suscripciones de IA en un mismo sitio.\nCambia de agente cuando llegues a un límite sin perder el contexto.")
+                Text("All your AI subscriptions in one place.\nSwitch agents when you hit a limit, without losing the context.")
                     .multilineTextAlignment(.center)
                     .foregroundStyle(.secondary)
             }
@@ -102,14 +102,14 @@ struct WelcomeView: View {
                 Button {
                     store.showNewProject = true
                 } label: {
-                    Label("Añadir proyecto", systemImage: "folder.badge.plus")
+                    Label("Add project", systemImage: "folder.badge.plus")
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                 }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.large)
                 SettingsLink {
-                    Label("Suscripciones", systemImage: "person.crop.circle.badge.checkmark")
+                    Label("Subscriptions", systemImage: "person.crop.circle.badge.checkmark")
                         .padding(.horizontal, 8)
                         .padding(.vertical, 4)
                 }
@@ -139,9 +139,9 @@ struct NoThreadView: View {
             Image(systemName: "bubble.left.and.text.bubble.right")
                 .font(.system(size: 36))
                 .foregroundStyle(.tertiary)
-            Text("Elige un hilo o empieza uno nuevo")
+            Text("Choose a thread or start a new one")
                 .foregroundStyle(.secondary)
-            Button("Nuevo hilo") { store.newThread() }
+            Button("New thread") { store.newThread() }
                 .keyboardShortcut("n")
         }
     }
@@ -158,18 +158,18 @@ struct AccountStatusLabel: View {
                 ProgressView().controlSize(.mini)
             }
             if !account.enabled {
-                Text("Desactivada").foregroundStyle(.tertiary)
+                Text("Disabled").foregroundStyle(.tertiary)
             } else if Binaries.launch(for: account) == nil {
-                Label("CLI no instalada", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+                Label("CLI not installed", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
             } else if s?.loggedIn == false {
-                Label("Sin sesión", systemImage: "person.crop.circle.badge.xmark").foregroundStyle(.orange)
+                Label("Signed out", systemImage: "person.crop.circle.badge.xmark").foregroundStyle(.orange)
             } else if let s, s.loggedIn == true {
-                Label([s.plan, s.email].compactMap { $0 }.joined(separator: " · ").ifEmpty("Conectada"), systemImage: "checkmark.circle.fill")
+                Label([s.plan, s.email].compactMap { $0 }.joined(separator: " · ").ifEmpty(String(localized: "Connected")), systemImage: "checkmark.circle.fill")
                     .foregroundStyle(.green)
             } else if let err = s?.error {
                 Text(err).foregroundStyle(.secondary).lineLimit(1)
             } else {
-                Text("Comprobando…").foregroundStyle(.tertiary)
+                Text("Checking…").foregroundStyle(.tertiary)
             }
         }
         .font(.caption)
@@ -184,11 +184,11 @@ enum Formatters {
     static func reset(_ date: Date?) -> String? {
         guard let date else { return nil }
         let interval = date.timeIntervalSinceNow
-        if interval <= 0 { return "ya disponible" }
+        if interval <= 0 { return String(localized: "now") }
         let cal = Calendar.current
         let time = date.formatted(date: .omitted, time: .shortened)
-        if cal.isDateInToday(date) { return "a las \(time)" }
-        if cal.isDateInTomorrow(date) { return "mañana \(time)" }
+        if cal.isDateInToday(date) { return String(localized: "at \(time)") }
+        if cal.isDateInTomorrow(date) { return String(localized: "tomorrow \(time)") }
         if interval < 7 * 86_400 {
             return date.formatted(.dateTime.weekday(.abbreviated)) + " " + time
         }

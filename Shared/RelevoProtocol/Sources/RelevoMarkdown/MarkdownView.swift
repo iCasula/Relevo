@@ -86,7 +86,7 @@ private struct BlockView: View {
         case .task(let done):
             Image(systemName: done ? "checkmark.square.fill" : "square")
                 .foregroundStyle(done ? Color.accentColor : Color.secondary)
-                .accessibilityLabel(done ? "Hecho" : "Pendiente")
+                .accessibilityLabel(done ? "Completed" : "Pending")
         }
     }
 }
@@ -172,7 +172,7 @@ private struct CodeBlockView: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
-                Text(language.isEmpty ? "código" : language)
+                Text(language.isEmpty ? String(localized: "code") : language)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
@@ -184,12 +184,12 @@ private struct CodeBlockView: View {
                         copied = false
                     }
                 } label: {
-                    Label(copied ? "Copiado" : "Copiar", systemImage: copied ? "checkmark" : "doc.on.doc")
+                    Label(copied ? "Copied" : "Copy", systemImage: copied ? "checkmark" : "doc.on.doc")
                         .labelStyle(.iconOnly)
                         .font(.caption)
                 }
                 .buttonStyle(.borderless)
-                .help("Copiar")
+                .help("Copy")
             }
             .padding(.horizontal, 10)
             .padding(.vertical, 5)

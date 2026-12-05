@@ -40,12 +40,12 @@ struct MenuContent: View {
     @State private var launchAtLogin = SMAppService.mainApp.status == .enabled
 
     var body: some View {
-        Button("Abrir Relevo") { model.showWindow() }
+        Button("Open Relevo") { model.showWindow() }
             .keyboardShortcut("o")
         Divider()
         Text(model.summary)
-        if model.waiting > 0 { Text("\(model.waiting) esperando tu respuesta") }
-        if model.attention > 0 { Text("\(model.attention) mensaje\(model.attention == 1 ? "" : "s") del equipo para ti") }
+        if model.waiting > 0 { Text("\(model.waiting) waiting for your answer") }
+        if model.attention > 0 { Text(model.attention == 1 ? "\(model.attention) message from the team for you" : "\(model.attention) messages from the team for you") }
         if !model.hosts.isEmpty {
             Divider()
             ForEach(model.hosts) { host in
@@ -57,13 +57,13 @@ struct MenuContent: View {
             Text(problem)
         }
         Divider()
-        Toggle("Abrir al iniciar sesión", isOn: $launchAtLogin)
+        Toggle("Open at login", isOn: $launchAtLogin)
             .onChange(of: launchAtLogin) { _, on in
                 do { if on { try SMAppService.mainApp.register() } else { try SMAppService.mainApp.unregister() } } catch {
                     launchAtLogin = SMAppService.mainApp.status == .enabled
                 }
             }
-        Button("Salir de Relevo Hosts") { NSApp.terminate(nil) }
+        Button("Quit Relevo Hosts") { NSApp.terminate(nil) }
             .keyboardShortcut("q")
     }
 }
@@ -87,8 +87,9 @@ final class HostsModel: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
     @Published var problem: String?
 
     var summary: String {
-        if hosts.isEmpty { return problem == nil ? "Sin hosts conectados" : "No disponible" }
-        return working == 0 ? "Ningún agente trabajando" : "\(working) agente\(working == 1 ? "" : "s") trabajando"
+        if hosts.isEmpty { return problem == nil ? String(localized: "No hosts connected") : String(localized: "Unavailable") }
+        return working == 0 ? String(localized: "No agents working")
+            : working == 1 ? String(localized: "\(working) agent working") : String(localized: "\(working) agents working")
     }
 
     private var window: NSWindow?
@@ -107,7 +108,7 @@ final class HostsModel: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
             if !(await isServing()) { launchBackend() }
             for _ in 0..<60 where !(await isServing()) { try? await Task.sleep(for: .milliseconds(250)) }
             guard await isServing() else {
-                problem = "No arranca la parte de fondo (mira ~/.relevo-desktop/logs/desktop.log)"
+                problem = String(localized: "The background process won't start (see ~/.relevo-desktop/logs/desktop.log)")
                 showWindow()
                 return
             }
@@ -152,7 +153,7 @@ final class HostsModel: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
             script = json["script"] ?? script
         }
         guard FileManager.default.isExecutableFile(atPath: node), FileManager.default.fileExists(atPath: script) else {
-            problem = "Falta Node o el programa: vuelve a ejecutar Host/deploy/install-mac-desktop.sh"
+            problem = String(localized: "Node or the program is missing: run Host/deploy/install-mac-desktop.sh again")
             return
         }
         try? FileManager.default.createDirectory(atPath: dataDir + "/logs", withIntermediateDirectories: true)
@@ -165,7 +166,7 @@ final class HostsModel: NSObject, ObservableObject, WKScriptMessageHandler, WKNa
         p.arguments = [script, "desktop", "--serve"]
         p.standardOutput = log
         p.standardError = log
-        do { try p.run(); backend = p } catch { problem = "No he podido arrancar Node: \(error.localizedDescription)" }
+        do { try p.run(); backend = p } catch { problem = String(localized: "Couldn't start Node: \(error.localizedDescription)") }
     }
 
     func stop() {
@@ -367,24 +368,24 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
         let menu = NSMenu()
         let app = NSMenuItem()
         app.submenu = NSMenu(title: "Relevo Hosts")
-        app.submenu?.addItem(withTitle: "Ocultar Relevo Hosts", action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
+        app.submenu?.addItem(withTitle: String(localized: "Hide Relevo Hosts"), action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
         app.submenu?.addItem(.separator())
-        app.submenu?.addItem(withTitle: "Salir de Relevo Hosts", action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
+        app.submenu?.addItem(withTitle: String(localized: "Quit Relevo Hosts"), action: #selector(NSApplication.terminate(_:)), keyEquivalent: "q")
         menu.addItem(app)
         let edit = NSMenuItem()
-        edit.submenu = NSMenu(title: "Edición")
-        edit.submenu?.addItem(withTitle: "Deshacer", action: Selector(("undo:")), keyEquivalent: "z")
-        edit.submenu?.addItem(withTitle: "Rehacer", action: Selector(("redo:")), keyEquivalent: "Z")
+        edit.submenu = NSMenu(title: String(localized: "Edit"))
+        edit.submenu?.addItem(withTitle: String(localized: "Undo"), action: Selector(("undo:")), keyEquivalent: "z")
+        edit.submenu?.addItem(withTitle: String(localized: "Redo"), action: Selector(("redo:")), keyEquivalent: "Z")
         edit.submenu?.addItem(.separator())
-        edit.submenu?.addItem(withTitle: "Cortar", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
-        edit.submenu?.addItem(withTitle: "Copiar", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
-        edit.submenu?.addItem(withTitle: "Pegar", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
-        edit.submenu?.addItem(withTitle: "Seleccionar todo", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        edit.submenu?.addItem(withTitle: String(localized: "Cut"), action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.submenu?.addItem(withTitle: String(localized: "Copy"), action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.submenu?.addItem(withTitle: String(localized: "Paste"), action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.submenu?.addItem(withTitle: String(localized: "Select All"), action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
         menu.addItem(edit)
         let window = NSMenuItem()
-        window.submenu = NSMenu(title: "Ventana")
-        window.submenu?.addItem(withTitle: "Cerrar", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
-        window.submenu?.addItem(withTitle: "Minimizar", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+        window.submenu = NSMenu(title: String(localized: "Window"))
+        window.submenu?.addItem(withTitle: String(localized: "Close"), action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        window.submenu?.addItem(withTitle: String(localized: "Minimize"), action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
         menu.addItem(window)
         return menu
     }

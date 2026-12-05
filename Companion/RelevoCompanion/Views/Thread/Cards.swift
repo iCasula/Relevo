@@ -11,13 +11,13 @@ private struct LimitPlanStatus: View {
             TimelineView(.periodic(from: .now, by: 1)) { context in
                 let seconds = max(0, Int(pending.at.timeIntervalSince(context.date).rounded(.up)))
                 VStack(alignment: .leading, spacing: 8) {
-                    Label("Pasa a \(target.name) · \(target.shortModelName(pending.model)) en \(seconds) s, con todo el contexto",
+                    Label("Switching to \(target.name) · \(target.shortModelName(pending.model)) in \(seconds) s, with all the context",
                           systemImage: "arrow.triangle.2.circlepath")
                         .font(.footnote)
                     HStack {
-                        Button("Ahora") { viewModel.limitAction(.relayNow) }
+                        Button("Now") { viewModel.limitAction(.relayNow) }
                             .buttonStyle(.glassProminent)
-                        Button("No relevar") { viewModel.limitAction(.cancelRelay) }
+                        Button("Don't hand over") { viewModel.limitAction(.cancelRelay) }
                             .buttonStyle(.glass)
                     }
                     .font(.footnote)
@@ -26,21 +26,21 @@ private struct LimitPlanStatus: View {
         } else if let at = viewModel.runtime?.resumeAt {
             VStack(alignment: .leading, spacing: 8) {
                 Label(viewModel.runtime?.resumeUnknown == true
-                      ? "Esperando a que vuelva a haber cuota o saldo: seguirá con este mismo modelo, donde lo dejó"
-                      : "Seguirá " + (ResetFormatter.string(at) ?? "cuando se reinicie la cuota") + " con el mismo agente, donde lo dejó",
+                      ? String(localized: "Waiting for quota or balance to come back: it will continue with this same model, where it left off")
+                      : String(localized: "It will continue \(ResetFormatter.string(at) ?? String(localized: "when the quota resets")) with the same agent, where it left off"),
                       systemImage: "clock")
                     .font(.footnote)
                 HStack {
-                    Button("Retomar ahora") { viewModel.limitAction(.resumeNow) }
+                    Button("Resume now") { viewModel.limitAction(.resumeNow) }
                         .buttonStyle(.glass)
-                    Button("No esperar") { viewModel.limitAction(.cancelResume) }
+                    Button("Don't wait") { viewModel.limitAction(.cancelResume) }
                         .buttonStyle(.glass)
                 }
                 .font(.footnote)
             }
         } else if viewModel.runtime?.canWait == true, viewModel.runtime?.limit?.isNoPlan != true {
             // Stay on this model: the host waits for its quota (or balance) and carries on there.
-            Button("Esperar aquí y seguir con este modelo", systemImage: "clock") { viewModel.limitAction(.wait) }
+            Button("Wait here and continue with this model", systemImage: "clock") { viewModel.limitAction(.wait) }
                 .buttonStyle(.glass)
                 .font(.footnote)
                 .disabled(!viewModel.isConnected)
@@ -70,7 +70,7 @@ struct LimitCard: View {
             }
             LimitPlanStatus(viewModel: viewModel)
             if candidates.isEmpty {
-                Text("No hay otras suscripciones con cuota disponible ahora mismo.")
+                Text("No other subscription has quota available right now.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
@@ -101,16 +101,16 @@ struct LimitCard: View {
     }
 
     private func title(_ name: String?) -> String {
-        if limit.isNoPlan { return "Tu plan de \(name ?? "este proveedor") no incluye este servicio" }
-        if limit.isCapacity { return "\(name ?? "El proveedor") no está disponible ahora mismo" }
-        return "Límite alcanzado en \(name ?? "esta suscripción")"
+        if limit.isNoPlan { return String(localized: "Your plan for \(name ?? String(localized: "this provider")) doesn't include this service") }
+        if limit.isCapacity { return String(localized: "\(name ?? String(localized: "The provider")) isn't available right now") }
+        return String(localized: "Limit reached on \(name ?? String(localized: "this subscription"))")
     }
 
     private var detail: String {
         if let reset = ResetFormatter.string(limit.resetsAt), !limit.isNoPlan, !limit.isCapacity {
-            return "Se reinicia \(reset). Continúa con otro agente sin perder el contexto:"
+            return String(localized: "Resets \(reset). Continue with another agent without losing the context:")
         }
-        return "Continúa con otro agente sin perder el contexto:"
+        return String(localized: "Continue with another agent without losing the context:")
     }
 }
 
@@ -121,12 +121,12 @@ struct QueueCard: View {
     var body: some View {
         VStack(alignment: .leading, spacing: 8) {
             HStack {
-                Label(viewModel.queuePaused ? "Cola en pausa" : "En cola", systemImage: viewModel.queuePaused ? "pause.circle.fill" : "text.append")
+                Label(viewModel.queuePaused ? "Queue paused" : "Queued", systemImage: viewModel.queuePaused ? "pause.circle.fill" : "text.append")
                     .font(.footnote.weight(.semibold))
                     .foregroundStyle(viewModel.queuePaused ? .orange : .secondary)
                 Spacer()
                 if viewModel.queuePaused {
-                    Button("Reanudar", action: viewModel.resumeQueue)
+                    Button("Resume", action: viewModel.resumeQueue)
                         .buttonStyle(.glassProminent)
                         .controlSize(.small)
                         .disabled(viewModel.isRunning)
@@ -142,29 +142,29 @@ struct QueueCard: View {
                         .lineLimit(2)
                         .frame(maxWidth: .infinity, alignment: .leading)
                     if viewModel.canEdit(message) {
-                        Button("Editar", systemImage: "pencil") { viewModel.edit(message) }
+                        Button("Edit", systemImage: "pencil") { viewModel.edit(message) }
                             .labelStyle(.iconOnly)
                             .buttonStyle(.plain)
                             .foregroundStyle(.secondary)
-                            .accessibilityHint("Lo reescribes antes de que se envíe; conserva su sitio en la cola")
+                            .accessibilityHint("Rewrite it before it's sent; it keeps its place in the queue")
                     }
-                    Button("Enviar ya", systemImage: "bolt.fill") { viewModel.sendQueuedNow(message) }
+                    Button("Send now", systemImage: "bolt.fill") { viewModel.sendQueuedNow(message) }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.plain)
                         .foregroundStyle(.orange)
-                        .accessibilityHint("Interrumpe al agente y le manda este mensaje ahora")
-                    Button("Quitar de la cola", systemImage: "xmark.circle.fill") { viewModel.dequeue(message) }
+                        .accessibilityHint("Interrupts the agent and sends it this message now")
+                    Button("Remove from the queue", systemImage: "xmark.circle.fill") { viewModel.dequeue(message) }
                         .labelStyle(.iconOnly)
                         .buttonStyle(.plain)
                         .foregroundStyle(.tertiary)
                 }
             }
             if viewModel.queuePaused {
-                Text("El último turno no terminó bien (error, límite o detenido). Reanuda cuando quieras.")
+                Text("The last turn didn't end well (error, limit or stopped). Resume whenever you want.")
                     .font(.caption)
                     .foregroundStyle(.secondary)
             } else {
-                Text("Se envían uno a uno al terminar cada turno. ⚡ envía uno ya, interrumpiendo al agente.")
+                Text("They go out one by one as each turn ends. ⚡ sends one now, interrupting the agent.")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
             }
@@ -186,7 +186,7 @@ struct SuggestionCard: View {
                 HStack(spacing: 6) {
                     Image(systemName: "wand.and.stars")
                         .foregroundStyle(.tint)
-                    Text(suggestion.autoApplied ? "Relevo ha elegido" : "Sugerido")
+                    Text(suggestion.autoApplied ? "Relevo chose" : "Suggested")
                         .foregroundStyle(.secondary)
                     ProviderBadge(account: account, size: 16)
                     Text(headline(account))
@@ -202,13 +202,13 @@ struct SuggestionCard: View {
             Spacer(minLength: 0)
             VStack(spacing: 6) {
                 if suggestion.autoApplied {
-                    Button("Deshacer") { viewModel.suggestion(.undo) }
+                    Button("Undo") { viewModel.suggestion(.undo) }
                         .buttonStyle(.glass)
                 } else {
-                    Button("Usar") { viewModel.suggestion(.accept) }
+                    Button("Use") { viewModel.suggestion(.accept) }
                         .buttonStyle(.glassProminent)
                 }
-                Button("Ocultar", systemImage: "xmark") { viewModel.suggestion(.dismiss) }
+                Button("Hide", systemImage: "xmark") { viewModel.suggestion(.dismiss) }
                     .labelStyle(.iconOnly)
                     .buttonStyle(.plain)
                     .foregroundStyle(.secondary)

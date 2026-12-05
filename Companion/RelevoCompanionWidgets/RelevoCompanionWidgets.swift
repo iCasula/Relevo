@@ -48,7 +48,7 @@ struct RelevoLiveActivity: Widget {
                                 .lineLimit(2)
                             ApprovalButtons(state: state, approval: approval)
                         } else if context.isStale {
-                            Text("Sin actualizar · abre Relevo para ver cómo va")
+                            Text("Not updated · open Relevo to see how it's going")
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
                         } else if let status = state.statusLine {

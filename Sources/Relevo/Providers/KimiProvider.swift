@@ -9,14 +9,14 @@ final class KimiProvider: Provider {
     let info = ProviderInfo(
         displayName: "Kimi Code", shortName: "Kimi", agentName: "Kimi Code",
         symbol: "moon.stars.fill", tint: Color(red: 0.10, green: 0.10, blue: 0.12),
-        auth: .cliLogin(help: "Abre Terminal con `kimi login` (código de dispositivo de tu suscripción Kimi Code)."),
-        isolation: IsolationSpec(label: "Carpeta de configuración (KIMI_CODE_HOME)") { dir, env in env["KIMI_CODE_HOME"] = dir },
-        missingBinaryHelp: "No encuentro Kimi Code CLI (`kimi`). Instálala con `brew install kimi-code`."
+        auth: .cliLogin(help: String(localized: "Opens Terminal with `kimi login` (device code for your Kimi Code subscription).")),
+        isolation: IsolationSpec(label: String(localized: "Configuration folder (KIMI_CODE_HOME)")) { dir, env in env["KIMI_CODE_HOME"] = dir },
+        missingBinaryHelp: String(localized: "Can't find Kimi Code CLI (`kimi`). Install it with `brew install kimi-code`.")
     )
 
-    let acp = ACPConfig(args: ["acp"], loginHint: "Kimi Code necesita iniciar sesión: Ajustes › Suscripciones › Kimi › Iniciar sesión.")
+    let acp = ACPConfig(args: ["acp"], loginHint: String(localized: "Kimi Code needs you to sign in: Settings › Subscriptions › Kimi › Sign in."))
 
-    var fallbackModels: [ModelOption] { [ModelOption(id: "", name: "Predeterminado")] }
+    var fallbackModels: [ModelOption] { [ModelOption(id: "", name: String(localized: "Default"))] }
 
     func launch(for account: Account, env: [String: String], executableOverride: String?) -> Launch? {
         guard let path = resolve(cliCandidates("kimi"), override: executableOverride) else { return nil }
@@ -30,7 +30,7 @@ final class KimiProvider: Provider {
     @MainActor func login(_ account: Account, store: AppStore) {
         guard let launch = Binaries.launch(for: account) else { store.flash(info.missingBinaryHelp); return }
         TerminalLauncher.run(Binaries.commandLine(launch, extraArgs: ["login"]),
-                             title: "Iniciar sesión en Kimi Code (\(account.name)). Elige la región de tu suscripción y abre la URL que aparece.")
+                             title: String(localized: "Sign in to Kimi Code (\(account.name)). Choose your subscription's region and open the URL it shows."))
     }
 
     private func home(_ launch: Launch) -> String {
@@ -41,12 +41,12 @@ final class KimiProvider: Provider {
     /// writes for exactly this purpose (`<home>/server.token`). No Kimi account token is read.
     @MainActor func probe(_ account: Account) async -> AccountProbe {
         guard let launch = Binaries.launch(for: account) else {
-            return AccountProbe(status: AccountStatus(error: "CLI `kimi` no encontrada"))
+            return AccountProbe(status: AccountStatus(error: String(localized: "`kimi` CLI not found")))
         }
         let home = home(launch)
         let credentials = (try? FileManager.default.contentsOfDirectory(atPath: "\(home)/credentials")) ?? []
         guard !credentials.isEmpty else {
-            return AccountProbe(status: AccountStatus(loggedIn: false, error: "Inicia sesión en Kimi Code"))
+            return AccountProbe(status: AccountStatus(loggedIn: false, error: String(localized: "Sign in to Kimi Code")))
         }
         let port = Int.random(in: 49_500...60_500)
         let p = LineProcess(executable: launch.executable,
@@ -64,13 +64,13 @@ final class KimiProvider: Provider {
                (resp as? HTTPURLResponse)?.statusCode == 200 { healthy = true; break }
         }
         guard healthy, let token = (try? String(contentsOfFile: "\(home)/server.token", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) else {
-            return AccountProbe(status: AccountStatus(loggedIn: true, error: "No se pudo consultar el uso de Kimi"))
+            return AccountProbe(status: AccountStatus(loggedIn: true, error: String(localized: "Couldn't check Kimi's usage")))
         }
         var req = URLRequest(url: URL(string: "\(base)/oauth/usage")!)
         req.setValue("Bearer \(token)", forHTTPHeaderField: "Authorization")
         req.timeoutInterval = 20
         guard let (data, _) = try? await URLSession.shared.data(for: req), let o = JSONUtil.parseAny(data) as? JSONObject else {
-            return AccountProbe(status: AccountStatus(loggedIn: true, error: "Kimi no devolvió el uso"))
+            return AccountProbe(status: AccountStatus(loggedIn: true, error: String(localized: "Kimi didn't return the usage")))
         }
         return AccountProbe(status: Self.parseUsage(o))
     }
@@ -84,7 +84,8 @@ final class KimiProvider: Provider {
             return nil
         }
         var status = AccountStatus(loggedIn: true, plan: "Kimi Code")
-        let labels: [(String, String)] = [("limit5h", "5 h"), ("limit7d", "Semana"), ("monthCode", "Mes"), ("monthTotal", "Mes (total)")]
+        let labels: [(String, String)] = [("limit5h", "5 h"), ("limit7d", String(localized: "Week")), ("monthCode", String(localized: "Month")),
+                                          ("monthTotal", String(localized: "Month (total)"))]
         for (key, label) in labels {
             guard let entry = find(key, in: o), let ratio = entry.num("usedRatio") else { continue }
             status.windows.append(UsageWindow(id: key, label: label, percent: min(100, ratio <= 1 ? ratio * 100 : ratio), resetsAt: DateParse.any(entry["resetAt"])))
@@ -93,7 +94,7 @@ final class KimiProvider: Provider {
             let message = find("data", in: o)?.str("message") ?? o.str("message") ?? o.obj("error")?.str("message")
             if let m = message, LimitDetector.isNoPlan(m) {
                 status.noPlan = true
-                status.error = "Tu plan actual no incluye Kimi Code"
+                status.error = String(localized: "Your current plan doesn't include Kimi Code")
             } else if let m = message, LimitDetector.isAuth(m) {
                 status.loggedIn = false
                 status.error = m
@@ -101,9 +102,9 @@ final class KimiProvider: Provider {
                 // Signed in but without any Kimi Code quota: what the server answers once the membership lapses
                 // (chat then fails with 403 "Your current subscription does not have access to Kimi Code").
                 status.noPlan = true
-                status.error = "Tu plan actual no incluye Kimi Code"
+                status.error = String(localized: "Your current plan doesn't include Kimi Code")
             } else {
-                status.error = message ?? "Sin datos de cuota"
+                status.error = message ?? String(localized: "No quota data")
             }
         }
         return status

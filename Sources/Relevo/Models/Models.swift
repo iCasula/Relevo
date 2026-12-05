@@ -19,7 +19,7 @@ struct Account: Codable, Identifiable, Hashable {
     var enabled: Bool = true
     var binaryPath: String? = nil
     var lastModel: String? = nil
-    /// Models left out of the pickers (Settings › Suscripciones); threads already on one keep it.
+    /// Models left out of the pickers (Settings › Subscriptions); threads already on one keep it.
     var hiddenModels: [String]? = nil
 }
 
@@ -69,10 +69,10 @@ enum PermissionMode: String, Codable, CaseIterable, Identifiable {
 
     var label: String {
         switch self {
-        case .ask: return "Pedir permiso"
-        case .autoEdit: return "Auto-editar"
-        case .full: return "Acceso total"
-        case .plan: return "Solo planificar"
+        case .ask: return String(localized: "Ask permission")
+        case .autoEdit: return String(localized: "Auto-edit")
+        case .full: return String(localized: "Full access")
+        case .plan: return String(localized: "Plan only")
         }
     }
 
@@ -87,10 +87,10 @@ enum PermissionMode: String, Codable, CaseIterable, Identifiable {
 
     var help: String {
         switch self {
-        case .ask: return "El agente pide aprobación antes de ejecutar comandos o editar."
-        case .autoEdit: return "Edita ficheros del proyecto sin preguntar; pide permiso para comandos."
-        case .full: return "Sin confirmaciones. Úsalo solo en proyectos de confianza."
-        case .plan: return "Solo lectura: analiza y propone un plan sin tocar nada."
+        case .ask: return String(localized: "The agent asks for approval before running commands or editing.")
+        case .autoEdit: return String(localized: "Edits project files without asking; asks permission for commands.")
+        case .full: return String(localized: "No confirmations. Use it only in projects you trust.")
+        case .plan: return String(localized: "Read-only: analyzes and proposes a plan without touching anything.")
         }
     }
 }
@@ -159,10 +159,10 @@ struct LimitPlan: Codable, Hashable {
         var id: String { rawValue }
         var label: String {
             switch self {
-            case .ask: "Avisarme y decidir yo"
-            case .mostQuota: "Pasar a la suscripción con más cuota"
-            case .chain: "Pasar a las que elija, en orden"
-            case .wait: "Esperar a que se reinicie y seguir"
+            case .ask: String(localized: "Tell me and let me decide")
+            case .mostQuota: String(localized: "Move to the subscription with the most quota")
+            case .chain: String(localized: "Move to the ones I choose, in order")
+            case .wait: String(localized: "Wait for the reset and carry on")
             }
         }
     }
@@ -232,7 +232,7 @@ final class ThreadModel: Identifiable {
     /// Waiting for the quota to reset: when to carry on (kept so it survives restarting Relevo).
     var resumeAt: Date?
 
-    static let untitled = "Nuevo hilo"
+    static let untitled = String(localized: "New thread")
 
     init(projectId: UUID, mode: PermissionMode, accountId: UUID?, model: String?) {
         self.id = UUID()
@@ -327,7 +327,7 @@ struct AppSettings: Codable, Equatable {
     var topicAccountId: UUID? = nil
     /// Providers already offered once, so new ones appear automatically but removed ones stay removed.
     var knownProviders: [String]? = nil
-    /// «Relevo sugiere»: off, suggest with one click, or apply automatically.
+    /// "Relevo suggests": off, suggest with one click, or apply automatically.
     var suggestMode: SuggestMode = .suggest
     /// Classify the task with the cheap utility model (otherwise an offline heuristic).
     var suggestWithAI: Bool = true
@@ -391,9 +391,9 @@ enum SuggestMode: String, Codable, CaseIterable, Identifiable {
     var id: String { rawValue }
     var label: String {
         switch self {
-        case .off: return "Desactivado"
-        case .suggest: return "Sugerir (se acepta con un clic)"
-        case .auto: return "Aplicar automáticamente"
+        case .off: return String(localized: "Off")
+        case .suggest: return String(localized: "Suggest (accept with one click)")
+        case .auto: return String(localized: "Apply automatically")
         }
     }
 }

@@ -156,7 +156,7 @@ enum AntigravityHome {
     private static let lock = NSLock()
 
     /// With its own HOME there is no keychain for agy to save into: every token refresh (hourly) showed macOS's
-    /// «Llavero no encontrado» dialog until agy gave up after 5 s and used its token file. agy goes straight to
+    /// "Keychain Not Found" dialog until agy gave up after 5 s and used its token file. agy goes straight to
     /// the file when it believes it runs over SSH (it then also leaves the browser alone and just prints the URL).
     static let noKeychain = ["SSH_CONNECTION": "127.0.0.1 0 127.0.0.1 0", "RELEVO_AGY_NO_KEYCHAIN": "1"]
 
@@ -201,7 +201,7 @@ enum TerminalLauncher {
         echo
         \(command)
         echo
-        echo "Listo. Vuelve a Relevo y pulsa «Actualizar». Puedes cerrar esta ventana."
+        echo \(shellQuote(String(localized: "Done. Go back to Relevo and click “Refresh”. You can close this window.")))
         """
         do {
             try script.write(to: url, atomically: true, encoding: .utf8)

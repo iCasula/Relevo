@@ -38,7 +38,7 @@ struct AnthropicAPIConfig: Codable {
             models: [ModelOption(id: "deepseek-v4-pro", name: "DeepSeek V4 Pro"), ModelOption(id: "deepseek-v4-flash", name: "DeepSeek V4 Flash")],
             mainModel: "deepseek-v4-pro", fastModel: "deepseek-v4-flash",
             modelsPath: "/models", balance: Balance(path: "/user/balance", format: "deepseek"),
-            notes: "Pago por uso con API key (DeepSeek no ofrece suscripción ni OAuth)."
+            notes: String(localized: "Pay-per-use with an API key (DeepSeek offers no subscription or OAuth).")
         ),
     ]
 
@@ -61,9 +61,9 @@ final class AnthropicAPIProvider: Provider {
         self.info = ProviderInfo(
             displayName: config.displayName, shortName: config.shortName, agentName: "Claude Code + \(config.shortName)",
             symbol: config.symbol, tint: Color(hex: config.tint) ?? .indigo,
-            auth: .apiKey(help: (config.notes.map { $0 + " " } ?? "") + "Relevo guarda la clave en tu Llavero y solo la envía a la API oficial del proveedor.",
+            auth: .apiKey(help: (config.notes.map { $0 + " " } ?? "") + String(localized: "Relevo keeps the key in your Keychain and only sends it to the provider's official API."),
                           keyURL: URL(string: config.keyURL) ?? URL(string: "https://example.com")!),
-            missingBinaryHelp: "\(config.shortName) se usa a través de Claude Code: instala la CLI `claude`.",
+            missingBinaryHelp: String(localized: "\(config.shortName) is used through Claude Code: install the `claude` CLI."),
             autoDetect: false
         )
     }
@@ -120,15 +120,15 @@ final class AnthropicAPIProvider: Provider {
 
     @MainActor func login(_ account: Account, store: AppStore) {
         if case .apiKey(_, let url) = info.auth { NSWorkspace.shared.open(url) }
-        store.flash("Crea una API key en \(config.shortName) y pégala en Ajustes › Suscripciones › \(account.name)")
+        store.flash(String(localized: "Create an API key at \(config.shortName) and paste it in Settings › Subscriptions › \(account.name)"))
     }
 
     /// Balance + model list from the provider's official API with the user's key.
     @MainActor func probe(_ account: Account) async -> AccountProbe {
         guard let key = Keychain.get(Keychain.apiKeyName(account.id)), !key.isEmpty else {
-            return AccountProbe(status: AccountStatus(loggedIn: false, error: "Añade tu API key de \(config.shortName) en Ajustes"))
+            return AccountProbe(status: AccountStatus(loggedIn: false, error: String(localized: "Add your \(config.shortName) API key in Settings")))
         }
-        var status = AccountStatus(loggedIn: true, plan: "Pago por uso")
+        var status = AccountStatus(loggedIn: true, plan: String(localized: "Pay-per-use"))
         guard let root = config.apiRoot else { return AccountProbe(status: status) }
         func get(_ path: String) async -> (Int, JSONObject?) {
             guard let url = URL(string: root + path) else { return (0, nil) }
@@ -142,7 +142,7 @@ final class AnthropicAPIProvider: Provider {
         var models: [ModelOption]?
         if let path = config.modelsPath {
             let (code, body) = await get(path)
-            if code == 401 { return AccountProbe(status: AccountStatus(loggedIn: false, error: "API key de \(config.shortName) no válida")) }
+            if code == 401 { return AccountProbe(status: AccountStatus(loggedIn: false, error: String(localized: "Invalid \(config.shortName) API key"))) }
             let list = (body?.objs("data") ?? []).compactMap { m -> ModelOption? in
                 guard let id = m.str("id") else { return nil }
                 return ModelOption(id: id, name: config.models.first { $0.id == id }?.name ?? Self.prettyName(id))
@@ -151,19 +151,19 @@ final class AnthropicAPIProvider: Provider {
         }
         if let balance = config.balance {
             let (code, body) = await get(balance.path)
-            if code == 401 { return AccountProbe(status: AccountStatus(loggedIn: false, error: "API key de \(config.shortName) no válida")) }
+            if code == 401 { return AccountProbe(status: AccountStatus(loggedIn: false, error: String(localized: "Invalid \(config.shortName) API key"))) }
             if let body, balance.format == "deepseek" {
                 let infos = body.objs("balance_infos")
                 status.note = infos.isEmpty ? nil : infos.map { info -> String in
                     let total = Double(info.str("total_balance") ?? "") ?? 0
-                    return "Saldo: " + total.formatted(.number.precision(.fractionLength(2))) + " " + (info.str("currency") ?? "")
+                    return String(localized: "Balance: ") + total.formatted(.number.precision(.fractionLength(2))) + " " + (info.str("currency") ?? "")
                 }.joined(separator: " · ")
                 if body.bool("is_available") == false {
                     status.exhaustedUntil = Date().addingTimeInterval(365 * 86_400)
-                    status.error = "Sin saldo en \(config.shortName)"
+                    status.error = String(localized: "No balance left at \(config.shortName)")
                 }
             } else if body == nil {
-                status.error = "No se pudo consultar el saldo"
+                status.error = String(localized: "Couldn't check the balance")
             }
         }
         return AccountProbe(status: status, models: models)

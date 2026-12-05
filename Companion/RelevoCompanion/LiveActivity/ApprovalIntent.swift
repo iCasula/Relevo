@@ -4,15 +4,15 @@ import Foundation
 import Network
 import RelevoProtocol
 
-/// "Permitir" / "Denegar" on the Live Activity. As a `LiveActivityIntent` it runs in the app's process
+/// "Allow" / "Deny" on the Live Activity. As a `LiveActivityIntent` it runs in the app's process
 /// (launched in the background if needed), which sends the answer to the Mac over a one-off connection.
 struct ApprovalIntent: LiveActivityIntent {
-    static let title: LocalizedStringResource = "Responder a un permiso"
+    static let title: LocalizedStringResource = "Answer a permission request"
     static let isDiscoverable = false
 
-    @Parameter(title: "Hilo") var threadId: String
-    @Parameter(title: "Permiso") var itemId: String
-    @Parameter(title: "Opción") var optionId: String
+    @Parameter(title: "Thread") var threadId: String
+    @Parameter(title: "Permission") var itemId: String
+    @Parameter(title: "Option") var optionId: String
 
     init() {}
 
@@ -30,7 +30,7 @@ struct ApprovalIntent: LiveActivityIntent {
             var state = activity.content.state
             state.phase = .working
             state.approval = nil
-            state.statusLine = "Respuesta enviada al Mac"
+            state.statusLine = String(localized: "Answer sent to the Mac")
             state.updatedAt = Date().timeIntervalSince1970
             await ActivityUpdater.update(id: activity.id, content: ActivityContent(state: state, staleDate: nil))
         }
@@ -45,8 +45,8 @@ enum QuickCommand {
         case unpaired, unreachable
         var errorDescription: String? {
             switch self {
-            case .unpaired: "Este iPhone no está emparejado con ningún Mac"
-            case .unreachable: "No llego al Mac. Abre Relevo para reconectar."
+            case .unpaired: String(localized: "This iPhone isn't paired with any Mac")
+            case .unreachable: String(localized: "Can't reach the Mac. Open Relevo to reconnect.")
             }
         }
     }

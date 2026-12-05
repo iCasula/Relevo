@@ -13,8 +13,8 @@ struct WorkStateSheet: View {
         VStack(alignment: .leading, spacing: 0) {
             HStack {
                 VStack(alignment: .leading, spacing: 2) {
-                    Text("Estado del trabajo").font(.title3.weight(.semibold))
-                    Text("Grabado en vivo en SQLite: sirve aunque el agente se haya quedado sin cuota")
+                    Text("Work state").font(.title3.weight(.semibold))
+                    Text("Recorded live in SQLite: it works even if the agent has run out of quota")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
@@ -25,20 +25,20 @@ struct WorkStateSheet: View {
                         NSPasteboard.general.setString(text, forType: .string)
                     }
                 } label: {
-                    Label("Copiar", systemImage: "doc.on.doc")
+                    Label("Copy", systemImage: "doc.on.doc")
                 }
                 .disabled(text == nil)
-                Button("Cerrar") { dismiss() }
+                Button("Close") { dismiss() }
                     .keyboardShortcut(.cancelAction)
             }
             .padding(16)
             Divider()
             ScrollView {
                 if let text {
-                    MarkdownText(text: text.isEmpty ? "Todavía no hay traza para este hilo." : text)
+                    MarkdownText(text: text.isEmpty ? String(localized: "No trace for this thread yet.") : text)
                         .padding(20)
                 } else {
-                    ProgressView("Leyendo traza y git…")
+                    ProgressView("Reading the trace and git…")
                         .frame(maxWidth: .infinity)
                         .padding(40)
                 }

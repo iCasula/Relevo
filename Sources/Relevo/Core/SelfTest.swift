@@ -52,7 +52,7 @@ enum SelfTest {
             case "serve": await serve(port: rest.count > 1 ? UInt16(rest[1]) ?? 47899 : 47899, seconds: rest.count > 2 ? Double(rest[2]) ?? 600 : 600)
             case "companion": await companion(port: rest.count > 1 ? UInt16(rest[1]) ?? 47899 : 47899)
             case "modeswitch" where rest.count >= 4: await modeSwitch(kind: rest[1], model: rest[2], cwd: rest[3], switchMode: rest.count < 5 || rest[4] != "noswitch")
-            default: print("uso: --selftest usage | agent … | relay …")
+            default: print("usage: --selftest usage | agent … | relay …")
             }
             finished = true
         }
@@ -67,18 +67,18 @@ enum SelfTest {
     static func usage(only: String? = nil) async {
         for kind in ProviderKind.allCases where only == nil || kind.rawValue == only {
             let account = Account(kind: kind, name: kind.shortName)
-            guard Binaries.launch(for: account) != nil else { out("[\(kind.rawValue)] CLI no encontrada"); continue }
+            guard Binaries.launch(for: account) != nil else { out("[\(kind.rawValue)] CLI not found"); continue }
             let start = Date()
             let probe = await UsageService.probe(account)
             let s = probe.status
             out("[\(kind.rawValue)] \(String(format: "%.1fs", Date().timeIntervalSince(start))) loggedIn=\(s.loggedIn.map(String.init) ?? "?") plan=\(s.plan ?? "-") email=\(s.email ?? "-") error=\(s.error ?? "-") note=\(s.note ?? "-")")
             for w in s.windows { out("    \(w.label): \(Int(w.percent))%  reset=\(w.resetsAt.map { "\($0)" } ?? "-") \(w.detail ?? "")") }
-            if let m = probe.models { out("    modelos: " + m.map { "\($0.id)=\($0.name)" }.joined(separator: ", ")) }
+            if let m = probe.models { out("    models: " + m.map { "\($0.id)=\($0.name)" }.joined(separator: ", ")) }
         }
     }
 
     static func agent(kind: String, model: String, cwd: String, mode: String, prompt: String, effort: String? = nil) async {
-        guard let k = ProviderRegistry.find(kind)?.kind else { out("tipo desconocido"); return }
+        guard let k = ProviderRegistry.find(kind)?.kind else { out("unknown kind"); return }
         let account = Account(kind: k, name: k.shortName, configDir: ProcessInfo.processInfo.environment["RELEVO_TEST_CONFIG_DIR"])
         let session = AgentFactory.make(account: account, cwd: cwd, model: model == "-" ? "" : model, effort: effort, mode: PermissionMode(rawValue: mode) ?? .ask, resumeId: nil)
         var done = false
@@ -93,7 +93,7 @@ enum SelfTest {
             case .toolOutput(let k, let t): out("TOOL~ [\(k.prefix(12))] \(t.prefix(80))")
             case .toolFinished(let k, let st, let o): out("TOOL✓ [\(k.prefix(12))] \(st.rawValue) \((o ?? "").prefix(120).replacingOccurrences(of: "\n", with: " ⏎ "))")
             case .approval(let r):
-                out("\nAPPROVAL \(r.title) | opciones: \(r.options.map(\.id)) → aprobando")
+                out("\nAPPROVAL \(r.title) | options: \(r.options.map(\.id)) → approving")
                 r.respond(r.options.first(where: \.isAllow)?.id ?? r.options[0].id)
             case .usage(let w, let p): out("USAGE plan=\(p ?? "-") " + w.map { "\($0.label)=\(Int($0.percent))%" }.joined(separator: " "))
             case .tokens(let parts):
@@ -126,7 +126,7 @@ enum SelfTest {
         let catalog = ModelCatalog.shared
         for acc in store.enabledAccounts {
             let c = catalog.candidates(acc.kind, store.modelsFor(acc)).map { "\($0.model.name)=\(Int($0.power))" }
-            out("[catálogo] \(acc.name): " + (c.isEmpty ? "(sin modelos con potencia)" : c.joined(separator: ", ")))
+            out("[catalog] \(acc.name): " + (c.isEmpty ? "(no models with a power rating)" : c.joined(separator: ", ")))
         }
         for prompt in a.dropFirst(3) {
             let thread = ThreadModel(projectId: project.id, mode: .ask, accountId: nil, model: nil)
@@ -138,27 +138,27 @@ enum SelfTest {
                 thread.segments = [Segment(accountId: acc.id, kind: acc.kind, model: model, startItem: 0)]
             }
             var profile = Advisor.heuristic(prompt)
-            var source = "heurística"
+            var source = "heuristic"
             if a[1] == "ai" {
                 let start = Date()
                 if let p = await Advisor.classify(prompt, threadTitle: nil, store: store) {
                     profile = p
-                    source = String(format: "IA %.1fs", Date().timeIntervalSince(start))
+                    source = String(format: "AI %.1fs", Date().timeIntervalSince(start))
                 } else {
-                    source = "heurística (la IA no respondió)"
+                    source = "heuristic (the AI didn't answer)"
                 }
             }
             out("\n» \(prompt.prefix(90))")
             out("  \(profile.level.rawValue) · \(profile.kind ?? "-") · \(source)")
             for o in Advisor.rank(profile, thread: thread, store: store).prefix(5) {
-                out(String(format: "  %.3f  fit %.2f  cuota %.2f  aprendido %+.2f  fijo %.2f  ", o.score, o.fit, o.quota, o.learned, o.sticky)
+                out(String(format: "  %.3f  fit %.2f  quota %.2f  learned %+.2f  sticky %.2f  ", o.score, o.fit, o.quota, o.learned, o.sticky)
                     + "\(o.account.name) · \(o.model.name)" + (o.effort.map { " · \($0)" } ?? ""))
             }
             if let s = Advisor.suggest(profile, thread: thread, store: store), let acc = store.account(s.accountId) {
-                out("  ⇒ Sugerido: \(acc.name) · \(store.modelName(acc, s.model))" + (s.effort.map { " · \(EffortLabel.name($0))" } ?? ""))
+                out("  ⇒ Suggested: \(acc.name) · \(store.modelName(acc, s.model))" + (s.effort.map { " · \(EffortLabel.name($0))" } ?? ""))
                 out("    " + s.reasons.joined(separator: " · "))
             } else {
-                out("  ⇒ Sin sugerencia (la selección actual ya encaja)")
+                out("  ⇒ No suggestion (the current selection already fits)")
             }
         }
     }
@@ -166,7 +166,7 @@ enum SelfTest {
     /// Starts in "ask", switches to full access mid-session, then runs a shell command: it must not ask for permission.
     ///   --selftest modeswitch <kind> <model> <cwd> [noswitch]   (noswitch = control run that stays in "ask")
     static func modeSwitch(kind: String, model: String, cwd: String, switchMode: Bool = true) async {
-        guard let k = ProviderRegistry.find(kind)?.kind else { out("tipo desconocido"); return }
+        guard let k = ProviderRegistry.find(kind)?.kind else { out("unknown kind"); return }
         let account = Account(kind: k, name: k.shortName, configDir: ProcessInfo.processInfo.environment["RELEVO_TEST_CONFIG_DIR"])
         let session = AgentFactory.make(account: account, cwd: cwd, model: model, effort: nil, mode: .ask, resumeId: nil)
         var done = false
@@ -192,13 +192,13 @@ enum SelfTest {
         }
         do { try session.start() } catch { out("START ERROR \(error.localizedDescription)"); return }
         await turn("Responde solo con la palabra: listo")
-        out(switchMode ? "== cambio a Acceso total a mitad de sesión ==" : "== control: sigue en Pedir permiso ==")
+        out(switchMode ? "== switch to Full access mid-session ==" : "== control: stays in Ask permission ==")
         if switchMode { session.setMode(.full) }
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         let before = approvals.count
         await turn("Usa la herramienta Bash para ejecutar exactamente: touch relevo-mode-probe.txt && echo hecho. Después responde 'ok'.")
         let created = FileManager.default.fileExists(atPath: "\(cwd)/relevo-mode-probe.txt")
-        out("RESULTADO: peticiones de permiso tras el cambio = \(approvals.count - before) · fichero creado = \(created)")
+        out("RESULT: permission requests after the switch = \(approvals.count - before) · file created = \(created)")
         try? FileManager.default.removeItem(atPath: "\(cwd)/relevo-mode-probe.txt")
         session.close()
     }
@@ -234,7 +234,7 @@ enum SelfTest {
         window.orderFrontRegardless()
         RunLoop.main.run(until: Date().addingTimeInterval(images.isEmpty ? 1 : 3))
         hosting.layoutSubtreeIfNeeded()
-        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { out("no se pudo renderizar"); return }
+        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { out("couldn't render"); return }
         hosting.cacheDisplay(in: hosting.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
         window.orderOut(nil)
@@ -260,17 +260,17 @@ enum SelfTest {
         }
         rt.send("Recuerda la palabra clave: albaricoque. Responde solo: vale")
         _ = await waitIdle(90)
-        out("1ª respuesta: \(thread.items.last { $0.kind == .assistant }?.text.prefix(40) ?? "-")")
+        out("1st reply: \(thread.items.last { $0.kind == .assistant }?.text.prefix(40) ?? "-")")
         let kill = Process()
         kill.executableURL = URL(fileURLWithPath: "/usr/bin/pkill")
         kill.arguments = ["-TERM", "-P", String(getpid())]
         try? kill.run()
         kill.waitUntilExit()
         try? await Task.sleep(nanoseconds: 1_500_000_000)
-        out("== CLI de Claude matada entre turnos ==")
+        out("== Claude CLI killed between turns ==")
         rt.send("¿Cuál era la palabra clave? Responde solo con ella")
         let finished = await waitIdle(90)
-        out("terminó=\(finished) · avisos=\(thread.items.filter { $0.kind == .notice }.map(\.text)) · 2ª respuesta: \(thread.items.last { $0.kind == .assistant }?.text.prefix(40) ?? "-")")
+        out("finished=\(finished) · notices=\(thread.items.filter { $0.kind == .notice }.map(\.text)) · 2nd reply: \(thread.items.last { $0.kind == .assistant }?.text.prefix(40) ?? "-")")
         rt.closeSession()
     }
 
@@ -298,24 +298,24 @@ enum SelfTest {
             question = thread.items.last { $0.kind == .approval && $0.questions != nil && $0.resolution == nil }
             try? await Task.sleep(nanoseconds: 200_000_000)
         }
-        guard let q = question, let first = q.questions?.first else { out("no llegó la pregunta"); rt.closeSession(); return }
-        out("pregunta: «\(first.question)» opciones=\(first.options.map(\.label)) multiple=\(first.multiSelect)")
+        guard let q = question, let first = q.questions?.first else { out("the question never came"); rt.closeSession(); return }
+        out("question: “\(first.question)” options=\(first.options.map(\.label)) multiple=\(first.multiSelect)")
         rt.answerQuestions(itemId: q.id, answers: [first.question: "Azul"])
         await waitIdle(90)
-        out("respuesta del agente: \(thread.items.last { $0.kind == .assistant }?.text.prefix(60) ?? "-")")
+        out("agent's reply: \(thread.items.last { $0.kind == .assistant }?.text.prefix(60) ?? "-")")
 
-        out("== 2: Enviar ya ==")
+        out("== 2: Send now ==")
         rt.send("Escribe los números del 1 al 400 separados por comas, sin nada más")
         try? await Task.sleep(nanoseconds: 3_000_000_000)
         rt.sendNow("Olvida lo anterior y responde solo con la palabra: redirigido")
         await waitIdle(90)
         try? await Task.sleep(nanoseconds: 800_000_000)
         await waitIdle(90)
-        out("avisos: \(thread.items.filter { $0.kind == .notice }.map(\.text)) · errores: \(thread.items.filter { $0.kind == .error }.count)")
-        out("última respuesta: \(thread.items.last { $0.kind == .assistant }?.text.prefix(40) ?? "-")")
+        out("notices: \(thread.items.filter { $0.kind == .notice }.map(\.text)) · errors: \(thread.items.filter { $0.kind == .error }.count)")
+        out("last reply: \(thread.items.last { $0.kind == .assistant }?.text.prefix(40) ?? "-")")
 
         // The redirected turn outlives the stop's 6 s fallback: it must not be killed by it.
-        out("== 3: Enviar ya con un turno redirigido largo ==")
+        out("== 3: Send now with a long redirected turn ==")
         rt.setMode(.full)
         rt.send("Ejecuta con Bash `sleep 30` y después responde solo: dormido")
         try? await Task.sleep(nanoseconds: 4_000_000_000)
@@ -325,8 +325,8 @@ enum SelfTest {
         try? await Task.sleep(nanoseconds: 800_000_000)
         await waitIdle(120)
         let newNotices = thread.items.filter { $0.kind == .notice }.dropFirst(noticesBefore).map(\.text)
-        out("avisos nuevos: \(newNotices) · errores: \(thread.items.filter { $0.kind == .error }.count)")
-        out("última respuesta: \(thread.items.last { $0.kind == .assistant }?.text.prefix(40) ?? "-") · sesión viva: \(newNotices.filter { $0.hasPrefix("Detenido") }.count == 1)")
+        out("new notices: \(newNotices) · errors: \(thread.items.filter { $0.kind == .error }.count)")
+        out("last reply: \(thread.items.last { $0.kind == .assistant }?.text.prefix(40) ?? "-") · session alive: \(newNotices.filter { $0.hasPrefix("Detenido") || $0.hasPrefix("Stopped") }.count == 1)")
         rt.closeSession()
     }
 
@@ -355,17 +355,17 @@ enum SelfTest {
         for item in thread.items {
             if let u = item.usage {
                 let t = u.tokens
-                out("\(item.kind.rawValue) «\(item.text.prefix(20))» in=\(t.input) read=\(t.cacheRead) write=\(t.cacheWrite) out=\(t.output) "
-                    + "coste=\(u.cost.map { String(format: "%.5f", $0) } ?? "-") estimado=\(u.costEstimated) contexto=\(u.context ?? 0)/\(u.contextWindow ?? 0) "
-                    + "cambio=\(u.switchKind?.rawValue ?? "-") \(u.switchDetail ?? "") sobrecoste=\(u.overhead ?? 0) (\(u.overheadCost.map { String(format: "%.5f", $0) } ?? "-"))")
+                out("\(item.kind.rawValue) “\(item.text.prefix(20))” in=\(t.input) read=\(t.cacheRead) write=\(t.cacheWrite) out=\(t.output) "
+                    + "cost=\(u.cost.map { String(format: "%.5f", $0) } ?? "-") estimated=\(u.costEstimated) context=\(u.context ?? 0)/\(u.contextWindow ?? 0) "
+                    + "switch=\(u.switchKind?.rawValue ?? "-") \(u.switchDetail ?? "") overhead=\(u.overhead ?? 0) (\(u.overheadCost.map { String(format: "%.5f", $0) } ?? "-"))")
             } else if item.kind == .notice {
-                out("aviso: \(item.text)")
+                out("notice: \(item.text)")
             }
         }
         try? await Task.sleep(nanoseconds: 500_000_000)
         let report = UsageAnalytics.report(.today, store: store)
-        out("informe: turnos=\(report.turns) tokens=\(report.tokens.total) coste=\(String(format: "%.5f", report.cost)) cambios=\(report.switches.count) sobrecoste=\(report.switchOverhead)")
-        for m in report.models { out("  modelo \(m.name): turnos=\(m.turns) tokens=\(m.tokens.total) coste=\(String(format: "%.5f", m.cost))") }
+        out("report: turns=\(report.turns) tokens=\(report.tokens.total) cost=\(String(format: "%.5f", report.cost)) switches=\(report.switches.count) overhead=\(report.switchOverhead)")
+        for m in report.models { out("  model \(m.name): turns=\(m.turns) tokens=\(m.tokens.total) cost=\(String(format: "%.5f", m.cost))") }
         rt.closeSession()
     }
 
@@ -375,20 +375,20 @@ enum SelfTest {
         let store = AppStore.shared
         let started = Date()
         await UsageImporter.run(store: store)
-        out("importado en \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
+        out("imported in \(String(format: "%.1f", Date().timeIntervalSince(started))) s")
         for period in UsagePeriod.allCases {
             let r = UsageAnalytics.report(period, store: store)
-            out("== \(period.label): turnos=\(r.turns) tokens=\(TokenFormat.short(r.tokens.total)) (caché \(r.tokens.cacheShare.map(TokenFormat.percent) ?? "-")) coste≈\(TokenFormat.usd(r.cost)) días=\(Set(r.days.map(\.day)).count) celdas=\(r.hours.count)")
+            out("== \(period.label): turns=\(r.turns) tokens=\(TokenFormat.short(r.tokens.total)) (cache \(r.tokens.cacheShare.map(TokenFormat.percent) ?? "-")) cost≈\(TokenFormat.usd(r.cost)) days=\(Set(r.days.map(\.day)).count) cells=\(r.hours.count)")
             guard period == .all else { continue }
             for m in r.models.prefix(8) {
-                out("  \(UsageAnalytics.providerName(m.provider)) · \(m.name): \(m.turns) turnos, \(TokenFormat.short(m.tokens.total)) tokens, \(TokenFormat.usd(m.cost)), ok \(m.okRate.map(TokenFormat.percent) ?? "-")")
+                out("  \(UsageAnalytics.providerName(m.provider)) · \(m.name): \(m.turns) turns, \(TokenFormat.short(m.tokens.total)) tokens, \(TokenFormat.usd(m.cost)), ok \(m.okRate.map(TokenFormat.percent) ?? "-")")
             }
-            out("  cambios: \(r.switches.count) · \(TokenFormat.short(r.switchOverhead)) tokens sin caché · \(TokenFormat.usd(r.switchCost))")
+            out("  switches: \(r.switches.count) · \(TokenFormat.short(r.switchOverhead)) tokens without cache · \(TokenFormat.usd(r.switchCost))")
             for s in r.switchSummary { out("    \(s.kind.label): \(s.count) · \(TokenFormat.short(s.overhead)) · \(TokenFormat.usd(s.cost))") }
-            for sw in r.switches.prefix(5) { out("    · \(sw.switchDetail ?? "") +\(TokenFormat.short(sw.overhead ?? 0)) \(TokenFormat.usd(sw.overheadCost ?? 0)) «\((sw.request ?? "").prefix(50))»") }
+            for sw in r.switches.prefix(5) { out("    · \(sw.switchDetail ?? "") +\(TokenFormat.short(sw.overhead ?? 0)) \(TokenFormat.usd(sw.overheadCost ?? 0)) “\((sw.request ?? "").prefix(50))”") }
             for d in r.downgrades.prefix(6) {
-                out("  más barato: \(d.fromName) → \(d.toName): \(d.turns.count) turnos, \(TokenFormat.usd(d.actualCost)) → \(TokenFormat.usd(d.cheaperCost)) (ahorro \(TokenFormat.percent(d.share)), cambio \(TokenFormat.usd(d.switchCost))) tipos=\(d.kinds)")
-                for t in d.turns.prefix(3) { out("      «\((t.request ?? "").replacingOccurrences(of: "\n", with: " ").prefix(70))» herramientas=\(t.tools) salida=\(t.tokens.output)") }
+                out("  cheaper: \(d.fromName) → \(d.toName): \(d.turns.count) turns, \(TokenFormat.usd(d.actualCost)) → \(TokenFormat.usd(d.cheaperCost)) (saving \(TokenFormat.percent(d.share)), switch \(TokenFormat.usd(d.switchCost))) kinds=\(d.kinds)")
+                for t in d.turns.prefix(3) { out("      “\((t.request ?? "").replacingOccurrences(of: "\n", with: " ").prefix(70))” tools=\(t.tools) output=\(t.tokens.output)") }
             }
         }
     }
@@ -406,7 +406,7 @@ enum SelfTest {
             let name = scheme == .light ? "light" : "dark"
             await render(UsageView(scrolls: false).environment(store).frame(width: 1040), scheme: scheme, to: "\(prefix)-window-\(name).png", wait: 2)
             await render(VStack(alignment: .leading, spacing: 12) {
-                Text("Ejemplo de respuesta del agente.").font(.body)
+                Text("Sample agent reply.").font(.body)
                 TurnUsageFooter(usage: sample)
                 TurnUsageDetail(usage: sample)
             }.environment(store).padding(20).frame(width: 360), scheme: scheme, to: "\(prefix)-footer-\(name).png", wait: 0.6)
@@ -427,7 +427,7 @@ enum SelfTest {
         hosting.frame = NSRect(origin: .zero, size: size)
         try? await Task.sleep(nanoseconds: 500_000_000)
         hosting.layoutSubtreeIfNeeded()
-        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { out("no se pudo renderizar"); return }
+        guard let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { out("couldn't render"); return }
         hosting.cacheDisplay(in: hosting.bounds, to: rep)
         try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: path))
         window.orderOut(nil)
@@ -453,29 +453,29 @@ enum SelfTest {
         store.threads = [thread]
         do {
             let info = try await Worktrees.create(for: thread, project: project, store: store)
-            out("worktree: \(info.branch) en \(info.path) desde \(info.baseBranch ?? "-") \(info.baseCommit.prefix(7))")
+            out("worktree: \(info.branch) at \(info.path) from \(info.baseBranch ?? "-") \(info.baseCommit.prefix(7))")
             let wt = info.path
-            guard let before = await Git.snapshot(wt, ref: "refs/relevo/test/before", message: "before") else { out("sin snapshot"); return }
+            guard let before = await Git.snapshot(wt, ref: "refs/relevo/test/before", message: "before") else { out("no snapshot"); return }
             try? "uno\nDOS\ntres\n".write(toFile: wt + "/a.txt", atomically: true, encoding: .utf8)
             try? "nuevo\n".write(toFile: wt + "/b.txt", atomically: true, encoding: .utf8)
-            guard let after = await Git.snapshot(wt, ref: "refs/relevo/test/after", message: "after") else { out("sin snapshot after"); return }
+            guard let after = await Git.snapshot(wt, ref: "refs/relevo/test/after", message: "after") else { out("no snapshot after"); return }
             let stat = await Git.diffStat(wt, from: before, to: after)
-            out("cambios del turno: \(stat.files) ficheros +\(stat.added) −\(stat.removed)")
+            out("turn changes: \(stat.files) files +\(stat.added) −\(stat.removed)")
             let files = DiffParser.parse(await Git.diff(wt, from: before, to: after))
             out("diff: " + files.map { "\($0.change.rawValue) \($0.path) +\($0.added) −\($0.removed)" }.joined(separator: " · "))
             let status = await Git.run(wt, ["status", "--porcelain"]).out
-            out("índice intacto: \(!status.contains("A ") && status.contains("??"))")
+            out("index untouched: \(!status.contains("A ") && status.contains("??"))")
             try await Git.restore(wt, to: before)
             let a = (try? String(contentsOfFile: wt + "/a.txt", encoding: .utf8)) ?? "?"
-            out("tras restaurar: a.txt=\(a.replacingOccurrences(of: "\n", with: "|")) b.txt existe=\(FileManager.default.fileExists(atPath: wt + "/b.txt"))")
+            out("after restoring: a.txt=\(a.replacingOccurrences(of: "\n", with: "|")) b.txt exists=\(FileManager.default.fileExists(atPath: wt + "/b.txt"))")
             try await Git.restore(wt, to: after)
-            out("deshacer: b.txt existe=\(FileManager.default.fileExists(atPath: wt + "/b.txt"))")
+            out("undo: b.txt exists=\(FileManager.default.fileExists(atPath: wt + "/b.txt"))")
             try await Git.commitAll(wt, message: Git.strippingAgentAttribution("Update a and add b\n\nCo-Authored-By: Claude <noreply@anthropic.com>"))
             out("commit: \(await Git.run(wt, ["log", "-1", "--format=%s|%b"]).out.trimmingCharacters(in: .whitespacesAndNewlines))")
             let merged = try await Worktrees.merge(thread, store: store)
-            out("fusionado en main: \(merged.split(separator: "\n").first ?? "") · main tiene b.txt=\(FileManager.default.fileExists(atPath: repo + "/b.txt"))")
+            out("merged into main: \(merged.split(separator: "\n").first ?? "") · main has b.txt=\(FileManager.default.fileExists(atPath: repo + "/b.txt"))")
             try await Worktrees.remove(thread, store: store, deleteBranch: true)
-            out("worktree eliminado: \(!FileManager.default.fileExists(atPath: wt)) · ramas: \(await sh(["branch", "--format=%(refname:short)"]).replacingOccurrences(of: "\n", with: ","))")
+            out("worktree removed: \(!FileManager.default.fileExists(atPath: wt)) · branches: \(await sh(["branch", "--format=%(refname:short)"]).replacingOccurrences(of: "\n", with: ","))")
         } catch {
             out("ERROR \(error.localizedDescription)")
         }
@@ -527,13 +527,13 @@ enum SelfTest {
             t.titleSource = .manual
             return t
         }
-        let thread = makeThread("Arreglar el test de login", claude, "claude-opus-5-5")
+        let thread = makeThread("Fix the login test", claude, "claude-opus-5-5")
         store.threads = [thread]
         let rt = store.runtime(for: thread)
         do {
             let info = try await Worktrees.create(for: thread, project: project, store: store)
             let wt = info.path
-            guard let before = await Git.snapshot(wt, ref: "refs/relevo/\(thread.id.uuidString)/1-before", message: "before") else { out("sin snapshot"); return }
+            guard let before = await Git.snapshot(wt, ref: "refs/relevo/\(thread.id.uuidString)/1-before", message: "before") else { out("no snapshot"); return }
             let fixed = original
                 .replacingOccurrences(of: "    func login() async throws -> Session {\n        try await api.login(email: email, password: password)\n    }",
                                       with: "    var canSubmit: Bool { email.contains(\"@\") && password.count >= 8 }\n\n    func login() async throws -> Session {\n        guard canSubmit else { throw LoginError.invalidInput }\n        let session = try await api.login(email: email, password: password)\n        await MainActor.run { self.session = session }\n        return session\n    }")
@@ -541,14 +541,14 @@ enum SelfTest {
             try? fixed.write(toFile: wt + "/Sources/LoginViewModel.swift", atomically: true, encoding: .utf8)
             try? FileManager.default.createDirectory(atPath: wt + "/Sources/Validation", withIntermediateDirectories: true)
             try? "enum LoginError: Error {\n    case invalidInput\n}\n".write(toFile: wt + "/Sources/Validation/LoginError.swift", atomically: true, encoding: .utf8)
-            guard let after = await Git.snapshot(wt, ref: "refs/relevo/\(thread.id.uuidString)/1-after", message: "after") else { out("sin snapshot after"); return }
+            guard let after = await Git.snapshot(wt, ref: "refs/relevo/\(thread.id.uuidString)/1-after", message: "after") else { out("no snapshot after"); return }
             let stat = await Git.diffStat(wt, from: before, to: after)
             let usage = TurnUsage(parts: [TokenUsage(model: "claude-opus-5-5", input: 12, cacheRead: 38_410, cacheWrite: 2_210, output: 940, reasoning: 210)],
                                   cost: 0.043, context: 41_572, contextWindow: 1_000_000, durationMs: 48_000, tools: 6)
             thread.items = [
-                ChatItem(id: "u1", kind: .user, text: "Revisa por qué falla el test de login en el simulador"),
+                ChatItem(id: "u1", kind: .user, text: "Find out why the login test fails in the simulator"),
                 ChatItem(id: "a1", kind: .assistant,
-                         text: "El test falla porque `LoginViewModel` publica la sesión antes de validar. He añadido `canSubmit`, un `LoginError` y guardo la sesión en el hilo principal. Los 42 tests pasan.",
+                         text: "The test fails because `LoginViewModel` publishes the session before validating. I added `canSubmit` and a `LoginError`, and the session is now saved on the main thread. All 42 tests pass.",
                          accountId: claude?.id, model: "claude-opus-5-5", usage: usage,
                          changes: TurnChanges(before: before, after: after, files: stat.files, added: stat.added, removed: stat.removed)),
             ]
@@ -557,8 +557,8 @@ enum SelfTest {
             store.actions.run(project.actions![1], thread: thread, store: store)
 
             // Two more agents on the same task, for the comparison.
-            let rivals = [makeThread("Arreglar el test de login · GPT-5.5", codex, "gpt-5.5"), makeThread("Arreglar el test de login · Gemini 3.5 Pro", gemini, "gemini-3.5-pro")]
-            var comparison = Comparison(projectId: project.id, prompt: "Arregla el test de login que falla en el simulador", threadIds: [], baseCommit: info.baseCommit)
+            let rivals = [makeThread("Fix the login test · GPT-5.5", codex, "gpt-5.5"), makeThread("Fix the login test · Gemini 3.5 Pro", gemini, "gemini-3.5-pro")]
+            var comparison = Comparison(projectId: project.id, prompt: "Fix the login test that fails in the simulator", threadIds: [], baseCommit: info.baseCommit)
             for (n, t) in rivals.enumerated() {
                 t.comparisonId = comparison.id
                 store.threads.append(t)
@@ -582,11 +582,11 @@ enum SelfTest {
                 }.environment(store).padding(20).frame(width: 560), scheme: scheme, to: "\(prefix)-footer-\(name).png", wait: 0.6)
                 let toolThread = ThreadModel(projectId: project.id, mode: .ask, accountId: claude?.id, model: "claude-opus-5-5")
                 toolThread.items = [
-                    ChatItem(id: "tu", kind: .user, text: "Pasa los tests de login"),
-                    ChatItem(id: "tr", kind: .reasoning, text: "Primero miro qué tests hay y luego los ejecuto.", accountId: claude?.id),
+                    ChatItem(id: "tu", kind: .user, text: "Run the login tests"),
+                    ChatItem(id: "tr", kind: .reasoning, text: "First I'll look at which tests there are, then run them.", accountId: claude?.id),
                     ChatItem(id: "t1", kind: .tool, text: "{}", title: "ls Tests/LoginTests", toolName: "Bash", status: .done, accountId: claude?.id),
                     ChatItem(id: "t2", kind: .tool, text: "{}", title: "xcodebuild test -only-testing LoginTests", output: "Executed 42 tests, with 0 failures", toolName: "Bash", status: .done, accountId: claude?.id),
-                    ChatItem(id: "ta", kind: .assistant, text: "Los 42 tests de login pasan.", accountId: claude?.id, model: "claude-opus-5-5"),
+                    ChatItem(id: "ta", kind: .assistant, text: "All 42 login tests pass.", accountId: claude?.id, model: "claude-opus-5-5"),
                 ]
                 let toolRuntime = store.runtime(for: toolThread)
                 for shown in [true, false] {
@@ -594,7 +594,7 @@ enum SelfTest {
                                  scheme: scheme, to: "\(prefix)-tools-\(shown ? "shown" : "hidden")-\(name).png", wait: 0.8)
                 }
                 await render(VStack(alignment: .leading, spacing: 12) {
-                    Text("Duo: estoy repitiendo con el arreglo los 6 tests de UI. Te aviso en cuanto tenga el resultado.").font(.body)
+                    Text("Duo: I'm running the 6 UI tests again with the fix. I'll let you know as soon as I have the result.").font(.body)
                     WaitingIndicator(tasks: [BackgroundTask(id: "b1", description: "Run the 6 UI tests with the fix", startedAt: Date().addingTimeInterval(-370))])
                 }.environment(store).padding(20).frame(width: 560), scheme: scheme, to: "\(prefix)-waiting-\(name).png", wait: 0.6)
                 if let codex = store.accounts.first(where: { $0.kind == .codex }), scheme == .light {
@@ -604,13 +604,13 @@ enum SelfTest {
                         store.newModelIds[codex.id] = [all[0].id]
                         store.modelsCheckedAt[codex.id] = Date().addingTimeInterval(-120)
                         let updated = store.account(codex.id)!
-                        out("ocultar «\(all[1].name)»: visibles \(store.visibleModels(for: updated).count) de \(all.count) · en el menú del iPhone: \(CompanionMapper.snapshot(store).accounts.first { $0.id == codex.id }?.models.contains { $0.id == all[1].id } == true ? "sale" : "no sale") · por defecto: \(store.defaultModel(for: updated))")
+                        out("hide “\(all[1].name)”: visible \(store.visibleModels(for: updated).count) of \(all.count) · in the iPhone menu: \(CompanionMapper.snapshot(store).accounts.first { $0.id == codex.id }?.models.contains { $0.id == all[1].id } == true ? "shown" : "not shown") · default: \(store.defaultModel(for: updated))")
                         await render(AccountEditor(account: updated).environment(store).frame(width: 620, height: 900), scheme: scheme, to: "\(prefix)-models-\(name).png", wait: 0.8)
                         store.setModel(all[1].id, hidden: false, in: codex)
                     }
                 }
                 if let codex = store.accounts.first(where: { $0.kind == .codex }), let gemini = store.accounts.first(where: { $0.kind == .gemini }) {
-                    await render(LimitPlanEditor(title: "Si se acaba la cuota en este hilo",
+                    await render(LimitPlanEditor(title: "If this thread runs out of quota",
                                                  plan: LimitPlan(mode: .chain, targets: [FallbackTarget(accountId: codex.id, model: store.defaultModel(for: codex)),
                                                                                          FallbackTarget(accountId: gemini.id, model: store.defaultModel(for: gemini))]),
                                                  onSave: { _ in }).environment(store), scheme: scheme, to: "\(prefix)-limitplan-\(name).png", wait: 0.6)
@@ -625,7 +625,7 @@ enum SelfTest {
                         rt.limit = nil
                     }
                 }
-                await render(DiffSheet(title: "Cambios de este turno", path: wt, from: before, to: after, runtime: rt, turnItem: item)
+                await render(DiffSheet(title: "Changes in this turn", path: wt, from: before, to: after, runtime: rt, turnItem: item)
                     .environment(store).frame(width: 1040, height: 600), scheme: scheme, to: "\(prefix)-diff-\(name).png", wait: 1.5)
                 await render(CommitSheet(thread: thread, runtime: rt).environment(store).frame(width: 640), scheme: scheme, to: "\(prefix)-commit-\(name).png", wait: 1.5)
                 await render(CompareLaunchSheet(source: thread, projectId: project.id, prompt: comparison.prompt).environment(store).frame(width: 640),
@@ -645,7 +645,7 @@ enum SelfTest {
     ///   --selftest turnchanges <empty dir>
     static func turnChanges(dir: String) async {
         let store = AppStore.shared
-        guard let account = store.accounts.first(where: { $0.kind == .claude }) else { out("sin cuenta Claude"); return }
+        guard let account = store.accounts.first(where: { $0.kind == .claude }) else { out("no Claude account"); return }
         store.accounts = [account]
         let repo = (dir as NSString).appendingPathComponent("repo")
         try? FileManager.default.createDirectory(atPath: repo, withIntermediateDirectories: true)
@@ -670,23 +670,23 @@ enum SelfTest {
         rt.send("Crea un fichero hola.txt con el texto «hola» y añade una línea «tres» al final de a.txt. No hagas nada más y responde solo «hecho».")
         await waitIdle()
         guard let item = thread.items.last(where: { $0.changes != nil }), let c = item.changes else {
-            out("SIN CAMBIOS REGISTRADOS · items: " + thread.items.map { "\($0.kind.rawValue): \($0.text.prefix(40))" }.joined(separator: " | "))
+            out("NO CHANGES RECORDED · items: " + thread.items.map { "\($0.kind.rawValue): \($0.text.prefix(40))" }.joined(separator: " | "))
             rt.closeSession()
             return
         }
-        out("turno: \(c.files) ficheros +\(c.added) −\(c.removed) en «\(item.text.prefix(30))» · hola.txt=\(read("hola.txt")) a.txt=\(read("a.txt"))")
+        out("turn: \(c.files) files +\(c.added) −\(c.removed) on “\(item.text.prefix(30))” · hola.txt=\(read("hola.txt")) a.txt=\(read("a.txt"))")
         do {
             try await rt.restoreBefore(item)
-            out("restaurado: hola.txt existe=\(exists("hola.txt")) a.txt=\(read("a.txt")) · git status: \(await Git.run(repo, ["status", "--porcelain"]).out.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: ","))")
-        } catch { out("ERROR restaurando: \(error.localizedDescription)") }
+            out("restored: hola.txt exists=\(exists("hola.txt")) a.txt=\(read("a.txt")) · git status: \(await Git.run(repo, ["status", "--porcelain"]).out.trimmingCharacters(in: .whitespacesAndNewlines).replacingOccurrences(of: "\n", with: ","))")
+        } catch { out("ERROR restoring: \(error.localizedDescription)") }
         rt.send("¿Existe ahora el fichero hola.txt y qué contiene a.txt? Compruébalo en disco y responde en una línea.")
         await waitIdle()
-        out("el agente dice: \(thread.items.last { $0.kind == .assistant }?.text.prefix(160) ?? "-")")
+        out("the agent says: \(thread.items.last { $0.kind == .assistant }?.text.prefix(160) ?? "-")")
         if let notice = thread.items.last(where: { $0.title == "restore" }) {
             do {
                 try await rt.undoRestore(notice)
-                out("deshecho: hola.txt=\(read("hola.txt")) a.txt=\(read("a.txt")) · aviso «\(thread.items.first { $0.id == notice.id }?.text ?? "")»")
-            } catch { out("ERROR deshaciendo: \(error.localizedDescription)") }
+                out("undone: hola.txt=\(read("hola.txt")) a.txt=\(read("a.txt")) · notice “\(thread.items.first { $0.id == notice.id }?.text ?? "")”")
+            } catch { out("ERROR undoing: \(error.localizedDescription)") }
         }
         rt.closeSession()
     }
@@ -718,10 +718,10 @@ enum SelfTest {
             ChatItem(id: "a1", kind: .assistant, text: "Añadido `canSubmit` y `LoginError.invalidInput`; `login()` valida antes de llamar a la API. LoginTests pasa (12 tests)."),
         ]
         store.threads = [thread]
-        out("modelo de utilidad: \(store.topicProvider().map { "\($0.0.name)" } ?? "ninguno")")
+        out("utility model: \(store.topicProvider().map { "\($0.0.name)" } ?? "none")")
         let start = Date()
-        guard let message = await CommitWriter.message(for: thread, path: repo, store: store) else { out("sin mensaje"); return }
-        out("mensaje (\(String(format: "%.1f", Date().timeIntervalSince(start))) s):\n---\n\(message)\n---")
+        guard let message = await CommitWriter.message(for: thread, path: repo, store: store) else { out("no message"); return }
+        out("message (\(String(format: "%.1f", Date().timeIntervalSince(start))) s):\n---\n\(message)\n---")
         let pr = CommitWriter.pullRequest(from: message, thread: thread, store: store)
         out("PR: \(pr.title)\n\(pr.body)\n---")
     }
@@ -736,8 +736,8 @@ enum SelfTest {
             let live = probe.models ?? []
             let added = live.filter { m in !saved.contains { $0.id == m.id } }.map(\.name)
             let gone = saved.filter { m in !live.contains { $0.id == m.id } }.map(\.name)
-            out("\(account.name): guardados \(saved.count) · ahora \(probe.models == nil ? "sin lista" : "\(live.count)")"
-                + (added.isEmpty ? "" : " · nuevos \(added)") + (gone.isEmpty ? "" : " · ya no están \(gone)")
+            out("\(account.name): saved \(saved.count) · now \(probe.models == nil ? "no list" : "\(live.count)")"
+                + (added.isEmpty ? "" : " · new \(added)") + (gone.isEmpty ? "" : " · gone \(gone)")
                 + (probe.status.error.map { " · error: \($0.prefix(80))" } ?? ""))
             if !live.isEmpty { out("   " + live.map(\.name).joined(separator: ", ")) }
         }
@@ -751,7 +751,7 @@ enum SelfTest {
         store.accounts.removeAll { $0.kind.usesAPIKey }   // their keys are in the Keychain, which would ask for permission
         guard let claude = store.accounts.first(where: { $0.kind == .claude }),
               let codex = store.accounts.first(where: { $0.kind == .codex }),
-              let gemini = store.accounts.first(where: { $0.kind == .gemini }) else { out("faltan cuentas"); return }
+              let gemini = store.accounts.first(where: { $0.kind == .gemini }) else { out("accounts missing"); return }
         let project = Project(name: "limit-test", path: cwd)
         store.projects = [project]
         let thread = ThreadModel(projectId: project.id, mode: .ask, accountId: claude.id, model: "haiku")
@@ -768,34 +768,34 @@ enum SelfTest {
         }
         rt.send("Responde solo con la palabra: uno")
         await waitIdle()
-        out("turno inicial: \(thread.items.last { $0.kind == .assistant }?.text ?? "-")")
+        out("first turn: \(thread.items.last { $0.kind == .assistant }?.text ?? "-")")
         let codexModel = store.defaultModel(for: codex), geminiModel = store.defaultModel(for: gemini)
 
         thread.limitPlan = LimitPlan(mode: .chain, targets: [FallbackTarget(accountId: codex.id, model: codexModel), FallbackTarget(accountId: gemini.id, model: geminiModel)])
         store.markExhausted(codex.id, until: Date().addingTimeInterval(3600))
         limitHit(resetsIn: 3600)
-        out("A lista Codex→Gemini con Codex también agotado: propone \(name(rt.pendingRelay?.accountId)) · \(rt.pendingRelay?.model ?? "-") en \(Int((rt.pendingRelay?.at.timeIntervalSinceNow ?? 0).rounded())) s")
+        out("A list Codex→Gemini with Codex also out: proposes \(name(rt.pendingRelay?.accountId)) · \(rt.pendingRelay?.model ?? "-") in \(Int((rt.pendingRelay?.at.timeIntervalSinceNow ?? 0).rounded())) s")
         rt.cancelPendingRelay()
         try? await Task.sleep(nanoseconds: 300_000_000)
-        out("  «No relevar»: pendiente=\(rt.pendingRelay != nil) · sigue en \(name(thread.selectedAccountId))")
+        out("  “Don't hand over”: pending=\(rt.pendingRelay != nil) · stays on \(name(thread.selectedAccountId))")
 
         thread.limitPlan = LimitPlan(mode: .mostQuota)
         limitHit(resetsIn: 3600)
-        out("B la de más cuota: propone \(name(rt.pendingRelay?.accountId))")
+        out("B the one with most quota: proposes \(name(rt.pendingRelay?.accountId))")
         rt.cancelPendingRelay()
 
         thread.limitPlan = LimitPlan(mode: .chain, targets: [FallbackTarget(accountId: codex.id, model: codexModel)])
         limitHit(resetsIn: 600)
-        out("C lista sin ninguna con cuota: pendiente=\(rt.pendingRelay != nil) · espera hasta \(thread.resumeAt.map { Formatters.reset($0) ?? "" } ?? "-") · aviso «\(thread.items.last { $0.kind == .notice }?.text ?? "-")»")
+        out("C list with none left: pending=\(rt.pendingRelay != nil) · waits until \(thread.resumeAt.map { Formatters.reset($0) ?? "" } ?? "-") · notice “\(thread.items.last { $0.kind == .notice }?.text ?? "-")”")
         rt.cancelResume()
 
         thread.limitPlan = LimitPlan(mode: .wait)
         limitHit(resetsIn: 120)
         let saved = (try? JSONDecoder().decode(ThreadRecord.self, from: Data(contentsOf: AppStore.supportDirectory.appendingPathComponent("threads/\(thread.id.uuidString).json"))))?.resumeAt
-        out("D esperar: seguirá \(thread.resumeAt.map { Formatters.reset($0) ?? "" } ?? "-") (en \(Int((thread.resumeAt?.timeIntervalSinceNow ?? 0) / 60)) min) · guardado en disco=\(saved != nil || thread.resumeAt != nil)")
+        out("D wait: carries on \(thread.resumeAt.map { Formatters.reset($0) ?? "" } ?? "-") (in \(Int((thread.resumeAt?.timeIntervalSinceNow ?? 0) / 60)) min) · saved to disk=\(saved != nil || thread.resumeAt != nil)")
         await rt.resumeAfterReset(force: true)
         await waitIdle()
-        out("  «Retomar ahora»: límite=\(rt.limit != nil) · espera=\(thread.resumeAt != nil) · últimos: " + thread.items.suffix(3).map { "\($0.kind.rawValue): \($0.text.prefix(60))" }.joined(separator: " | "))
+        out("  “Resume now”: limit=\(rt.limit != nil) · waiting=\(thread.resumeAt != nil) · last: " + thread.items.suffix(3).map { "\($0.kind.rawValue): \($0.text.prefix(60))" }.joined(separator: " | "))
         rt.closeSession()
     }
 
@@ -819,18 +819,18 @@ enum SelfTest {
             try? await Task.sleep(nanoseconds: 300_000_000)
             if !rt.isRunning, !rt.backgroundTasks.isEmpty, !sawWaiting {
                 sawWaiting = true
-                out("esperando: \(rt.backgroundTasks.map(\.description)) · trabajando=\(rt.isRunning)")
+                out("waiting: \(rt.backgroundTasks.map(\.description)) · working=\(rt.isRunning)")
             }
             if rt.isRunning, !wasRunning, sawWaiting {
                 sawAgentTurn = true
-                out("el agente retoma solo: trabajando=true · aviso «\(thread.items.last { $0.kind == .notice }?.text ?? "-")»")
+                out("the agent picks up on its own: working=true · notice “\(thread.items.last { $0.kind == .notice }?.text ?? "-")”")
             }
             wasRunning = rt.isRunning
             if sawAgentTurn, !rt.isRunning { break }
         }
         try? await Task.sleep(nanoseconds: 500_000_000)
         let replies = thread.items.filter { $0.kind == .assistant }.map { String($0.text.prefix(40)) }
-        out("respuestas: \(replies) · en segundo plano ahora: \(rt.backgroundTasks.count) · turnos con consumo: \(thread.items.filter { $0.usage != nil }.count)")
+        out("replies: \(replies) · in the background now: \(rt.backgroundTasks.count) · turns with usage: \(thread.items.filter { $0.usage != nil }.count)")
         rt.closeSession()
     }
 
@@ -841,7 +841,7 @@ enum SelfTest {
         store.projects = [project]
         let thread = ThreadModel(projectId: project.id, mode: .ask, accountId: nil, model: nil)
         thread.items = (0..<40).map { i in
-            ChatItem(id: "i\(i)", kind: i % 2 == 0 ? .user : .assistant, text: String(repeating: "Línea \(i) de la conversación de prueba. ", count: i % 2 == 0 ? 2 : 9))
+            ChatItem(id: "i\(i)", kind: i % 2 == 0 ? .user : .assistant, text: String(repeating: "Line \(i) of the test conversation. ", count: i % 2 == 0 ? 2 : 9))
         }
         store.threads = [thread]
         let rt = store.runtime(for: thread)
@@ -873,54 +873,54 @@ enum SelfTest {
             return nil
         }
         await wait(1)
-        guard let sv = scrollView(hosting), let doc = sv.documentView else { out("sin NSScrollView"); return }
+        guard let sv = scrollView(hosting), let doc = sv.documentView else { out("no NSScrollView"); return }
         func distance() -> Int {
             let clip = sv.contentView
             return Int(doc.frame.height + clip.contentInsets.bottom - clip.bounds.height - clip.bounds.origin.y)
         }
         func offset() -> Int { Int(sv.contentView.bounds.origin.y) }
-        out("1 al abrir: distancia al final=\(distance())")
+        out("1 on opening: distance to the end=\(distance())")
         thread.items.append(ChatItem(id: "s", kind: .assistant, text: ""))
-        for _ in 0..<12 { thread.items[thread.items.count - 1].text += "Texto que va llegando en streaming poco a poco. "; await wait(0.08) }
+        for _ in 0..<12 { thread.items[thread.items.count - 1].text += "Text streaming in little by little. "; await wait(0.08) }
         await wait(0.4)
-        out("2 tras streaming: distancia=\(distance())")
-        thread.items.append(ChatItem(id: "n1", kind: .user, text: "Mensaje nuevo"))
+        out("2 after streaming: distance=\(distance())")
+        thread.items.append(ChatItem(id: "n1", kind: .user, text: "New message"))
         await wait(0.5)
-        out("3 tras mensaje nuevo: distancia=\(distance())")
+        out("3 after a new message: distance=\(distance())")
         // Scroll up like a mouse wheel (no scroll phases).
         sv.contentView.scroll(to: NSPoint(x: 0, y: max(0, sv.contentView.bounds.origin.y - 400)))
         sv.reflectScrolledClipView(sv.contentView)
         await wait(0.4)
         let readingAt = offset()
-        out("4 subo 400 pt: distancia=\(distance()) offset=\(readingAt)")
+        out("4 scroll up 400 pt: distance=\(distance()) offset=\(readingAt)")
         for i in 0..<3 {
-            thread.items.append(ChatItem(id: "r\(i)", kind: .assistant, text: String(repeating: "Respuesta que llega mientras lees. ", count: 10)))
+            thread.items.append(ChatItem(id: "r\(i)", kind: .assistant, text: String(repeating: "A reply arriving while you read. ", count: 10)))
             await wait(0.3)
         }
-        for _ in 0..<8 { thread.items[thread.items.count - 1].text += "Más texto en streaming. "; await wait(0.08) }
+        for _ in 0..<8 { thread.items[thread.items.count - 1].text += "More streaming text. "; await wait(0.08) }
         await wait(0.4)
-        out("5 llegan respuestas mientras leo: offset=\(offset()) (antes \(readingAt)) distancia=\(distance()) → \(abs(offset() - readingAt) <= 2 ? "no me mueve" : "¡ME HA MOVIDO!")")
+        out("5 replies arrive while reading: offset=\(offset()) (before \(readingAt)) distance=\(distance()) → \(abs(offset() - readingAt) <= 2 ? "doesn't move me" : "IT MOVED ME")")
         rt.composerSends += 1
         await wait(0.8)
-        out("6 envío desde el composer: distancia=\(distance())")
+        out("6 send from the composer: distance=\(distance())")
         // A loop would keep moving it: sample the offset for a while.
         var samples: [Int] = []
         for _ in 0..<40 { samples.append(offset()); await wait(0.05) }
         let reversals = zip(samples, samples.dropFirst()).map { $1 - $0 }.filter { $0 != 0 }
         let flips = zip(reversals, reversals.dropFirst()).filter { ($0 > 0) != ($1 > 0) }.count
-        out("  quieto después: \(Set(samples).count == 1 ? "sí" : "NO, se mueve (\(Set(samples).count) posiciones, \(flips) cambios de sentido)")")
-        thread.items.append(ChatItem(id: "n2", kind: .assistant, text: String(repeating: "Y sigue siguiendo. ", count: 12)))
+        out("  still afterwards: \(Set(samples).count == 1 ? "yes" : "NO, it moves (\(Set(samples).count) positions, \(flips) changes of direction)")")
+        thread.items.append(ChatItem(id: "n2", kind: .assistant, text: String(repeating: "And it keeps following. ", count: 12)))
         await wait(0.5)
-        out("7 nueva respuesta: distancia=\(distance())")
+        out("7 new reply: distance=\(distance())")
         sv.contentView.scroll(to: NSPoint(x: 0, y: max(0, sv.contentView.bounds.origin.y - 300)))
         sv.reflectScrolledClipView(sv.contentView)
         await wait(0.3)
         sv.contentView.scroll(to: NSPoint(x: 0, y: doc.frame.height + sv.contentView.contentInsets.bottom - sv.contentView.bounds.height))
         sv.reflectScrolledClipView(sv.contentView)
         await wait(0.3)
-        thread.items.append(ChatItem(id: "n3", kind: .assistant, text: String(repeating: "Bajé yo solo hasta el final. ", count: 12)))
+        thread.items.append(ChatItem(id: "n3", kind: .assistant, text: String(repeating: "I scrolled down to the end myself. ", count: 12)))
         await wait(0.5)
-        out("8 subo y vuelvo a bajar a mano, llega otra: distancia=\(distance())")
+        out("8 scroll up and back down by hand, another arrives: distance=\(distance())")
         // As in the bug report: wheel up a long way, then back to the end with the arrow (or by sending).
         for _ in 0..<60 {
             if let cg = CGEvent(scrollWheelEvent2Source: nil, units: .line, wheelCount: 1, wheel1: 12, wheel2: 0, wheel3: 0),
@@ -933,7 +933,7 @@ enum SelfTest {
         await wait(0.9)
         var still: [Int] = []
         for _ in 0..<40 { still.append(offset()); await wait(0.05) }
-        out("9 rueda hasta arriba (offset \(up)) y vuelta al final: distancia=\(distance()) · quieto: \(Set(still).count == 1 ? "sí" : "NO (\(Set(still).count) posiciones)")")
+        out("9 wheel all the way up (offset \(up)) and back to the end: distance=\(distance()) · still: \(Set(still).count == 1 ? "yes" : "NO (\(Set(still).count) positions)")")
         if let shot = ProcessInfo.processInfo.environment["RELEVO_SCROLL_SHOT"] {
             // Like a mouse wheel, fast: line-based wheel events straight to the scroll view.
             for burst in 0..<3 {
@@ -945,12 +945,12 @@ enum SelfTest {
                     await wait(0.01)
                 }
                 await wait(0.4)
-                out("  rueda hacia arriba (\(burst + 1)): offset=\(offset()) doc=\(Int(doc.frame.height))")
+                out("  wheel up (\(burst + 1)): offset=\(offset()) doc=\(Int(doc.frame.height))")
             }
             if let rep = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) {
                 hosting.cacheDisplay(in: hosting.bounds, to: rep)
                 try? rep.representation(using: .png, properties: [:])?.write(to: URL(fileURLWithPath: shot))
-                out("arriba del todo: \(shot)")
+                out("at the very top: \(shot)")
             }
         }
         window.orderOut(nil)
@@ -967,21 +967,21 @@ enum SelfTest {
             return JSONUtil.parse(#"{"number":42,"state":"\#(state)","mergeable":"\#(mergeable)","statusCheckRollup":[\#(checks.joined(separator: ","))],"comments":[\#(c)],"reviews":[\#(r)]}"#) ?? [:]
         }
         let steps: [(String, JSONObject)] = [
-            ("primera vista, checks en curso", pr([check("build", "", "IN_PROGRESS"), check("lint", "SUCCESS")])),
-            ("build falla", pr([check("build", "FAILURE"), check("lint", "SUCCESS")])),
-            ("sigue igual", pr([check("build", "FAILURE"), check("lint", "SUCCESS")])),
-            ("push y vuelve a fallar (otra ejecución)", pr([check("build", "FAILURE", at: "10:20"), check("lint", "SUCCESS")])),
-            ("un comentario y una revisión", pr([check("build", "FAILURE", at: "10:20"), check("lint", "SUCCESS")], comments: ["¿Por qué este cambio?"], reviews: [("CHANGES_REQUESTED", "Falta un test")])),
-            ("conflicto", pr([check("build", "FAILURE", at: "10:20"), check("lint", "SUCCESS")], comments: ["¿Por qué este cambio?"], reviews: [("CHANGES_REQUESTED", "Falta un test")], mergeable: "CONFLICTING")),
-            ("todo en verde", pr([check("build", "SUCCESS", at: "10:40"), check("lint", "SUCCESS")], comments: ["¿Por qué este cambio?"], reviews: [("CHANGES_REQUESTED", "Falta un test")])),
-            ("sigue en verde", pr([check("build", "SUCCESS", at: "10:40"), check("lint", "SUCCESS")], comments: ["¿Por qué este cambio?"], reviews: [("CHANGES_REQUESTED", "Falta un test")])),
-            ("fusionado", pr([check("build", "SUCCESS", at: "10:40"), check("lint", "SUCCESS")], comments: ["¿Por qué este cambio?"], reviews: [("CHANGES_REQUESTED", "Falta un test")], state: "MERGED")),
+            ("first look, checks running", pr([check("build", "", "IN_PROGRESS"), check("lint", "SUCCESS")])),
+            ("build fails", pr([check("build", "FAILURE"), check("lint", "SUCCESS")])),
+            ("still the same", pr([check("build", "FAILURE"), check("lint", "SUCCESS")])),
+            ("push and it fails again (another run)", pr([check("build", "FAILURE", at: "10:20"), check("lint", "SUCCESS")])),
+            ("a comment and a review", pr([check("build", "FAILURE", at: "10:20"), check("lint", "SUCCESS")], comments: ["Why this change?"], reviews: [("CHANGES_REQUESTED", "A test is missing")])),
+            ("conflict", pr([check("build", "FAILURE", at: "10:20"), check("lint", "SUCCESS")], comments: ["Why this change?"], reviews: [("CHANGES_REQUESTED", "A test is missing")], mergeable: "CONFLICTING")),
+            ("all green", pr([check("build", "SUCCESS", at: "10:40"), check("lint", "SUCCESS")], comments: ["Why this change?"], reviews: [("CHANGES_REQUESTED", "A test is missing")])),
+            ("still green", pr([check("build", "SUCCESS", at: "10:40"), check("lint", "SUCCESS")], comments: ["Why this change?"], reviews: [("CHANGES_REQUESTED", "A test is missing")])),
+            ("merged", pr([check("build", "SUCCESS", at: "10:40"), check("lint", "SUCCESS")], comments: ["Why this change?"], reviews: [("CHANGES_REQUESTED", "A test is missing")], state: "MERGED")),
         ]
         var info = PullRequestInfo(number: 42, url: "https://github.com/x/y/pull/42", state: "OPEN", watching: true)
         for (label, o) in steps {
             let r = PRWatcher.evaluate(o, pr: &info)
             let agent = r.tellAgent.map { String($0.split(separator: "\n").first ?? "").prefix(70) }
-            out("· \(label): agente=\(agent.isEmpty ? "—" : agent.joined(separator: " / ")) · notas=\(r.notes.isEmpty ? "—" : r.notes.joined(separator: " / ")) · vigilando=\(info.watching)")
+            out("· \(label): agent=\(agent.isEmpty ? "—" : agent.joined(separator: " / ")) · notes=\(r.notes.isEmpty ? "—" : r.notes.joined(separator: " / ")) · watching=\(info.watching)")
         }
     }
 
@@ -992,7 +992,7 @@ enum SelfTest {
         store.settings.mcpFullAccess = full
         store.settings.mcpPort = 47899
         MCPServer.shared.attach(store)
-        out("MCP en \(MCPServer.shared.url) · \(full ? "acceso completo" : "solo lectura") · \(store.threads.count) hilos")
+        out("MCP at \(MCPServer.shared.url) · \(full ? "full access" : "read-only") · \(store.threads.count) threads")
         try? await Task.sleep(nanoseconds: UInt64(seconds * 1_000_000_000))
         MCPServer.shared.stop()
     }
@@ -1026,9 +1026,9 @@ enum SelfTest {
         let c = await post(#"{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"list_projects","arguments":{}}}"#, token: token)
         out("list_projects: \(c.0) \(c.1.prefix(160))")
         let w = await post(#"{"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"send_message","arguments":{"thread_id":"x","text":"hola"}}}"#, token: token)
-        out("send_message en solo lectura: \(w.1.contains("\"isError\":true") ? "rechazado" : "¡permitido!")")
+        out("send_message when read-only: \(w.1.contains("\"isError\":true") ? "refused" : "ALLOWED")")
         let bad = await post(#"{"jsonrpc":"2.0","id":5,"method":"tools/list"}"#, token: "mal")
-        out("token incorrecto: \(bad.0)")
+        out("wrong token: \(bad.0)")
         MCPServer.shared.stop()
     }
 
@@ -1050,26 +1050,26 @@ enum SelfTest {
                 try? await Task.sleep(nanoseconds: 200_000_000)
             }
         }
-        out("== A: un mensaje y dos en cola ==")
+        out("== A: one message and two queued ==")
         rt.send("Responde solo con la palabra: uno")
         try? await Task.sleep(nanoseconds: 300_000_000)
         rt.send("Responde solo con la palabra: dos")
         rt.send("Responde solo con la palabra: tres")
-        out("en cola tras enviar: \(rt.queue.map(\.text))")
+        out("queued after sending: \(rt.queue.map(\.text))")
         await waitIdle(150)
-        out("orden: " + thread.items.filter { $0.kind == .user || $0.kind == .assistant }
+        out("order: " + thread.items.filter { $0.kind == .user || $0.kind == .assistant }
             .map { "\($0.kind == .user ? "→" : "←") \($0.text.prefix(40))" }.joined(separator: " | "))
 
-        out("== B0: detener antes de que el mensaje llegue al agente ==")
+        out("== B0: stop before the message reaches the agent ==")
         rt.send("Responde solo con la palabra: nunca")
         rt.stop()
-        out("al momento: trabajando=\(rt.isRunning) · último: \(thread.items.last.map { "\($0.kind.rawValue): \($0.text)" } ?? "-")")
+        out("right away: working=\(rt.isRunning) · last: \(thread.items.last.map { "\($0.kind.rawValue): \($0.text)" } ?? "-")")
         try? await Task.sleep(nanoseconds: 1_500_000_000)
         rt.send("Responde solo con la palabra: sigue")
         await waitIdle(90)
-        out("después: \(thread.items.suffix(2).map { "\($0.kind.rawValue): \($0.text.prefix(30))" })")
+        out("afterwards: \(thread.items.suffix(2).map { "\($0.kind.rawValue): \($0.text.prefix(30))" })")
 
-        out("== B: detener con un mensaje en cola ==")
+        out("== B: stop with a message queued ==")
         rt.send("Escribe los números del 1 al 300 separados por comas, sin nada más")
         try? await Task.sleep(nanoseconds: 300_000_000)
         rt.send("Responde solo con la palabra: cuatro")
@@ -1078,10 +1078,10 @@ enum SelfTest {
         let stopDeadline = Date().addingTimeInterval(12)
         while rt.isRunning && Date() < stopDeadline { try? await Task.sleep(nanoseconds: 200_000_000) }
         try? await Task.sleep(nanoseconds: 800_000_000)
-        out("tras detener: pausada=\(rt.queuePaused) cola=\(rt.queue.map(\.text)) · últimos: \(thread.items.suffix(4).map { "\($0.kind.rawValue): \($0.text.prefix(30))…\($0.text.suffix(12))" })")
+        out("after stopping: paused=\(rt.queuePaused) queue=\(rt.queue.map(\.text)) · last: \(thread.items.suffix(4).map { "\($0.kind.rawValue): \($0.text.prefix(30))…\($0.text.suffix(12))" })")
         rt.resumeQueue()
         await waitIdle(90)
-        out("tras reanudar: pausada=\(rt.queuePaused) cola=\(rt.queue.count) última respuesta=\(thread.items.last { $0.kind == .assistant }?.text.prefix(40) ?? "-")")
+        out("after resuming: paused=\(rt.queuePaused) queue=\(rt.queue.count) last reply=\(thread.items.last { $0.kind == .assistant }?.text.prefix(40) ?? "-")")
         rt.closeSession()
     }
 
@@ -1089,15 +1089,15 @@ enum SelfTest {
     ///   --selftest images <thread title prefix>
     static func images(threadTitle: String) {
         let store = AppStore.shared
-        guard let t = store.threads.first(where: { $0.title.hasPrefix(threadTitle) }) else { out("hilo no encontrado"); return }
+        guard let t = store.threads.first(where: { $0.title.hasPrefix(threadTitle) }) else { out("thread not found"); return }
         let project = store.project(t.projectId)?.path
-        out("hilo «\(t.title)» · proyecto \(project.map(abbreviateHome) ?? "-")")
+        out("thread “\(t.title)” · project \(project.map(abbreviateHome) ?? "-")")
         var refs: [String] = []
         for item in t.items where item.kind == .assistant { for r in FileReference.imageReferences(in: item.text) where !refs.contains(r) { refs.append(r) } }
         for r in refs.prefix(5) {
             let url = FilePaths.resolve(r, thread: t, projectPath: project)
             let jpeg = url.flatMap { FilePaths.jpeg($0, maxPixel: 480) }
-            out("  imagen \((r as NSString).lastPathComponent): mencionada=\(FilePaths.isMentioned(r, in: t)) resuelta=\(url != nil) jpeg480=\(jpeg?.count ?? 0) bytes")
+            out("  image \((r as NSString).lastPathComponent): mentioned=\(FilePaths.isMentioned(r, in: t)) resolved=\(url != nil) jpeg480=\(jpeg?.count ?? 0) bytes")
         }
         // Code-span paths in replies, resolved relative to the project or folders seen in the thread.
         var paths: [String] = []
@@ -1107,16 +1107,16 @@ enum SelfTest {
             _ = a.characters.count; a = AttributedString()
         }
         let resolved = paths.filter { FilePaths.resolve($0, thread: t, projectPath: project) != nil }
-        out("  rutas enlazadas: \(paths.count) · resuelven: \(resolved.count) · ej. \(resolved.prefix(4))")
+        out("  linked paths: \(paths.count) · resolve: \(resolved.count) · e.g. \(resolved.prefix(4))")
         let secret = "\(NSHomeDirectory())/.ssh/id_ed25519"
-        out("  fichero no mencionado (\(abbreviateHome(secret))): mencionado=\(FilePaths.isMentioned(secret, in: t)) → el iPhone no puede pedirlo")
+        out("  file not mentioned (\(abbreviateHome(secret))): mentioned=\(FilePaths.isMentioned(secret, in: t)) → the iPhone can't ask for it")
     }
 
     /// Checks the APNs provider token (JWT ES256) with a throwaway key and that APNs answers the request:
     ///   --selftest apns   (expected answer: 403 InvalidProviderToken, since the key isn't registered with Apple)
     static func apns() async {
         let key = P256.Signing.PrivateKey()
-        guard let jwt = LiveActivityPusher.makeJWT(teamId: "ABCDE12345", keyId: "KEY1234567", key: key) else { out("JWT: fallo"); return }
+        guard let jwt = LiveActivityPusher.makeJWT(teamId: "ABCDE12345", keyId: "KEY1234567", key: key) else { out("JWT: failed"); return }
         let parts = jwt.split(separator: ".").map(String.init)
         func data(_ s: String) -> Data? {
             var b = s.replacingOccurrences(of: "-", with: "+").replacingOccurrences(of: "_", with: "/")
@@ -1127,7 +1127,7 @@ enum SelfTest {
         let claims = data(parts[1]).flatMap { String(data: $0, encoding: .utf8) } ?? "?"
         let valid = data(parts[2]).flatMap { try? P256.Signing.ECDSASignature(rawRepresentation: $0) }
             .map { key.publicKey.isValidSignature($0, for: Data((parts[0] + "." + parts[1]).utf8)) } ?? false
-        out("JWT header=\(header) claims=\(claims) firma válida=\(valid)")
+        out("JWT header=\(header) claims=\(claims) valid signature=\(valid)")
         var request = URLRequest(url: URL(string: "https://api.sandbox.push.apple.com/3/device/" + String(repeating: "ab", count: 32))!)
         request.httpMethod = "POST"
         request.httpBody = Data(#"{"aps":{"timestamp":0,"event":"update","content-state":{}}}"#.utf8)
@@ -1169,17 +1169,17 @@ enum SelfTest {
         let server = CompanionServer.shared
         for _ in 0..<50 where !server.isListening { try? await Task.sleep(nanoseconds: 100_000_000) }
         out("SERVER listening=\(server.isListening) port=\(server.port.map(String.init) ?? "-") error=\(server.lastError ?? "-")")
-        guard let pairing = server.pairing else { out("sin pairing"); return }
+        guard let pairing = server.pairing else { out("no pairing"); return }
         out("PAIRING \(pairing.url.absoluteString.prefix(60))…")
-        guard let parsed = PairingInfo(url: pairing.url), parsed.secret == pairing.secret else { out("PAIRING URL no se puede leer"); return }
+        guard let parsed = PairingInfo(url: pairing.url), parsed.secret == pairing.secret else { out("PAIRING URL can't be read"); return }
 
-        out("DIRECCIONES en el código: \(parsed.addresses ?? [])")
+        out("ADDRESSES in the code: \(parsed.addresses ?? [])")
         let bonjour = NWEndpoint.service(name: parsed.serverId, type: CompanionTransport.serviceType, domain: "local.", interface: nil)
-        var cases: [(String, Data, NWEndpoint)] = [("clave correcta", parsed.secret, bonjour), ("clave incorrecta", Data(repeating: 7, count: 32), bonjour)]
+        var cases: [(String, Data, NWEndpoint)] = [("right key", parsed.secret, bonjour), ("wrong key", Data(repeating: 7, count: 32), bonjour)]
         // What an iPhone on a VPN does: no Bonjour, straight to one of the Mac's addresses.
         let direct = parsed.endpoints.filter { $0.label != "red local" }.map { ($0.label, $0.endpoint) }
             + ["localhost", "127.0.0.1", "::1"].compactMap { a in PairingInfo.directEndpoint(a, port: server.port ?? port).map { (a, $0) } }
-        cases.insert(contentsOf: direct.map { ("dirección \($0.0)", parsed.secret, $0.1) }, at: 0)
+        cases.insert(contentsOf: direct.map { ("address \($0.0)", parsed.secret, $0.1) }, at: 0)
         for (label, secret, endpoint) in cases {
             let channel = MessageChannel(connection: NWConnection(to: endpoint, using: CompanionTransport.parameters(secret: secret, identity: parsed.serverId)))
             var got: [String] = []
@@ -1200,18 +1200,18 @@ enum SelfTest {
                 case .welcome(let name, let v): got.append("welcome(\(name), v\(v))")
                 case .addresses(let hosts, let port): got.append("addresses(\(hosts.joined(separator: ",")):\(port))")
                 case .snapshot(let s):
-                    got.append("snapshot(\(s.accounts.count) cuentas, \(s.projects.count) proyectos, \(s.threads.count) hilos)")
+                    got.append("snapshot(\(s.accounts.count) accounts, \(s.projects.count) projects, \(s.threads.count) threads)")
                     if let first = s.threads.first, threadItems == nil {
                         threadItems = -1
                         channel.send(ClientMessage.subscribe(threadId: first.id))
                     }
                 case .thread(let t):
                     threadItems = t.items.count
-                    got.append("thread(«\(t.title)», \(t.items.count) elementos, modo \(t.runtime.mode.rawValue), candidatos \(t.runtime.relayCandidates.count))")
+                    got.append("thread(“\(t.title)”, \(t.items.count) items, mode \(t.runtime.mode.rawValue), candidates \(t.runtime.relayCandidates.count))")
                     // Live update path: a command from the phone changes the Mac, which sends back only a patch.
                     let next: RemoteMode = t.runtime.mode == .plan ? .ask : .plan
                     channel.send(ClientMessage.setMode(threadId: t.id, mode: next))
-                case .threadPatch(let p): got.append("patch(\(p.upserts.count) elementos, modo \(p.runtime.mode.rawValue))")
+                case .threadPatch(let p): got.append("patch(\(p.upserts.count) items, mode \(p.runtime.mode.rawValue))")
                 case .activity(let a): got.append("activity(\(a.phase.rawValue))")
                 case .image(_, let data, let error): got.append("image(\(data?.count ?? 0) bytes, \(error ?? "-"))")
                 case .created: got.append("created")
@@ -1225,13 +1225,13 @@ enum SelfTest {
             if ready { channel.send(ClientMessage.hello(device: "Selftest", version: CompanionCoding.version)) }
             let end = Date().addingTimeInterval(4)
             while Date() < end { try? await Task.sleep(nanoseconds: 50_000_000) }
-            out("[\(label)] ready=\(ready) fallo=\(failed ?? "-") mensajes=\(got.isEmpty ? "ninguno" : got.joined(separator: " · ")) dispositivos=\(server.devices.map(\.name))")
+            out("[\(label)] ready=\(ready) failure=\(failed ?? "-") messages=\(got.isEmpty ? "none" : got.joined(separator: " · ")) devices=\(server.devices.map(\.name))")
             channel.cancel()
             try? await Task.sleep(nanoseconds: 500_000_000)
         }
     }
 
-    /// --selftest topic <kind> <configDir|-> <mensaje1> [mensaje2]
+    /// --selftest topic <kind> <configDir|-> <message1> [message2]
     static func topic(_ a: [String]) async {
         guard let kind = ProviderRegistry.find(a[1])?.kind else { return }
         let account = Account(kind: kind, name: kind.shortName, configDir: a[2] == "-" ? nil : a[2])
@@ -1241,7 +1241,7 @@ enum SelfTest {
             let prompt = "Mensajes del usuario, en orden:\n" + messages.map { "- " + $0 }.joined(separator: "\n")
             let start = Date()
             let raw = await kind.provider.quickCompletion(account: account, system: TopicNamer.system, prompt: prompt)
-            out("[\(String(format: "%.1fs", Date().timeIntervalSince(start)))] \(messages.count) msg → raw=\(raw.map { "\"\($0)\"" } ?? "nil") → título=\(raw.flatMap(TopicNamer.clean) ?? "(esperar)")")
+            out("[\(String(format: "%.1fs", Date().timeIntervalSince(start)))] \(messages.count) msg → raw=\(raw.map { "\"\($0)\"" } ?? "nil") → title=\(raw.flatMap(TopicNamer.clean) ?? "(wait)")")
         }
     }
 
@@ -1252,8 +1252,8 @@ enum SelfTest {
         let cwd = a[5]
         let stopFile = a.count > 6 ? a[6] : "paso1.txt"
         let store = AppStore.shared
-        let from = Account(kind: fromKind, name: "Origen \(fromKind.shortName)")
-        let to = Account(kind: toKind, name: "Destino \(toKind.shortName)")
+        let from = Account(kind: fromKind, name: "From \(fromKind.shortName)")
+        let to = Account(kind: toKind, name: "To \(toKind.shortName)")
         store.accounts = [from, to]
         let project = Project(name: "handoff-test", path: cwd)
         store.projects = [project]
@@ -1275,15 +1275,15 @@ enum SelfTest {
             try? await Task.sleep(nanoseconds: 300_000_000)
         }
         try? await Task.sleep(nanoseconds: 6_000_000_000)
-        out("== Parando a \(fromKind.rawValue) tras crear \(stopFile) (simula quedarse sin cuota) ==")
+        out("== Stopping \(fromKind.rawValue) after it creates \(stopFile) (as if it ran out of quota) ==")
         rt.stop()
         let stopDeadline = Date().addingTimeInterval(10)
         while rt.isRunning && Date() < stopDeadline { try? await Task.sleep(nanoseconds: 200_000_000) }
         try? await Task.sleep(nanoseconds: 500_000_000)
-        out("== Estado de trabajo que verá el siguiente agente ==")
+        out("== Work state the next agent will see ==")
         let git = await GitSnapshot.capture(cwd)
         out(WorkState.markdown(thread: thread, project: project, store: store, git: git))
-        out("== Relevo a \(toKind.rawValue) ==")
+        out("== Handoff to \(toKind.rawValue) ==")
         rt.relay(to: to, model: a[4])
         try? await Task.sleep(nanoseconds: 1_000_000_000)
         let relayDeadline = Date().addingTimeInterval(200)
@@ -1293,7 +1293,7 @@ enum SelfTest {
             out("[\(item.kind.rawValue)/\(who)] \((item.title.map { $0 + " · " } ?? ""))\(item.text.prefix(200).replacingOccurrences(of: "\n", with: " ⏎ "))")
         }
         for f in ["paso1.txt", "paso2.txt", "paso3.txt"] {
-            let c = (try? String(contentsOfFile: "\(cwd)/\(f)", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "(no existe)"
+            let c = (try? String(contentsOfFile: "\(cwd)/\(f)", encoding: .utf8))?.trimmingCharacters(in: .whitespacesAndNewlines) ?? "(doesn't exist)"
             out("\(f): \(c)")
         }
         out("FTS5: \(store.trace.hasFTS)")
@@ -1304,8 +1304,8 @@ enum SelfTest {
     static func relay(_ a: [String]) async {
         guard let fromKind = ProviderRegistry.find(a[1])?.kind, let toKind = ProviderRegistry.find(a[3])?.kind else { return }
         let store = AppStore.shared
-        let from = Account(kind: fromKind, name: "Origen \(fromKind.shortName)")
-        let to = Account(kind: toKind, name: "Destino \(toKind.shortName)")
+        let from = Account(kind: fromKind, name: "From \(fromKind.shortName)")
+        let to = Account(kind: toKind, name: "To \(toKind.shortName)")
         store.accounts = [from, to]
         let project = Project(name: "selftest", path: a[5])
         store.projects = [project]

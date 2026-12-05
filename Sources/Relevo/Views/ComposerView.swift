@@ -53,7 +53,7 @@ struct ComposerView: View {
                             .foregroundStyle(.white)
                     }
                     .buttonStyle(.plain)
-                    .help("Enviar ya: interrumpe al agente y le manda esto ahora, sin perder el contexto (⌘↩)")
+                    .help("Send now: interrupts the agent and sends it this right away, without losing the context (⌘↩)")
                     // While the agent works, sending queues the message for when the turn ends.
                     Button(action: submit) {
                         Image(systemName: "text.append")
@@ -63,7 +63,7 @@ struct ComposerView: View {
                             .foregroundStyle(Theme.canvas)
                     }
                     .buttonStyle(.plain)
-                    .help("Añadir a la cola: se enviará al terminar el turno (↩︎)")
+                    .help("Add to the queue: it's sent when the turn ends (↩︎)")
                 }
                 if runtime.isRunning {
                     Button {
@@ -76,7 +76,7 @@ struct ComposerView: View {
                             .foregroundStyle(Theme.canvas)
                     }
                     .buttonStyle(.plain)
-                    .help("Detener (⌘.)")
+                    .help("Stop (⌘.)")
                 } else {
                     Button(action: submit) {
                         Image(systemName: "arrow.up")
@@ -87,7 +87,7 @@ struct ComposerView: View {
                     }
                     .buttonStyle(.plain)
                     .disabled(!canSend)
-                    .help("Enviar (↩︎) · nueva línea con ⇧↩︎")
+                    .help("Send (↩︎) · new line with ⇧↩︎")
                 }
             }
         }
@@ -107,8 +107,8 @@ struct ComposerView: View {
     }
 
     private var placeholder: String {
-        if runtime.isRunning { return "Escribe el siguiente mensaje: se enviará cuando termine el turno…" }
-        return thread.items.isEmpty ? "Pide un cambio, haz una pregunta o arranca un proyecto…" : "Responde o pide algo más…"
+        if runtime.isRunning { return String(localized: "Write the next message: it's sent when the turn ends…") }
+        return thread.items.isEmpty ? String(localized: "Ask for a change, ask a question or start a project…") : String(localized: "Reply or ask for something else…")
     }
 
     private var canSend: Bool {
@@ -164,7 +164,7 @@ struct ModelPicker: View {
             Divider()
             LimitPlanMenu(thread: thread, editing: $editingLimitPlan)
             Divider()
-            SettingsLink { Text("Gestionar suscripciones…") }
+            SettingsLink { Text("Manage subscriptions…") }
         } label: {
             HStack(spacing: 6) {
                 if let account {
@@ -174,7 +174,7 @@ struct ModelPicker: View {
                     Text(store.modelName(account, currentModel(account)))
                         .foregroundStyle(.secondary)
                 } else {
-                    Text("Elige una suscripción")
+                    Text("Choose a subscription")
                 }
                 Image(systemName: "chevron.up.chevron.down")
                     .font(.system(size: 9, weight: .semibold))
@@ -192,7 +192,7 @@ struct ModelPicker: View {
         .fixedSize()
         .help(switchHelp(account))
         .sheet(isPresented: $editingLimitPlan) {
-            LimitPlanEditor(title: "Si se acaba la cuota en este hilo",
+            LimitPlanEditor(title: String(localized: "If this thread runs out of quota"),
                             plan: thread.limitPlan ?? LimitPlan(mode: .chain, targets: store.settings.defaultLimitPlan.targets)) { plan in
                 thread.limitPlan = plan
                 store.save(thread)
@@ -209,19 +209,19 @@ struct ModelPicker: View {
         var title = acc.name
         if let email = store.status[acc.id]?.email { title += " · \(email)" } else { title += " · \(acc.kind.agentName)" }
         if let s = store.status[acc.id] {
-            if s.noPlan == true { title += " · plan sin acceso" }
-            else if s.isExhausted { title += " · agotada" }
-            else if !s.windows.isEmpty { title += " · \(Int(s.maxPercent.rounded()))% usado" }
-            if s.loggedIn == false { title += " · sin sesión" }
+            if s.noPlan == true { title += " · " + String(localized: "plan without access") }
+            else if s.isExhausted { title += " · " + String(localized: "exhausted") }
+            else if !s.windows.isEmpty { title += " · " + String(localized: "\(Int(s.maxPercent.rounded()))% used") }
+            if s.loggedIn == false { title += " · " + String(localized: "not signed in") }
         }
         return title
     }
 
     private func switchHelp(_ account: Account?) -> String {
         guard let current = thread.segments.last, let account, current.accountId != account.id else {
-            return "Proveedor y modelo"
+            return String(localized: "Provider and model")
         }
-        return "Al enviar, Relevo pasará el contexto del hilo a \(account.name)"
+        return String(localized: "When you send, Relevo will hand the thread's context over to \(account.name)")
     }
 }
 
@@ -236,11 +236,11 @@ struct EffortPicker: View {
             if let efforts = store.efforts(for: account, model: model), !efforts.isEmpty {
                 let fallback = store.modelOption(account, model)?.defaultEffort
                 Menu {
-                    Section("Nivel de razonamiento") {
+                    Section("Reasoning level") {
                         Button {
                             runtime.setEffort(nil)
                         } label: {
-                            let text = "Predeterminado" + (fallback.map { " (\(EffortLabel.name($0)))" } ?? "")
+                            let text = fallback.map { String(localized: "Default (\(EffortLabel.name($0)))") } ?? String(localized: "Default")
                             if thread.selectedEffort == nil { Label(text, systemImage: "checkmark") } else { Text(text) }
                         }
                         ForEach(efforts, id: \.self) { effort in
@@ -266,7 +266,7 @@ struct EffortPicker: View {
                 .buttonStyle(.plain)
                 .menuIndicator(.hidden)
                 .fixedSize()
-                .help("Nivel de razonamiento: cuánto «piensa» el modelo antes de responder (más alto = mejor en tareas difíciles, más lento y gasta más cuota)")
+                .help("Reasoning level: how much the model “thinks” before answering (higher = better at hard tasks, slower and uses more quota)")
             }
         }
     }
@@ -326,7 +326,7 @@ struct UsageHint: View {
             .font(.caption.monospacedDigit())
             .foregroundStyle(.secondary)
             .help(s.windows.map { w in
-                "\(w.label): \(Int(w.percent.rounded()))%" + (Formatters.reset(w.resetsAt).map { " · se reinicia \($0)" } ?? "")
+                "\(w.label): \(Int(w.percent.rounded()))%" + (Formatters.reset(w.resetsAt).map { " · " + String(localized: "resets \($0)") } ?? "")
             }.joined(separator: "\n"))
         }
     }

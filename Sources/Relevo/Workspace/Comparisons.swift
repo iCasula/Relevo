@@ -64,7 +64,7 @@ enum Comparisons {
     /// (with the source thread's conversation, if there is one).
     static func start(prompt: String, options: [ComparisonOption], source: ThreadModel?, project: Project, store: AppStore) async throws -> Comparison {
         let basePath = source?.worktree?.path ?? project.path
-        guard let base = await Git.head(basePath) else { throw GitError(message: "El repositorio aún no tiene ningún commit.") }
+        guard let base = await Git.head(basePath) else { throw GitError(message: String(localized: "The repository doesn't have any commits yet.")) }
         var comparison = Comparison(projectId: project.id, prompt: prompt, threadIds: [], sourceThreadId: source?.id, baseCommit: base)
         var created: [(ThreadModel, Account, ComparisonOption)] = []
         for option in options.prefix(maxAgents) {
@@ -116,7 +116,7 @@ enum Comparisons {
     /// Keeps one result: commits its changes on its branch and merges it where the comparison started
     /// (the source thread's worktree, or the project's branch). The other worktrees are removed if asked.
     static func pick(_ winner: ThreadModel, in comparison: Comparison, removeOthers: Bool, store: AppStore) async throws -> String {
-        guard let w = winner.worktree, let project = store.project(comparison.projectId) else { throw GitError(message: "El hilo no tiene worktree.") }
+        guard let w = winner.worktree, let project = store.project(comparison.projectId) else { throw GitError(message: String(localized: "The thread has no worktree.")) }
         if !(await Git.changedFiles(w.path)).isEmpty {
             let message = await CommitWriter.message(for: winner, path: w.path, store: store)
                 ?? "Apply result for: \(String(comparison.prompt.prefix(60)))"

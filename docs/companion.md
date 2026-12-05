@@ -5,7 +5,7 @@ threads by project with live transcripts, permission requests with big Allow/Den
 subscription · model · reasoning · permission pickers, "Relevo suggests", one-tap handoffs when a limit is hit,
 teams and their board, and every subscription's limits.
 
-The app's interface is in Spanish, so menu and button names below appear as they are on screen.
+The app follows the iPhone's language (English or Spanish); menu and button names below are the English ones.
 
 ## How it connects
 
@@ -14,7 +14,7 @@ Nothing goes through a third-party server. The phone talks straight to your mach
 - **Pairing.** The host (the Mac app, or a [Relevo host](../Host/README.md) on Windows or Linux) generates a
   256-bit secret and shows it as a QR code or a `relevocompanion://pair?...` link. Scan it with the iPhone
   Camera, or paste the link in the app; the secret is stored in the iPhone Keychain. On the Mac,
-  **Desvincular iPhones…** regenerates the secret and unpairs every phone.
+  **Unpair iPhones…** regenerates the secret and unpairs every phone.
 - **Transport.** TLS 1.2 with a pre-shared key derived from that secret (HMAC-SHA256), so only a paired device
   can complete the handshake and all traffic is encrypted, with WebSocket framing for JSON messages
   (Network.framework on the Apple side).
@@ -27,7 +27,7 @@ Nothing goes through a third-party server. The phone talks straight to your mach
   known address at once. Set another address only if your VPN uses a different one: Settings › iPhone (Mac) or
   Settings › Away from home (iPhone).
 - **Several hosts.** The iPhone keeps every paired host and uses one at a time: switch from the server button in
-  Threads or from Settings › Hosts, and add one with "Añadir otro host".
+  Threads or from Settings › Hosts, and add one with "Add another host".
 
 ## Notifications
 
@@ -36,14 +36,14 @@ Nothing goes through a third-party server. The phone talks straight to your mach
   up.
 - **Without an APNs key.** The app makes the notifications itself while it is connected: open, a few seconds
   after you leave it, and when iOS wakes it in the background.
-- **You choose what notifies you**, per host, in Settings › Avisos. On by default: the orchestrator asks you
+- **You choose what notifies you**, per host, in Settings › Notifications. On by default: the orchestrator asks you
   for something, an agent needs your permission or an answer, and the team has stopped. Off by default:
   milestones reached, periodic audits and an orchestrator turn that was cut short.
 
 ## Live Activity
 
 The Lock Screen and Dynamic Island show the thread that matters most (needs you › hit a limit › working › just
-finished), with **Permitir / Denegar** buttons that answer a permission request without opening the app (a
+finished), with **Allow / Deny** buttons that answer a permission request without opening the app (a
 `LiveActivityIntent` that sends the answer to the host over a one-off connection). A team shows as one activity,
 from its orchestrator. Tapping it opens the thread (`relevocompanion://thread/<id>`).
 
@@ -53,14 +53,14 @@ from its orchestrator. Tapping it opens the thread (`relevocompanion://thread/<i
   (push-to-start) when an agent starts working or needs you. Minor updates are throttled; "needs you", limits
   and finished turns go out at once with an alert.
 - Setup: create an APNs key at developer.apple.com › Keys (Apple Push Notifications service), then enter the
-  Team ID and Key ID and choose the `.p8` file for each host: in the desktop app's Ajustes for a Relevo host, or
+  Team ID and Key ID and choose the `.p8` file for each host: in the desktop app's Settings for a Relevo host, or
   in Relevo for Mac › Settings › iPhone › Live Activities. The key stays on that host. The iPhone registers its
   push tokens and bundle id automatically.
 
 ## Tools
 
 The toolbar button (⌥⌘T on the Mac) shows or hides the commands and tools the agent runs: hidden, each run of
-them folds into one row ("4 acciones · Read, Edit, Bash", with failures marked) that expands on tap. Hidden by
+them folds into one row ("4 actions · Read, Edit, Bash", with failures marked) that expands on tap. Hidden by
 default on the iPhone, shown on the Mac.
 
 ## Code layout

@@ -42,13 +42,13 @@ final class LiveActivityPusher {
 
     func saveKey(pem: String) -> Bool {
         guard (try? P256.Signing.PrivateKey(pemRepresentation: pem)) != nil else {
-            lastResult = "Ese fichero no es una clave APNs (.p8) válida"
+            lastResult = String(localized: "That file isn't a valid APNs key (.p8)")
             return false
         }
         Keychain.set(pem, for: Self.keyName)
         hasKey = true
         jwt = nil
-        lastResult = "Clave guardada en el Llavero"
+        lastResult = String(localized: "Key saved in the Keychain")
         return true
     }
 
@@ -128,20 +128,20 @@ final class LiveActivityPusher {
         }
     }
 
-    /// Pushes the current state now, ignoring throttling (Settings › iPhone › "Enviar ahora").
+    /// Pushes the current state now, ignoring throttling (Settings › iPhone › "Send now").
     func sendTest() {
         guard let store else { return }
-        guard isConfigured else { lastResult = "Falta la clave, el Team ID o el Key ID"; return }
-        guard !registrations.isEmpty else { lastResult = "Ningún iPhone ha registrado todavía su Live Activity"; return }
+        guard isConfigured else { lastResult = String(localized: "The key, the Team ID or the Key ID is missing"); return }
+        guard !registrations.isEmpty else { lastResult = String(localized: "No iPhone has registered its Live Activity yet"); return }
         lastSent.removeAll()
         deliver(CompanionMapper.activity(store), force: true)
     }
 
     private func alert(for state: RelevoActivityState) -> (title: String, body: String)? {
         switch state.phase {
-        case .needsYou: return ("\(state.threadTitle) te necesita", state.approval?.title ?? "Hay un permiso pendiente")
-        case .limit: return ("\(state.threadTitle): límite alcanzado", state.statusLine ?? "Relévalo a otro agente")
-        case .finished: return ("\(state.threadTitle) ha terminado", String((state.statusLine ?? "").prefix(120)))
+        case .needsYou: return (String(localized: "\(state.threadTitle) needs you"), state.approval?.title ?? String(localized: "A permission is pending"))
+        case .limit: return (String(localized: "\(state.threadTitle): limit reached"), state.statusLine ?? String(localized: "Hand it over to another agent"))
+        case .finished: return (String(localized: "\(state.threadTitle) has finished"), String((state.statusLine ?? "").prefix(120)))
         default: return nil
         }
     }
@@ -178,13 +178,13 @@ final class LiveActivityPusher {
             guard let self else { return }
             let time = Date().formatted(date: .omitted, time: .shortened)
             if result.status == 200 {
-                self.lastResult = "\(time) · \(deviceName): \(event) enviado"
+                self.lastResult = String(localized: "\(time) · \(deviceName): \(event) sent")
                 if event == "end", let i = self.registrations.firstIndex(where: { $0.deviceId == deviceId }) {
                     self.registrations[i].activityToken = nil
                     self.persist()
                 }
             } else {
-                self.lastResult = "\(time) · \(deviceName): APNs respondió \(result.status) \(result.reason ?? "")"
+                self.lastResult = String(localized: "\(time) · \(deviceName): APNs replied \(result.status) \(result.reason ?? "")")
                 if result.status == 410 || ["BadDeviceToken", "Unregistered", "ExpiredToken"].contains(result.reason ?? ""),
                    let i = self.registrations.firstIndex(where: { $0.deviceId == deviceId }) {
                     if event == "start" { self.registrations[i].pushToStartToken = nil } else { self.registrations[i].activityToken = nil }
@@ -196,7 +196,7 @@ final class LiveActivityPusher {
     }
 
     nonisolated static func post(_ request: URLRequest) async -> (status: Int, reason: String?) {
-        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return (0, "sin conexión con APNs") }
+        guard let (data, response) = try? await URLSession.shared.data(for: request) else { return (0, String(localized: "no connection to APNs")) }
         let status = (response as? HTTPURLResponse)?.statusCode ?? 0
         let reason = (try? JSONSerialization.jsonObject(with: data) as? [String: Any])?["reason"] as? String
         return (status, reason)
@@ -209,7 +209,7 @@ final class LiveActivityPusher {
         if let jwt, jwt.keyId == keyId, Date().timeIntervalSince(jwt.issued) < 40 * 60 { return jwt.token }
         guard let pem = Keychain.get(Self.keyName), let key = try? P256.Signing.PrivateKey(pemRepresentation: pem),
               let token = Self.makeJWT(teamId: teamId, keyId: keyId, key: key) else {
-            lastResult = "No se pudo usar la clave APNs"
+            lastResult = String(localized: "Couldn't use the APNs key")
             return nil
         }
         jwt = (token, Date(), keyId)

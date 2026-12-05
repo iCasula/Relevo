@@ -19,7 +19,7 @@ struct UsageView: View {
         if scrolls {
             ScrollView { page }
                 .frame(minWidth: 780, minHeight: 620)
-                .navigationTitle("Consumo")
+                .navigationTitle("Usage")
                 .task(id: period) { reload() }
                 .onReceive(NotificationCenter.default.publisher(for: NSWindow.didBecomeKeyNotification)) { _ in reload() }
         } else {
@@ -32,9 +32,9 @@ struct UsageView: View {
                 header
                 if report.isEmpty {
                     ContentUnavailableView {
-                        Label("Aún no hay datos de consumo", systemImage: "chart.bar.xaxis")
+                        Label("No usage data yet", systemImage: "chart.bar.xaxis")
                     } description: {
-                        Text("Relevo apunta los tokens de cada turno desde esta versión (y ha importado lo que guardaba Claude Code de tus hilos anteriores). Vuelve cuando hayas trabajado un poco.")
+                        Text("Relevo records the tokens of each turn from this version on (and has imported what Claude Code kept from your earlier threads). Come back once you've done some work.")
                     }
                     .frame(maxWidth: .infinity, minHeight: 320)
                 } else {
@@ -56,17 +56,17 @@ struct UsageView: View {
     private var header: some View {
         HStack(alignment: .firstTextBaseline) {
             VStack(alignment: .leading, spacing: 4) {
-                Text("Consumo").font(.largeTitle.weight(.semibold))
-                Text("Tokens y coste por mensaje, modelo y proveedor").foregroundStyle(.secondary)
+                Text("Usage").font(.largeTitle.weight(.semibold))
+                Text("Tokens and cost by message, model and provider").foregroundStyle(.secondary)
             }
             Spacer()
-            Picker("Periodo", selection: $period) {
+            Picker("Period", selection: $period) {
                 ForEach(UsagePeriod.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.segmented)
             .labelsHidden()
             .frame(width: 280)
-            Picker("Medida", selection: $metric) {
+            Picker("Metric", selection: $metric) {
                 ForEach(UsageMetric.allCases) { Text($0.label).tag($0) }
             }
             .pickerStyle(.segmented)
@@ -79,14 +79,14 @@ struct UsageView: View {
         let t = report.tokens
         return HStack(spacing: 14) {
             StatTile(title: "Tokens", value: TokenFormat.short(t.total),
-                     detail: "\(report.turns) turnos · \(TokenFormat.short(t.output)) de salida")
-            StatTile(title: "Coste equivalente en API", value: "≈ " + TokenFormat.usd(report.cost),
-                     detail: report.paidCost > 0 ? "de ello \(TokenFormat.usd(report.paidCost)) gasto real (pago por uso)" : "tus suscripciones no cobran así; sirve para comparar")
-            StatTile(title: "Leído de caché", value: t.cacheShare.map(TokenFormat.percent) ?? "—",
-                     detail: "\(TokenFormat.short(t.cold)) tokens de entrada sin caché")
-            StatTile(title: "Cambios de modelo o proveedor", value: TokenFormat.usd(report.switchCost),
-                     detail: report.switches.isEmpty ? "ningún cambio en el periodo" :
-                        "\(report.switches.count) cambios · \(TokenFormat.short(report.switchOverhead)) tokens re-procesados"
+                     detail: String(localized: "\(report.turns) turns · \(TokenFormat.short(t.output)) output"))
+            StatTile(title: String(localized: "API-equivalent cost"), value: "≈ " + TokenFormat.usd(report.cost),
+                     detail: report.paidCost > 0 ? String(localized: "of which \(TokenFormat.usd(report.paidCost)) actual spend (pay-per-use)") : String(localized: "your subscriptions don't charge this way; it's for comparison"))
+            StatTile(title: String(localized: "Read from cache"), value: t.cacheShare.map(TokenFormat.percent) ?? "—",
+                     detail: String(localized: "\(TokenFormat.short(t.cold)) uncached input tokens"))
+            StatTile(title: String(localized: "Model or provider switches"), value: TokenFormat.usd(report.switchCost),
+                     detail: report.switches.isEmpty ? String(localized: "no switches in this period") :
+                        String(localized: "\(report.switches.count) switches · \(TokenFormat.short(report.switchOverhead)) tokens reprocessed")
                         + (report.cost > 0 ? " · \(TokenFormat.percent(report.switchCost / report.cost))" : ""),
                      tint: report.switchCost > 0 ? .orange : nil)
         }
@@ -96,13 +96,13 @@ struct UsageView: View {
         VStack(alignment: .leading, spacing: 6) {
             Divider()
             HStack(alignment: .firstTextBaseline) {
-                Text("Costes con precios de lista a \(ModelPricing.shared.asOf) (Claude: los que calcula Claude Code). Para una suscripción es un equivalente para comparar modelos, no lo que pagas."
-                     + (report.hasImported ? " Incluye turnos anteriores importados del historial de Claude Code." : ""))
+                Text(String(localized: "Costs at list prices as of \(ModelPricing.shared.asOf) (Claude: the ones Claude Code calculates). For a subscription it's an equivalent for comparing models, not what you pay.")
+                     + (report.hasImported ? String(localized: " Includes earlier turns imported from Claude Code's history.") : ""))
                     .font(.caption)
                     .foregroundStyle(.secondary)
                     .fixedSize(horizontal: false, vertical: true)
                 Spacer()
-                Button("Editar precios…") { NSWorkspace.shared.open(ModelPricing.exportTemplateIfNeeded()) }
+                Button("Edit prices…") { NSWorkspace.shared.open(ModelPricing.exportTemplateIfNeeded()) }
                     .controlSize(.small)
             }
         }
@@ -133,7 +133,7 @@ struct UsageView: View {
 enum UsageMetric: String, CaseIterable, Identifiable {
     case tokens, cost
     var id: String { rawValue }
-    var label: String { self == .tokens ? "Tokens" : "Coste" }
+    var label: String { self == .tokens ? "Tokens" : String(localized: "Cost") }
 
     func value(tokens: Int, cost: Double) -> Double { self == .tokens ? Double(tokens) : cost }
 
@@ -179,7 +179,7 @@ private struct InsightsSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 10) {
-            SectionTitle(title: "Conclusiones")
+            SectionTitle(title: String(localized: "Insights"))
             ForEach(insights) { insight in
                 HStack(alignment: .top, spacing: 12) {
                     Image(systemName: insight.symbol)
@@ -190,7 +190,7 @@ private struct InsightsSection: View {
                         Text(insight.title).font(.callout.weight(.semibold))
                         Text(insight.detail).font(.callout).foregroundStyle(.secondary).fixedSize(horizontal: false, vertical: true)
                         if let id = insight.threadId {
-                            Button("Abrir el hilo") { open(id) }.buttonStyle(.link).font(.caption)
+                            Button("Open the thread") { open(id) }.buttonStyle(.link).font(.caption)
                         }
                     }
                     Spacer(minLength: 0)
@@ -217,14 +217,14 @@ private struct DailyChart: View {
     var body: some View {
         let names = providers.map(UsageAnalytics.providerName)
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "Por día", subtitle: metric == .tokens ? "Tokens por proveedor" : "Coste equivalente en API por proveedor")
+            SectionTitle(title: String(localized: "By day"), subtitle: metric == .tokens ? String(localized: "Tokens by provider") : String(localized: "API-equivalent cost by provider"))
             Chart {
                 ForEach(report.days) { b in
-                    BarMark(x: .value("Día", b.day, unit: .day), y: .value(metric.label, metric.value(tokens: b.tokens, cost: b.cost)))
-                        .foregroundStyle(by: .value("Proveedor", UsageAnalytics.providerName(b.provider)))
+                    BarMark(x: .value("Day", b.day, unit: .day), y: .value(metric.label, metric.value(tokens: b.tokens, cost: b.cost)))
+                        .foregroundStyle(by: .value("Provider", UsageAnalytics.providerName(b.provider)))
                 }
                 if let selected {
-                    RuleMark(x: .value("Día", selected, unit: .day))
+                    RuleMark(x: .value("Day", selected, unit: .day))
                         .foregroundStyle(.secondary.opacity(0.35))
                         .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .disabled)) {
                             DayTooltip(day: selected, buckets: report.days.filter { Calendar.current.isDate($0.day, inSameDayAs: selected) }, metric: metric)
@@ -268,7 +268,7 @@ private struct DayTooltip: View {
                 }
                 .font(.caption)
             }
-            if buckets.isEmpty { Text("Sin uso").font(.caption).foregroundStyle(.secondary) }
+            if buckets.isEmpty { Text("No usage").font(.caption).foregroundStyle(.secondary) }
         }
         .padding(8)
         .background(.regularMaterial, in: .rect(cornerRadius: 8))
@@ -284,7 +284,8 @@ private struct HourHeatmap: View {
     @State private var hour: Double?
     @State private var day: Double?
 
-    private static let days = ["lun", "mar", "mié", "jue", "vie", "sáb", "dom"]
+    private static let days = [String(localized: "Mon"), String(localized: "Tue"), String(localized: "Wed"), String(localized: "Thu"),
+                                String(localized: "Fri"), String(localized: "Sat"), String(localized: "Sun")]
 
     var body: some View {
         // Rows run Monday (top) to Sunday: row r holds weekday 7 - r.
@@ -293,7 +294,7 @@ private struct HourHeatmap: View {
         let maxValue = values.max() ?? 0
         VStack(alignment: .leading, spacing: 12) {
             HStack(alignment: .bottom) {
-                SectionTitle(title: "Por hora", subtitle: "Cuándo trabajan tus agentes (día de la semana × hora)")
+                SectionTitle(title: String(localized: "By hour"), subtitle: String(localized: "When your agents work (day of the week × hour)"))
                 Spacer()
                 // Sequential legend: one hue, light → dark, with the range it covers.
                 HStack(spacing: 6) {
@@ -306,19 +307,19 @@ private struct HourHeatmap: View {
             }
             Chart {
                 ForEach(report.hours) { cell in
-                    RectangleMark(xStart: .value("Hora", Double(cell.hour) + 0.06), xEnd: .value("Hora", Double(cell.hour) + 0.94),
-                                  yStart: .value("Día", Double(7 - cell.weekday) + 0.08), yEnd: .value("Día", Double(8 - cell.weekday) - 0.08))
+                    RectangleMark(xStart: .value("Hour", Double(cell.hour) + 0.06), xEnd: .value("Hour", Double(cell.hour) + 0.94),
+                                  yStart: .value("Day", Double(7 - cell.weekday) + 0.08), yEnd: .value("Day", Double(8 - cell.weekday) - 0.08))
                         .foregroundStyle(by: .value(metric.label, metric.value(tokens: cell.tokens, cost: cell.cost)))
                         .cornerRadius(3)
                 }
                 if let selectedCell {
-                    RectangleMark(xStart: .value("Hora", Double(selectedCell.hour)), xEnd: .value("Hora", Double(selectedCell.hour) + 1),
-                                  yStart: .value("Día", Double(7 - selectedCell.weekday)), yEnd: .value("Día", Double(8 - selectedCell.weekday)))
+                    RectangleMark(xStart: .value("Hour", Double(selectedCell.hour)), xEnd: .value("Hour", Double(selectedCell.hour) + 1),
+                                  yStart: .value("Day", Double(7 - selectedCell.weekday)), yEnd: .value("Day", Double(8 - selectedCell.weekday)))
                         .foregroundStyle(.clear)
                         .annotation(position: .top, overflowResolution: .init(x: .fit(to: .chart), y: .fit(to: .chart))) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text("\(Self.days[selectedCell.weekday - 1]) · \(selectedCell.hour):00–\(selectedCell.hour + 1):00").font(.caption.weight(.semibold))
-                                Text("\(TokenFormat.short(selectedCell.tokens)) tokens · \(selectedCell.turns) turnos · \(TokenFormat.usd(selectedCell.cost))")
+                                Text("\(TokenFormat.short(selectedCell.tokens)) tokens · \(selectedCell.turns) turns · \(TokenFormat.usd(selectedCell.cost))")
                                     .font(.caption).monospacedDigit()
                             }
                             .padding(8)
@@ -354,10 +355,10 @@ private struct ModelsTable: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "Por modelo", subtitle: "Turnos, tokens y coste; «OK» = turnos terminados sin error")
+            SectionTitle(title: String(localized: "By model"), subtitle: String(localized: "Turns, tokens and cost; “OK” = turns finished without an error"))
             Grid(alignment: .leading, horizontalSpacing: 18, verticalSpacing: 8) {
                 GridRow {
-                    Text("Modelo"); Text("Turnos"); Text("Entrada"); Text("Salida"); Text("Caché"); Text("Coste"); Text("Por turno"); Text("OK"); Text("Cambios")
+                    Text("Model"); Text("Turns"); Text("Input"); Text("Output"); Text("Cache"); Text("Cost"); Text("Per turn"); Text("OK"); Text("Switches")
                 }
                 .font(.caption.weight(.semibold))
                 .foregroundStyle(.secondary)
@@ -396,10 +397,10 @@ private struct SwitchesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "Lo que costaron los cambios",
-                         subtitle: "Al cambiar de modelo o de proveedor el contexto se procesa otra vez sin caché. Se compara con un turno normal del mismo modelo.")
+            SectionTitle(title: String(localized: "What the switches cost"),
+                         subtitle: String(localized: "When you switch model or provider, the context is processed again without cache. It's compared with a normal turn of the same model."))
             if report.switches.isEmpty {
-                Text("Ningún cambio de modelo ni de proveedor en este periodo.").font(.callout).foregroundStyle(.secondary)
+                Text("No model or provider switches in this period.").font(.callout).foregroundStyle(.secondary)
             } else {
                 HStack(spacing: 10) {
                     ForEach(report.switchSummary) { s in
@@ -419,7 +420,7 @@ private struct SwitchesSection: View {
                                 Image(systemName: rec.switchKind?.symbol ?? "arrow.triangle.swap").foregroundStyle(.orange).frame(width: 18)
                                 VStack(alignment: .leading, spacing: 2) {
                                     Text(rec.switchDetail ?? rec.switchKind?.label ?? "").font(.callout.weight(.medium))
-                                    Text((store.threads.first { $0.id == rec.threadId }?.title ?? "Hilo eliminado") + " · "
+                                    Text((store.threads.first { $0.id == rec.threadId }?.title ?? String(localized: "Deleted thread")) + " · "
                                          + rec.ts.formatted(.dateTime.day().month().hour().minute()))
                                         .font(.caption).foregroundStyle(.secondary).lineLimit(1)
                                 }
@@ -449,12 +450,12 @@ private struct DowngradesSection: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 12) {
-            SectionTitle(title: "Podían hacerse con un modelo más barato",
-                         subtitle: "Tareas sencillas terminadas sin error con un modelo muy por encima de lo que pedían. El coste alternativo incluye lo que habría costado cambiar de modelo.")
+            SectionTitle(title: String(localized: "Could have been done with a cheaper model"),
+                         subtitle: String(localized: "Simple tasks finished without an error by a model far above what they needed. The alternative cost includes what switching models would have cost."))
             if report.downgrades.isEmpty {
                 Text(report.notWorthSwitching > 0
-                     ? "Nada que compense: en \(report.notWorthSwitching) tareas sencillas el cambio de modelo habría costado más que el ahorro."
-                     : "No hay tareas sencillas hechas con modelos de más en este periodo.")
+                     ? "Nothing worth it: for \(report.notWorthSwitching) simple tasks, switching models would have cost more than it saved."
+                     : "No simple tasks done with an oversized model in this period.")
                     .font(.callout).foregroundStyle(.secondary)
             }
             ForEach(report.downgrades) { d in
@@ -477,31 +478,31 @@ private struct DowngradeCard: View {
                 Circle().fill(UsageColors.provider(d.provider)).frame(width: 8, height: 8)
                 Text("\(d.fromName) → \(d.toName)").font(.headline)
                 Spacer()
-                Text("ahorro ≈ \(TokenFormat.usd(d.savings)) (\(TokenFormat.percent(d.share)))").font(.callout.weight(.semibold)).monospacedDigit()
+                Text("savings ≈ \(TokenFormat.usd(d.savings)) (\(TokenFormat.percent(d.share)))").font(.callout.weight(.semibold)).monospacedDigit()
             }
-            Text("\(d.turns.count) \(d.turns.count == 1 ? "tarea sencilla" : "tareas sencillas")"
+            Text((d.turns.count == 1 ? String(localized: "\(d.turns.count) simple task") : String(localized: "\(d.turns.count) simple tasks"))
                  + (kindsText.isEmpty ? "" : " (\(kindsText))")
-                 + ": \(TokenFormat.usd(d.actualCost)) con \(d.fromName); con \(d.toName) ≈ \(TokenFormat.usd(d.cheaperCost))"
-                 + (d.switchCost > 0.0005 ? ", incluidos \(TokenFormat.usd(d.switchCost)) de cambiar de modelo." : "."))
+                 + String(localized: ": \(TokenFormat.usd(d.actualCost)) with \(d.fromName); with \(d.toName) ≈ \(TokenFormat.usd(d.cheaperCost))")
+                 + (d.switchCost > 0.0005 ? String(localized: ", including \(TokenFormat.usd(d.switchCost)) for switching models.") : "."))
                 .font(.callout)
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
             HStack(spacing: 12) {
                 if let confirmed = d.confirmed {
-                    Label("La IA confirma \(confirmed.count) de \(min(d.turns.count, 30))"
-                          + (d.confirmedSavings.map { " · ahorro ≈ \(TokenFormat.usd($0))" } ?? ""), systemImage: "checkmark.seal")
+                    Label(String(localized: "AI confirms \(confirmed.count) of \(min(d.turns.count, 30))")
+                          + (d.confirmedSavings.map { " · " + String(localized: "savings ≈ \(TokenFormat.usd($0))") } ?? ""), systemImage: "checkmark.seal")
                         .font(.caption)
                         .foregroundStyle(confirmed.isEmpty ? Color.secondary : Color.green)
                 } else if isReviewing {
                     ProgressView().controlSize(.small)
-                    Text("Revisando…").font(.caption).foregroundStyle(.secondary)
+                    Text("Reviewing…").font(.caption).foregroundStyle(.secondary)
                 } else {
-                    Button("Revisar con IA", systemImage: "sparkles", action: review)
+                    Button("Review with AI", systemImage: "sparkles", action: review)
                         .controlSize(.small)
-                        .help("Pregunta al modelo de utilidad (el de los títulos) cuáles podían hacerse de verdad con el modelo barato")
+                        .help("Asks the utility model (the one used for titles) which ones really could have been done with the cheap model")
                 }
                 Spacer()
-                Button(expanded ? "Ocultar ejemplos" : "Ver ejemplos") { withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() } }
+                Button(expanded ? "Hide examples" : "Show examples") { withAnimation(.easeOut(duration: 0.15)) { expanded.toggle() } }
                     .buttonStyle(.link).font(.caption)
             }
             if expanded {
@@ -509,7 +510,7 @@ private struct DowngradeCard: View {
                     ForEach(d.turns.sorted { ($0.cost ?? 0) > ($1.cost ?? 0) }.prefix(8)) { t in
                         HStack(alignment: .firstTextBaseline) {
                             if d.confirmed?.contains(t.turn) == true { Image(systemName: "checkmark").foregroundStyle(.green).font(.caption) }
-                            Text("«\((t.request ?? "").replacingOccurrences(of: "\n", with: " ").prefix(110))»").lineLimit(1)
+                            Text("“\((t.request ?? "").replacingOccurrences(of: "\n", with: " ").prefix(110))”").lineLimit(1)
                             Spacer()
                             Text(TokenFormat.usd(t.cost ?? 0)).monospacedDigit().foregroundStyle(.secondary)
                         }

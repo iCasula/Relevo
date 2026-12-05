@@ -1,0 +1,30 @@
+/* Spanish for Relevo Hosts (the menu-bar app). One "English" = "Español"; entry per line. */
+
+/* Relevo Hosts: Sources/RelevoHosts */
+
+/* RelevoHostsApp.swift */
+"Open Relevo" = "Abrir Relevo";
+"%lld waiting for your answer" = "%lld esperando tu respuesta";
+"%lld message from the team for you" = "%lld mensaje del equipo para ti";
+"%lld messages from the team for you" = "%lld mensajes del equipo para ti";
+"Open at login" = "Abrir al iniciar sesión";
+"Quit Relevo Hosts" = "Salir de Relevo Hosts";
+"No hosts connected" = "Sin hosts conectados";
+"Unavailable" = "No disponible";
+"No agents working" = "Ningún agente trabajando";
+"%lld agent working" = "%lld agente trabajando";
+"%lld agents working" = "%lld agentes trabajando";
+"The background process won't start (see ~/.relevo-desktop/logs/desktop.log)" = "No arranca la parte de fondo (mira ~/.relevo-desktop/logs/desktop.log)";
+"Node or the program is missing: run Host/deploy/install-mac-desktop.sh again" = "Falta Node o el programa: vuelve a ejecutar Host/deploy/install-mac-desktop.sh";
+"Couldn't start Node: %@" = "No he podido arrancar Node: %@";
+"Hide Relevo Hosts" = "Ocultar Relevo Hosts";
+"Edit" = "Edición";
+"Undo" = "Deshacer";
+"Redo" = "Rehacer";
+"Cut" = "Cortar";
+"Copy" = "Copiar";
+"Paste" = "Pegar";
+"Select All" = "Seleccionar todo";
+"Window" = "Ventana";
+"Close" = "Cerrar";
+"Minimize" = "Minimizar";

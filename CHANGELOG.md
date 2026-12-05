@@ -14,6 +14,10 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 - **A Claude account signs in only in Claude Code's own flow**, in a terminal on the host: the apps show the
   command to run. Nothing typed in an app is passed to a CLI's sign-in any more.
 - The project is released under the MIT License.
+- **English and Spanish.** The desktop app, the host's messages, the Mac app, Relevo Hosts and the iPhone app
+  follow the system's language. The desktop app can also be set to one in its Settings, and a host writes its
+  messages in the language set with `RELEVO_LANG`. Instructions and tags that agents exchange are unchanged.
+- The Windows installer is now `Install-Relevo.cmd`, and its messages follow the system's language.
 - The repository's documentation was reorganised: a short README, and separate pages for the architecture,
   teams, the Mac app and the iPhone app.
 - Added contribution, security and conduct guidelines, issue and pull request templates, third-party notices

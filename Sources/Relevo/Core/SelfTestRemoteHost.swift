@@ -13,7 +13,7 @@ extension SelfTest {
             print((ok ? "ok   " : "FAIL ") + what)
             if !ok { failures += 1 }
         }
-        defer { print(failures == 0 ? "TODO OK" : "\(failures) FALLOS") }
+        defer { print(failures == 0 ? "ALL OK" : "\(failures) FAILURES") }
         guard let url = URL(string: link), let pairing = PairingInfo(url: url) else { check(false, "pairing link"); return }
         guard let route = pairing.endpoints.first(where: { $0.label != "red local" }) else { check(false, "the link has an address"); return }
         print("connecting to \(route.label):\(pairing.port ?? CompanionTransport.defaultPort) as \(pairing.serverId)")
@@ -62,17 +62,17 @@ extension SelfTest {
         check(addresses?.isEmpty == false, "addresses \(addresses ?? [])")
         guard let snap = snapshot else { return }
         let account = snap.accounts.first
-        print("host «\(snap.macName)»: \(snap.accounts.count) cuentas, \(snap.projects.count) proyectos, \(snap.threads.count) hilos")
+        print("host “\(snap.macName)”: \(snap.accounts.count) accounts, \(snap.projects.count) projects, \(snap.threads.count) threads")
         for account in snap.accounts {
             let s = account.status
-            print("  \(account.name): sesión \(s?.loggedIn.map { $0 ? "sí" : "no" } ?? "?"), plan \(s?.plan ?? "-"), \(s?.windows.map { "\($0.label) \(Int($0.percent)) %" }.joined(separator: ", ") ?? "-"), modelos \(account.models.map(\.id))\(s?.error.map { " · \($0)" } ?? "")")
+            print("  \(account.name): signed in \(s?.loggedIn.map { $0 ? "yes" : "no" } ?? "?"), plan \(s?.plan ?? "-"), \(s?.windows.map { "\($0.label) \(Int($0.percent))%" }.joined(separator: ", ") ?? "-"), models \(account.models.map(\.id))\(s?.error.map { " · \($0)" } ?? "")")
         }
         guard let prompt else { channel.cancel(); return }
         guard let project = snap.projects.first, let account else { check(false, "a project and an account to try a turn"); return }
 
         let requestId = UUID()
         channel.send(ClientMessage.newThread(projectId: project.id, requestId: requestId))
-        check(await wait(5) { created != nil }, "new thread in «\(project.name)»")
+        check(await wait(5) { created != nil }, "new thread in “\(project.name)”")
         guard let threadId = created else { return }
         channel.send(ClientMessage.subscribe(threadId: threadId))
         check(await wait(5) { thread?.id == threadId }, "thread transcript")
@@ -88,7 +88,7 @@ extension SelfTest {
                 for item in t.items where item.kind == .approval && item.resolution == nil && !approved.contains(item.id) {
                     approved.insert(item.id)
                     if let allow = item.options?.first(where: \.isAllow) {
-                        print("  permiso: \(item.title ?? item.text) → \(allow.label)")
+                        print("  permission: \(item.title ?? item.text) → \(allow.label)")
                         channel.send(ClientMessage.approve(threadId: threadId, itemId: item.id, optionId: allow.id))
                     }
                 }
@@ -116,7 +116,7 @@ extension SelfTest {
             check(t.items.contains { $0.kind == .assistant && !$0.text.isEmpty }, "assistant replied")
             check(!t.items.contains { $0.kind == .error }, "no errors in the thread")
         }
-        check(snapshot?.threads.contains { $0.id == threadId && !["New thread", "Nuevo hilo"].contains($0.title) } == true, "thread titled in the snapshot")
+        check(snapshot?.threads.contains { $0.id == threadId && $0.title != "Nuevo hilo" && $0.title != "New thread" } == true, "thread titled in the snapshot")
         check(decodeFailures == 0, "every message decoded")
         channel.cancel()
     }

@@ -8,23 +8,23 @@ final class ClaudeProvider: Provider {
     let info = ProviderInfo(
         displayName: "Claude", shortName: "Claude", agentName: "Claude Code",
         symbol: "asterisk", tint: Color(red: 0.85, green: 0.47, blue: 0.34),
-        auth: .cliLogin(help: "Abre Terminal con `claude auth login` (OAuth de tu suscripción Claude Pro/Max/Team)."),
-        isolation: IsolationSpec(label: "Carpeta de configuración (CLAUDE_CONFIG_DIR)") { dir, env in env["CLAUDE_CONFIG_DIR"] = dir },
-        missingBinaryHelp: "No encuentro la CLI de Claude Code (`claude`). Instálala con `curl -fsSL https://claude.ai/install.sh | bash`."
+        auth: .cliLogin(help: String(localized: "Opens Terminal with `claude auth login` (OAuth for your Claude Pro/Max/Team subscription).")),
+        isolation: IsolationSpec(label: String(localized: "Configuration folder (CLAUDE_CONFIG_DIR)")) { dir, env in env["CLAUDE_CONFIG_DIR"] = dir },
+        missingBinaryHelp: String(localized: "Can't find the Claude Code CLI (`claude`). Install it with `curl -fsSL https://claude.ai/install.sh | bash`.")
     )
 
     var fallbackModels: [ModelOption] {
-        [("default", "Predeterminado"), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
+        [("default", String(localized: "Default")), ("opus", "Opus"), ("sonnet", "Sonnet"), ("haiku", "Haiku")]
             .map { ModelOption(id: $0.0, name: $0.1, efforts: EffortLevels.standard) }
     }
 
     func defaultEfforts(model: String) -> [String]? { EffortLevels.standard }
 
-    var quickModelName: String? { "Haiku 4.5 · sin razonamiento" }
+    var quickModelName: String? { String(localized: "Haiku 4.5 · no reasoning") }
     var quickPriority: Int { 10 }
 
     /// `claude -p` with Haiku 4.5, thinking off, no tools/MCP/skills and no saved session.
-    /// "Semana · Opus" only limits Opus; the 5 h and general weekly windows limit every model.
+    /// "Week · Opus" only limits Opus; the 5 h and general weekly windows limit every model.
     func usageWindows(_ windows: [UsageWindow], model: ModelOption) -> [UsageWindow] {
         let m = "\(model.id) \(model.name)".lowercased()
         return windows.filter { w in
@@ -55,7 +55,7 @@ final class ClaudeProvider: Provider {
 
     @MainActor func probe(_ account: Account) async -> AccountProbe {
         guard let launch = Binaries.launch(for: account) else {
-            return AccountProbe(status: AccountStatus(error: "CLI `claude` no encontrada"))
+            return AccountProbe(status: AccountStatus(error: String(localized: "`claude` CLI not found")))
         }
         async let auth = ProcessRunner.capture(launch, ["auth", "status", "--json"], timeout: 15)
         var probe = await Self.usageAndModels(launch)
@@ -68,7 +68,7 @@ final class ClaudeProvider: Provider {
 
     @MainActor func login(_ account: Account, store: AppStore) {
         guard let launch = Binaries.launch(for: account) else { store.flash(info.missingBinaryHelp); return }
-        TerminalLauncher.run(Binaries.commandLine(launch, extraArgs: ["auth", "login"]), title: "Iniciar sesión en Claude (\(account.name))")
+        TerminalLauncher.run(Binaries.commandLine(launch, extraArgs: ["auth", "login"]), title: String(localized: "Sign in to Claude (\(account.name))"))
     }
 
     /// Control requests `get_usage` + `list_models` on a short-lived headless process (no model call).
@@ -103,7 +103,7 @@ final class ClaudeProvider: Provider {
                         status.plan = parsed.plan
                         status.loggedIn = true
                         if r.bool("rate_limits_available") == false && parsed.windows.isEmpty {
-                            status.note = "Sin límites de suscripción"
+                            status.note = String(localized: "No subscription limits")
                         }
                     } else if rid == "models" {
                         let list = ClaudeUsage.parseModels(r)
@@ -115,7 +115,7 @@ final class ClaudeProvider: Provider {
             p.onExit = { _ in
                 if status.windows.isEmpty && status.error == nil {
                     let tail = p.stderrTail.trimmingCharacters(in: .whitespacesAndNewlines)
-                    status.error = tail.isEmpty ? "No se pudo leer el uso" : String(tail.suffix(300))
+                    status.error = tail.isEmpty ? String(localized: "Couldn't read the usage") : String(tail.suffix(300))
                     if LimitDetector.isAuth(tail) { status.loggedIn = false }
                 }
                 finish()
@@ -130,7 +130,7 @@ final class ClaudeProvider: Provider {
                 finish()
             }
             DispatchQueue.main.asyncAfter(deadline: .now() + 30) {
-                if !finished && status.windows.isEmpty && status.error == nil { status.error = "Tiempo de espera agotado" }
+                if !finished && status.windows.isEmpty && status.error == nil { status.error = String(localized: "Timed out") }
                 finish()
             }
         }

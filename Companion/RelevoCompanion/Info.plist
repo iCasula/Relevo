@@ -42,9 +42,9 @@
 		<string>_relevo._tcp</string>
 	</array>
 	<key>NSCameraUsageDescription</key>
-	<string>La cámara se usa solo para escanear el código de emparejamiento que muestra Relevo en tu Mac.</string>
+	<string>The camera is only used to scan the pairing code that Relevo shows on your Mac.</string>
 	<key>NSLocalNetworkUsageDescription</key>
-	<string>Relevo busca tu Mac en la red local para que puedas seguir y controlar tus agentes desde el iPhone.</string>
+	<string>Relevo looks for your Mac on the local network so you can follow and control your agents from your iPhone.</string>
 	<key>NSSupportsLiveActivities</key>
 	<true/>
 	<key>NSSupportsLiveActivitiesFrequentUpdates</key>

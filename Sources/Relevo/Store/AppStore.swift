@@ -143,7 +143,7 @@ final class AppStore {
             }
         }
         saveState()
-        flash(added == 0 ? "No hay CLIs nuevas" : "Añadidas \(added) suscripciones")
+        flash(added == 0 ? String(localized: "No new CLIs") : String(localized: "Added \(added) subscriptions"))
     }
 
     // MARK: - Persistence
@@ -354,7 +354,8 @@ final class AppStore {
             if !added.isEmpty {
                 newModelIds[accountId, default: []].formUnion(added.map(\.id))
                 if let account = account(accountId) {
-                    flash("\(account.name): \(added.count == 1 ? "modelo nuevo" : "modelos nuevos"), \(added.map(\.name).joined(separator: ", "))")
+                    flash(added.count == 1 ? String(localized: "\(account.name): new model, \(added.map(\.name).joined(separator: ", "))")
+                                         : String(localized: "\(account.name): new models, \(added.map(\.name).joined(separator: ", "))"))
                 }
             }
         }
@@ -587,9 +588,9 @@ final class AppStore {
 
     func notifyActionFinished(_ run: ActionRun, thread: ThreadModel) {
         let ok = run.state == .succeeded
-        flash("«\(run.action.name)» \(ok ? "terminó bien" : "falló")")
+        flash(ok ? String(localized: "“\(run.action.name)” finished successfully") : String(localized: "“\(run.action.name)” failed"))
         guard let app = NSApp, !app.isActive else { return }
-        notify(title: "\(run.action.name) · \(thread.title)", body: ok ? "Terminó bien" : "Falló (código \(run.exitCode ?? -1))")
+        notify(title: "\(run.action.name) · \(thread.title)", body: ok ? String(localized: "Finished successfully") : String(localized: "Failed (code \(run.exitCode ?? -1))"))
     }
 
     /// Creates AGENTS.md (shared memory read by Codex, ZCode…) and imports it from CLAUDE.md / GEMINI.md.
@@ -597,17 +598,17 @@ final class AppStore {
         let fm = FileManager.default
         let agents = "\(project.path)/AGENTS.md"
         if !fm.fileExists(atPath: agents) {
-            let body = """
+            let body = String(localized: """
             # \(project.name)
 
-            Memoria compartida del proyecto para todos los agentes (Claude, Codex, Gemini, GLM).
-            Anota aquí convenciones, decisiones y el estado del trabajo para que cualquier agente pueda continuar.
+            Shared project memory for all agents (Claude, Codex, Gemini, GLM).
+            Write down conventions, decisions and the state of the work here so that any agent can carry on.
 
-            ## Convenciones
+            ## Conventions
 
-            ## Estado actual
+            ## Current state
 
-            """
+            """)
             try? body.write(toFile: agents, atomically: true, encoding: .utf8)
         }
         for name in ["CLAUDE.md", "GEMINI.md"] {
@@ -616,7 +617,7 @@ final class AppStore {
                 try? "@AGENTS.md\n".write(toFile: path, atomically: true, encoding: .utf8)
             }
         }
-        flash("Memoria compartida lista: AGENTS.md (+ CLAUDE.md y GEMINI.md la importan)")
+        flash(String(localized: "Shared memory ready: AGENTS.md (+ CLAUDE.md and GEMINI.md import it)"))
     }
 
     // MARK: - Feedback
@@ -631,12 +632,12 @@ final class AppStore {
 
     func notifyApproval(thread: ThreadModel, title: String) {
         guard let app = NSApp, !app.isActive else { return }
-        notify(title: "Aprobación pendiente · \(thread.title)", body: title)
+        notify(title: String(localized: "Approval pending · \(thread.title)"), body: title)
     }
 
     func notifyTurnFinished(thread: ThreadModel) {
         guard let app = NSApp, !app.isActive else { return }
-        let last = thread.items.last(where: { $0.kind == .assistant })?.text ?? "Turno terminado"
+        let last = thread.items.last(where: { $0.kind == .assistant })?.text ?? String(localized: "Turn finished")
         notify(title: thread.title, body: String(last.prefix(140)))
     }
 

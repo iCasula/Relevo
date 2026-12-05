@@ -13,7 +13,7 @@ struct ThreadListView: View {
     var body: some View {
         NavigationStack(path: $viewModel.path) {
             content
-                .navigationTitle("Hilos")
+                .navigationTitle("Threads")
                 .navigationSubtitle(hosts.count > 1 ? viewModel.client.pairing?.name ?? "" : "")
                 .navigationDestination(for: UUID.self) { id in
                     ThreadDetailView(client: viewModel.client, threadId: id)
@@ -37,23 +37,23 @@ struct ThreadListView: View {
     private var content: some View {
         if !viewModel.hasSnapshot {
             ContentUnavailableView {
-                Label("Conectando con \(viewModel.client.pairing?.name ?? "el Mac")", systemImage: "macbook.and.iphone")
+                Label("Connecting to \(viewModel.client.pairing?.name ?? String(localized: "the Mac"))", systemImage: "macbook.and.iphone")
             } description: {
-                ConnectionStatusRow(state: viewModel.client.state, macName: viewModel.client.pairing?.name ?? "el Mac",
+                ConnectionStatusRow(state: viewModel.client.state, macName: viewModel.client.pairing?.name ?? String(localized: "the Mac"),
                                     retry: viewModel.retry)
             }
         } else {
             List {
                 if !viewModel.client.isConnected {
                     Section {
-                        ConnectionStatusRow(state: viewModel.client.state, macName: viewModel.client.snapshot?.macName ?? "el Mac",
+                        ConnectionStatusRow(state: viewModel.client.state, macName: viewModel.client.snapshot?.macName ?? String(localized: "the Mac"),
                                             retry: viewModel.retry)
                     }
                 }
                 ForEach(viewModel.sections) { section in
                     Section {
                         if section.threads.isEmpty && section.teams.isEmpty {
-                            Text("Sin hilos todavía")
+                            Text("No threads yet")
                                 .foregroundStyle(.secondary)
                         }
                         ForEach(section.threads) { thread in
@@ -81,13 +81,13 @@ struct ThreadListView: View {
                 }
             }
             .listStyle(.insetGrouped)
-            .searchable(text: $viewModel.searchText, prompt: "Buscar hilos")
+            .searchable(text: $viewModel.searchText, prompt: "Search threads")
             .refreshable { await viewModel.refresh() }
             .overlay {
                 if viewModel.sections.isEmpty {
                     if viewModel.searchText.isEmpty {
-                        ContentUnavailableView("Sin proyectos", systemImage: "folder",
-                                               description: Text("Añade un proyecto en \(viewModel.client.snapshot?.macName ?? "el Mac") y aparecerá aquí."))
+                        ContentUnavailableView("No projects", systemImage: "folder",
+                                               description: Text("Add a project on \(viewModel.client.snapshot?.macName ?? String(localized: "the Mac")) and it will show up here."))
                     } else {
                         ContentUnavailableView.search(text: viewModel.searchText)
                     }
@@ -100,7 +100,7 @@ struct ThreadListView: View {
     private var toolbar: some ToolbarContent {
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
-                Section("Nuevo hilo en…") {
+                Section("New thread in…") {
                     ForEach(viewModel.projects) { project in
                         Button(project.name, systemImage: "folder") {
                             Task { await viewModel.newThread(in: project) }
@@ -108,7 +108,7 @@ struct ThreadListView: View {
                     }
                 }
             } label: {
-                Label("Nuevo hilo", systemImage: "square.and.pencil")
+                Label("New thread", systemImage: "square.and.pencil")
             }
             .disabled(viewModel.projects.isEmpty || !viewModel.client.isConnected)
         }
@@ -135,7 +135,7 @@ struct ThreadListView: View {
         }
         if viewModel.runningCount > 0 && viewModel.client.isConnected {
             ToolbarItem(placement: .topBarLeading) {
-                Label("\(viewModel.runningCount) trabajando", systemImage: "circle.dotted")
+                Label("\(viewModel.runningCount) working", systemImage: "circle.dotted")
                     .labelStyle(.titleAndIcon)
                     .font(.caption)
                     .foregroundStyle(.secondary)
@@ -163,7 +163,7 @@ private struct ProjectHeader: View {
             if isCreating {
                 ProgressView()
             } else {
-                Button("Nuevo hilo en \(project.name)", systemImage: "plus", action: newThread)
+                Button("New thread in \(project.name)", systemImage: "plus", action: newThread)
                     .labelStyle(.iconOnly)
             }
         }
@@ -188,7 +188,7 @@ private struct TeamHeader: View {
         HStack(alignment: .firstTextBaseline, spacing: 6) {
             Image(systemName: "person.3.sequence")
             VStack(alignment: .leading, spacing: 1) {
-                Text("Equipo · \(projectName)")
+                Text("Team · \(projectName)")
                 Text(team.goal.split(separator: "\n").first.map(String.init) ?? team.goal)
                     .font(.caption2)
                     .textCase(nil)
@@ -197,13 +197,13 @@ private struct TeamHeader: View {
             }
             Spacer()
             if let count = team.milestones?.count, count > 0, !team.isPaused {
-                Text("\(team.milestonesDone)/\(count) hitos")
+                Text("\(team.milestonesDone)/\(count) milestones")
                     .textCase(nil)
                     .monospacedDigit()
                     .foregroundStyle(.green)
             }
             if team.isPaused {
-                Label("En pausa", systemImage: "pause.circle.fill")
+                Label("Paused", systemImage: "pause.circle.fill")
                     .labelStyle(.titleAndIcon)
                     .textCase(nil)
                     .foregroundStyle(.orange)
@@ -262,21 +262,21 @@ struct ThreadRow: View {
                 if !isLive {
                     EmptyView()
                 } else if let attention = thread.attention, !thread.needsApproval {
-                    Label(attention.text ?? "Te escribe", systemImage: "text.bubble.fill")
+                    Label(attention.text ?? String(localized: "Wrote to you"), systemImage: "text.bubble.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.tint)
                         .lineLimit(2)
                 } else if thread.needsApproval {
-                    Label("Esperando tu aprobación", systemImage: "hand.raised.fill")
+                    Label("Waiting for your approval", systemImage: "hand.raised.fill")
                         .font(.caption.weight(.semibold))
                         .foregroundStyle(.orange)
                 } else if thread.isRunning {
-                    Label("Trabajando…", systemImage: "circle.dotted")
+                    Label("Working…", systemImage: "circle.dotted")
                         .font(.caption)
                         .foregroundStyle(.tint)
                         .symbolEffect(.rotate, options: .repeat(.continuous))
                 } else if thread.isWaiting == true {
-                    Label("Esperando a una tarea en segundo plano", systemImage: "clock")
+                    Label("Waiting for a background task", systemImage: "clock")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }

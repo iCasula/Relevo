@@ -9,12 +9,12 @@ final class CodexProvider: Provider {
     let info = ProviderInfo(
         displayName: "ChatGPT · Codex", shortName: "Codex", agentName: "Codex",
         symbol: "hexagon", tint: Color(red: 0.07, green: 0.64, blue: 0.50),
-        auth: .cliLogin(help: "Abre el navegador con el login de ChatGPT (plan Plus/Pro/Team) a través de Codex."),
-        isolation: IsolationSpec(label: "Carpeta de configuración (CODEX_HOME)") { dir, env in env["CODEX_HOME"] = dir },
-        missingBinaryHelp: "No encuentro la CLI de Codex. Instala la app de ChatGPT/Codex o `npm i -g @openai/codex`."
+        auth: .cliLogin(help: String(localized: "Opens the ChatGPT login (Plus/Pro/Team plan) in the browser through Codex.")),
+        isolation: IsolationSpec(label: String(localized: "Configuration folder (CODEX_HOME)")) { dir, env in env["CODEX_HOME"] = dir },
+        missingBinaryHelp: String(localized: "Can't find the Codex CLI. Install the ChatGPT/Codex app or `npm i -g @openai/codex`.")
     )
 
-    var fallbackModels: [ModelOption] { [ModelOption(id: "", name: "Predeterminado")] }
+    var fallbackModels: [ModelOption] { [ModelOption(id: "", name: String(localized: "Default"))] }
 
     func launch(for account: Account, env: [String: String], executableOverride: String?) -> Launch? {
         var extra: [String] = []
@@ -33,7 +33,7 @@ final class CodexProvider: Provider {
     /// app-server `account/read`, `account/rateLimits/read`, `model/list` (no model call).
     @MainActor func probe(_ account: Account) async -> AccountProbe {
         guard let launch = Binaries.launch(for: account) else {
-            return AccountProbe(status: AccountStatus(error: "CLI `codex` no encontrada"))
+            return AccountProbe(status: AccountStatus(error: String(localized: "`codex` CLI not found")))
         }
         let p = LineProcess(executable: launch.executable, arguments: launch.prefixArgs + ["app-server"], cwd: NSHomeDirectory(), environment: launch.environment)
         let rpc = RPCClient(process: p, includeVersion: false)
@@ -44,7 +44,7 @@ final class CodexProvider: Provider {
         }
         defer { rpc.terminate() }
         guard case .success = await rpc.request("initialize", ["clientInfo": ["name": "relevo", "title": "Relevo", "version": "1.0"]]) else {
-            return AccountProbe(status: AccountStatus(error: "Codex no respondió"))
+            return AccountProbe(status: AccountStatus(error: String(localized: "Codex didn't respond")))
         }
         rpc.notify("initialized")
         if case .success(let v) = await rpc.request("account/read", [String: Any]()), let o = v as? JSONObject {
@@ -54,7 +54,7 @@ final class CodexProvider: Provider {
                 status.plan = acc.str("planType")?.capitalized
             } else {
                 status.loggedIn = false
-                status.error = "Sin sesión de ChatGPT"
+                status.error = String(localized: "Not signed in to ChatGPT")
             }
         }
         if status.loggedIn != false, case .success(let v) = await rpc.request("account/rateLimits/read"), let o = v as? JSONObject {
@@ -62,7 +62,7 @@ final class CodexProvider: Provider {
             status.windows = parsed.windows
             if status.plan == nil { status.plan = parsed.plan }
             if let credits = o.obj("rateLimitResetCredits")?.int("availableCount"), credits > 0 {
-                status.note = credits == 1 ? "1 reinicio de límites disponible" : "\(credits) reinicios de límites disponibles"
+                status.note = credits == 1 ? String(localized: "1 limit reset available") : String(localized: "\(credits) limit resets available")
             }
         }
         if case .success(let v) = await rpc.request("model/list", [String: Any]()), let o = v as? JSONObject {
@@ -92,8 +92,8 @@ final class CodexProvider: Provider {
             rpc.onNotification = { [weak self] method, params in
                 guard method == "account/login/completed" else { return }
                 store.flash(params.bool("success") == true
-                            ? "Sesión de ChatGPT iniciada en \(account.name)"
-                            : "No se completó el login de ChatGPT: \(params.str("error") ?? "")")
+                            ? String(localized: "Signed in to ChatGPT for \(account.name)")
+                            : String(localized: "The ChatGPT login didn't complete: \(params.str("error") ?? "")"))
                 self?.loginClients[account.id]?.terminate()
                 self?.loginClients[account.id] = nil
                 store.refreshUsage(account.id)
@@ -101,11 +101,11 @@ final class CodexProvider: Provider {
             let result = await rpc.request("account/login/start", ["type": "chatgpt"])
             if case .success(let v) = result, let o = v as? JSONObject, let urlString = o.str("authUrl"), let url = URL(string: urlString) {
                 NSWorkspace.shared.open(url)
-                store.flash("Completa el login de ChatGPT en el navegador…")
+                store.flash(String(localized: "Complete the ChatGPT login in the browser…"))
             } else {
                 rpc.terminate()
                 loginClients[account.id] = nil
-                TerminalLauncher.run(Binaries.commandLine(launch, extraArgs: ["login"]), title: "Iniciar sesión en ChatGPT / Codex")
+                TerminalLauncher.run(Binaries.commandLine(launch, extraArgs: ["login"]), title: String(localized: "Sign in to ChatGPT / Codex"))
             }
         }
     }

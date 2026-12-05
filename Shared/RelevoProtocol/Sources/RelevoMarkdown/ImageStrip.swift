@@ -34,7 +34,7 @@ public struct ImageStrip: View {
                 ForEach(shown, id: \.self) { path in
                     Button { open(path) } label: { Thumbnail(path: path, load: load) }
                         .buttonStyle(.plain)
-                        .accessibilityLabel("Imagen \((path as NSString).lastPathComponent)")
+                        .accessibilityLabel("Image \((path as NSString).lastPathComponent)")
                         .help((path as NSString).lastPathComponent)
                         .overlay(alignment: .topTrailing) {
                             Button { withAnimation(.snappy(duration: 0.2)) { hide(path) } } label: {
@@ -46,8 +46,8 @@ public struct ImageStrip: View {
                                     .contentShape(.rect)
                             }
                             .buttonStyle(.plain)
-                            .accessibilityLabel("Quitar la vista previa")
-                            .help("Quitar la vista previa")
+                            .accessibilityLabel("Remove the preview")
+                            .help("Remove the preview")
                         }
                 }
             }

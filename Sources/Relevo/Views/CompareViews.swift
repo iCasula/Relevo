@@ -14,13 +14,13 @@ struct CompareLaunchSheet: View {
     var body: some View {
         let context = source.flatMap { store.existingRuntime($0.id)?.context } ?? 0
         VStack(alignment: .leading, spacing: 14) {
-            Text("La misma tarea a varios agentes").font(.title2.weight(.semibold))
-            Text("Cada agente trabaja en su propio worktree desde el mismo commit"
-                 + (source?.items.isEmpty == false ? " y recibe la conversación de este hilo" : "")
-                 + ". Cuando terminen, comparas los cambios y te quedas con uno.")
+            Text("The same task for several agents").font(.title2.weight(.semibold))
+            Text(source?.items.isEmpty == false
+                 ? "Each agent works in its own worktree from the same commit and receives this thread's conversation. When they finish, you compare the changes and keep one."
+                 : "Each agent works in its own worktree from the same commit. When they finish, you compare the changes and keep one.")
                 .foregroundStyle(.secondary)
                 .fixedSize(horizontal: false, vertical: true)
-            Text("Tarea").font(.headline)
+            Text("Task").font(.headline)
             TextEditor(text: $prompt)
                 .font(.body)
                 .scrollContentBackground(.hidden)
@@ -29,9 +29,9 @@ struct CompareLaunchSheet: View {
                 .background(Color(nsColor: .textBackgroundColor), in: .rect(cornerRadius: 6))
                 .overlay(RoundedRectangle(cornerRadius: 6).stroke(.quaternary))
             HStack {
-                Text("Agentes").font(.headline)
+                Text("Agents").font(.headline)
                 Spacer()
-                Text("\(options.count) de \(Comparisons.maxAgents)").foregroundStyle(.secondary).font(.caption)
+                Text("\(options.count) of \(Comparisons.maxAgents)").foregroundStyle(.secondary).font(.caption)
             }
             ForEach($options) { $option in
                 HStack {
@@ -51,7 +51,7 @@ struct CompareLaunchSheet: View {
                     }
                     Group {
                         if let cost = Comparisons.startCost(option, contextTokens: context, store: store) {
-                            Text("≈ \(TokenFormat.usd(cost)) al empezar")
+                            Text("≈ \(TokenFormat.usd(cost)) to start")
                         }
                     }
                     .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
@@ -61,20 +61,20 @@ struct CompareLaunchSheet: View {
                         .disabled(options.count <= 2)
                 }
             }
-            Button("Añadir agente", systemImage: "plus") {
+            Button("Add agent", systemImage: "plus") {
                 if let a = store.enabledAccounts.first { options.append(ComparisonOption(accountId: a.id, model: store.defaultModel(for: a))) }
             }
             .disabled(options.count >= Comparisons.maxAgents)
-            Text("Gastan cuota de cada suscripción a la vez" + (context > 20_000 ? "; cada uno lee de cero los \(TokenFormat.short(context)) tokens de contexto del hilo." : "."))
+            Text(String(localized: "They use quota from every subscription at once") + (context > 20_000 ? String(localized: "; each one reads the thread's \(TokenFormat.short(context)) context tokens from scratch.") : "."))
                 .font(.caption).foregroundStyle(.secondary)
             if let error { Text(error).foregroundStyle(.red).font(.callout) }
             HStack {
-                Button("Cancelar") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Cancel") { dismiss() }.keyboardShortcut(.cancelAction)
                 Spacer()
                 Button {
                     launch()
                 } label: {
-                    if launching { ProgressView().controlSize(.small) } else { Text("Lanzar \(options.count) agentes") }
+                    if launching { ProgressView().controlSize(.small) } else { Text("Launch \(options.count) agents") }
                 }
                 .buttonStyle(.borderedProminent)
                 .disabled(launching || options.count < 2 || prompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
@@ -119,12 +119,12 @@ struct ComparisonSheet: View {
         VStack(alignment: .leading, spacing: 14) {
             HStack {
                 VStack(alignment: .leading, spacing: 3) {
-                    Text("Comparación").font(.title2.weight(.semibold))
+                    Text("Comparison").font(.title2.weight(.semibold))
                     Text(comparison.prompt).lineLimit(2).foregroundStyle(.secondary)
                 }
                 Spacer()
-                Button("Actualizar", systemImage: "arrow.clockwise") { Task { await load() } }
-                Button("Cerrar") { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Refresh", systemImage: "arrow.clockwise") { Task { await load() } }
+                Button("Close") { dismiss() }.keyboardShortcut(.cancelAction)
             }
             if loading { ProgressView().frame(maxWidth: .infinity) }
             HStack(alignment: .top, spacing: 12) {
@@ -137,14 +137,14 @@ struct ComparisonSheet: View {
         .task { await load() }
         .sheet(item: $diffFor) { t in
             if let path = store.workPath(t) {
-                DiffSheet(title: "Cambios de \(t.title)", path: path, from: comparison.baseCommit, to: nil, runtime: store.runtime(for: t))
+                DiffSheet(title: String(localized: "Changes in \(t.title)"), path: path, from: comparison.baseCommit, to: nil, runtime: store.runtime(for: t))
             }
         }
-        .confirmationDialog("¿Quedarte con este resultado?", isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), presenting: picking) { t in
-            Button("Fusionar y borrar los demás worktrees") { pick(t, removeOthers: true) }
-            Button("Fusionar y conservar los demás") { pick(t, removeOthers: false) }
+        .confirmationDialog("Keep this result?", isPresented: Binding(get: { picking != nil }, set: { if !$0 { picking = nil } }), presenting: picking) { t in
+            Button("Merge and delete the other worktrees") { pick(t, removeOthers: true) }
+            Button("Merge and keep the others") { pick(t, removeOthers: false) }
         } message: { _ in
-            Text("Se hace commit de sus cambios en su rama y se fusiona " + (comparison.sourceThreadId != nil ? "en el worktree del hilo original." : "en la rama actual del proyecto."))
+            Text(comparison.sourceThreadId != nil ? "Its changes are committed on its branch and merged into the original thread's worktree." : "Its changes are committed on its branch and merged into the project's current branch.")
         }
     }
 
@@ -162,17 +162,17 @@ struct ComparisonSheet: View {
                     if let account { Text(account.name).font(.caption).foregroundStyle(.secondary).lineLimit(1) }
                 }
                 Spacer(minLength: 0)
-                if winner { Image(systemName: "crown.fill").foregroundStyle(.yellow).help("El elegido") }
+                if winner { Image(systemName: "crown.fill").foregroundStyle(.yellow).help("The one you kept") }
             }
             Group {
-                if rt?.isRunning == true { Label("Trabajando…", systemImage: "hourglass") }
-                else if rt?.limit != nil { Label("Sin cuota", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
-                else if t.items.last?.kind == .error { Label("Terminó con error", systemImage: "xmark.octagon").foregroundStyle(.red) }
-                else { Label("Terminado", systemImage: "checkmark.circle").foregroundStyle(.green) }
+                if rt?.isRunning == true { Label("Working…", systemImage: "hourglass") }
+                else if rt?.limit != nil { Label("Out of quota", systemImage: "exclamationmark.triangle").foregroundStyle(.orange) }
+                else if t.items.last?.kind == .error { Label("Ended with an error", systemImage: "xmark.octagon").foregroundStyle(.red) }
+                else { Label("Finished", systemImage: "checkmark.circle").foregroundStyle(.green) }
             }
             .font(.callout)
             if let stat = c.stat {
-                Text("\(stat.files) \(stat.files == 1 ? "fichero" : "ficheros") · +\(stat.added) −\(stat.removed)").font(.callout.monospacedDigit())
+                Text(stat.files == 1 ? "\(stat.files) file · +\(stat.added) −\(stat.removed)" : "\(stat.files) files · +\(stat.added) −\(stat.removed)").font(.callout.monospacedDigit())
             }
             if c.tokens > 0 {
                 Text("\(TokenFormat.short(c.tokens)) tokens" + (c.cost.map { " · ≈ \(TokenFormat.usd($0))" } ?? ""))
@@ -183,11 +183,11 @@ struct ComparisonSheet: View {
             }
             Spacer(minLength: 0)
             HStack {
-                Button("Ver hilo") { store.select(t.id); dismiss() }
-                Button("Cambios") { diffFor = t }.disabled(t.worktree == nil)
+                Button("View thread") { store.select(t.id); dismiss() }
+                Button("Changes") { diffFor = t }.disabled(t.worktree == nil)
             }
             .controlSize(.small)
-            Button("Quedarme con este") { picking = t }
+            Button("Keep this one") { picking = t }
                 .buttonStyle(.borderedProminent)
                 .controlSize(.small)
                 .disabled(working || rt?.isRunning == true || comparison.winnerId != nil || t.worktree == nil)
@@ -208,7 +208,7 @@ struct ComparisonSheet: View {
         Task {
             do {
                 let out = try await Comparisons.pick(t, in: comparison, removeOthers: removeOthers, store: store)
-                message = "Fusionado. " + out
+                message = String(localized: "Merged. ") + out
             } catch { message = error.localizedDescription }
             working = false
             await load()

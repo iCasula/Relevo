@@ -3652,7 +3652,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       }
       case 'fin': {
         team.status = 'done';
-        this._attention(leadThread, 'fin', o.body || i18n.t('Goal met'));
+        this._attention(leadThread, 'fin', o.body || i18n.t("Goal reached"));
         h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${i18n.t('Team: goal met')}${o.body ? ` · ${clip(o.body.replace(/\s+/g, ' '), 200)}` : ''}` });
         h._changed(leadThread);
         h._broadcastSnapshot();

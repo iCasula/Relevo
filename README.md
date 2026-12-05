@@ -199,8 +199,9 @@ You are responsible for following the terms of the services you connect, for exa
 
 ## Good to know
 
-- **Language.** The apps' interface and the instructions agents give each other are currently in Spanish. The
-  code, comments and documentation are in English.
+- **Language.** The apps are in English and Spanish, following your system's language. The instructions agents
+  give each other, and the tags they use to coordinate, are in Spanish; that is a protocol between agents, not
+  text you need to read.
 - **Not affiliated.** Relevo is an independent project. It is not built, endorsed or sponsored by Anthropic,
   OpenAI, Google or any other provider. Claude, Claude Code, Codex, ChatGPT, Gemini, Antigravity and the other
   names and logos belong to their owners and are used only to identify the services Relevo connects to.

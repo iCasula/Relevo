@@ -8,7 +8,9 @@ It speaks the same protocol as the native Mac app (TLS with a pre-shared key, We
 messages), so the iPhone pairs with it like with a Mac and switches between hosts. For the big picture see the
 [README](../README.md) and [Architecture](../docs/architecture.md).
 
-The interface is in Spanish, so menu and button names below appear as they are on screen.
+The desktop app follows the system's language (English or Spanish), or the one chosen in its Settings; the host
+writes its own messages in the language set with `RELEVO_LANG` in `host.env`. Menu and button names below are
+the English ones.
 
 ## What it does
 
@@ -27,8 +29,8 @@ The interface is in Spanish, so menu and button names below appear as they are o
   session is saved. Codex signs in with a device code: the app shows the link and the code to type on OpenAI's
   page. Nothing typed in an app is passed to a CLI's sign-in, and Relevo never sees or stores the credentials.
 - The agents' programs are looked for in PATH, the user's and machine's PATH in the Windows registry and the
-  usual install folders, again on every check (no restart after installing one), or set by hand in Ajustes ›
-  Suscripciones › Programa.
+  usual install folders, again on every check (no restart after installing one), or set by hand in Settings ›
+  Subscriptions › Program.
 
 **Threads**
 
@@ -41,7 +43,7 @@ The interface is in Spanish, so menu and button names below appear as they are o
 - Images pasted or dropped in the composer, copied from the transcript and opened full size; images a thread
   mentions; older history on demand; token and cost statistics.
 - Quick actions per project: a command, its output, and sending it to the agent.
-- «Relevo sugiere»: a subscription and model for the request being typed, from the size of the task and the
+- "Relevo suggests": a subscription and model for the request being typed, from the size of the task and the
   quota left.
 
 **Handoffs and quota**
@@ -54,8 +56,8 @@ The interface is in Spanish, so menu and button names below appear as they are o
 - When a turn runs out of quota, the thread follows its plan (or the host's): ask, move to the subscription
   with most quota left, a given one, or wait for the reset and carry on, with a countdown that can be cut short
   or cancelled.
-- Long sessions renew themselves with the agent's own handoff note, or when you ask («Renovar la sesión
-  ahora», in any thread's model menu).
+- Long sessions renew themselves with the agent's own handoff note, or when you ask ("Renew the session
+  now", in any thread's model menu).
 
 **Git**
 
@@ -75,7 +77,7 @@ The interface is in Spanish, so menu and button names below appear as they are o
   pinned; permissions decided by the orchestrator; a daily budget.
 - Teams spend less: a busy agent only gets urgent orders; an agent waiting for a background job isn't reported
   as done or closed for being idle; reports carry only what's new; sessions renew when they grow too long.
-- A team can join a thread that already did work («Añadir coordinador a este hilo»), and can be edited
+- A team can join a thread that already did work ("Add a coordinator to this thread…"), and can be edited
   afterwards (goal, models, instructions, members) without losing threads or sessions.
 
 **A guard for what can't be undone**
@@ -90,17 +92,17 @@ The interface is in Spanish, so menu and button names below appear as they are o
   (settings, usage, diffs, commit, compare, trace, quick actions, the team board) and the subscriptions' limits
   always visible, in light and dark. See [Desktop app](#desktop-app).
 - The desktop app on its own (`relevo-host desktop`): the same window managing hosts on other machines, with no
-  agents of its own. On a Mac, `Host/deploy/install-mac-desktop.sh` installs it as «Relevo Hosts.app», a native
+  agents of its own. On a Mac, `Host/deploy/install-mac-desktop.sh` installs it as "Relevo Hosts.app", a native
   menu-bar app (`Sources/RelevoHosts`): the menu bar shows agents working and what's waiting for you, and
   notifications arrive as macOS ones. The native Mac app can be paired in it too.
 - Push notifications and the Live Activity on the iPhone with your own APNs key, sent by the host itself, and a
-  switch per kind of notification (Ajustes › Avisos).
+  switch per kind of notification (Settings › Notifications).
 
 **Updates that don't cut the agents**
 
 - The new version is installed at once, but the service restarts only when no agent is working or waiting for
   an answer; messages sent meanwhile wait in their queue and go out on their own after the restart (or
-  «Reiniciar ahora», or `relevo-host update --now`). If a restart does cut a turn (forced, or a crash), the
+  "Restart now", or `relevo-host update --now`). If a restart does cut a turn (forced, or a crash), the
   agent carries on where it was when the host is back.
 - A host on another machine can be updated from another machine's Relevo window or from the iPhone.
 
@@ -144,8 +146,8 @@ journalctl --user -u relevo-host -f
 The simplest way: download **`Install-Relevo.cmd`** from the repository's latest
 [release](https://github.com/iCasula/Relevo/releases/latest) and open it. It asks for administrator rights,
 offers to install Node.js with winget if it's missing, downloads the newest release and runs the installer
-below (asking for your projects folder the first time). SmartScreen may warn about a downloaded script: «Más
-información» › «Ejecutar de todas formas».
+below (asking for your projects folder the first time). SmartScreen may warn about a downloaded script: "More
+info" › "Run anyway".
 
 By hand, from an **administrator** PowerShell, signed in as the user whose logins and projects the agents will use, in a
 copy of this repository on the PC:
@@ -182,14 +184,14 @@ work the same with systemd and on Windows.
 With `RELEVO_UI_PORT` set (the Windows installer sets 47821), the service also serves a desktop app: every
 paired host in one window — this PC, the Mac, a mini PC — with their projects and threads, the conversation
 (Markdown, tools, permission requests and the agents' questions), the composer (subscription and model,
-reasoning, permission mode, what to do when the quota runs out, queue, stop and «send now»), relays, Relevo's
+reasoning, permission mode, what to do when the quota runs out, queue, stop and "send now"), relays, Relevo's
 suggestions, limits of every account, and Windows notifications when a thread finishes or needs you. Also:
 thread search; projects added from any folder (a folder browser over the host's disks) or created, and
 removed; the projects folder, default subscription and permissions, what to do when the quota runs out, how
-many agents at once and AI titles, in Ajustes; starting each agent's sign-in (the command to run on the host,
-or the link and device code); «Cambios» with each file's diff, commit and push and a message written with AI;
-«Consumo» per thread and per period, model and thread; images the agents mention; older history; several
-agents on the same task at once (Comparar agentes); «Abrir en VS Code» for this PC's projects.
+many agents at once and AI titles, in Settings; starting each agent's sign-in (the command to run on the host,
+or the link and device code); "Changes" with each file's diff, commit and push and a message written with AI;
+"Usage" per thread and per period, model and thread; images the agents mention; older history; several
+agents on the same task at once (Several agents); "Open in VS Code" for this PC's projects.
 
 - How it's built: the page (`ui/`, plain HTML, CSS and JavaScript modules, no build step) talks only to this
   service on 127.0.0.1 (`lib/ui-server.mjs`). The service connects to every paired host as the iPhone does,
@@ -214,8 +216,8 @@ is installed.
   (`~/.relevo/release-signing.pem`). Every file is checked before anything is replaced.
 - The version being replaced is kept in `<app>.prev`. If the new one keeps dying at start, the supervisor puts
   the previous one back on its own; `relevo-host rollback` does it by hand.
-- The desktop app checks at start and every 6 hours, shows «Nueva versión» in the sidebar, and installs it
-  from Hosts › Actualizaciones; the service restarts and the window reloads itself.
+- The desktop app checks at start and every 6 hours, shows "New version" in the sidebar, and installs it
+  from Hosts › Updates; the service restarts and the window reloads itself.
 - `relevo-host update --check` says whether there's a newer tag; `relevo-host update` installs the newest
   one (or `main` when there are no tags); `relevo-host update v1.2.3` or `relevo-host update main` install
   that one.
@@ -246,7 +248,7 @@ host with the echo agent. Every push and every release runs them.
 
 `RELEVO_FAKE_AGENT=1` replaces the agents with an echo agent that also asks for a permission when the message says
 "permiso", asks a question when it starts with "pregunta" and runs out of quota when it starts with "agota la
-cuota". From the Mac, `Relevo --selftest remotehost "<pairing link>" ["prompt"] [ask|autoEdit|full|plan]`
+cuota" (test triggers, in Spanish by design). From the Mac, `Relevo --selftest remotehost "<pairing link>" ["prompt"] [ask|autoEdit|full|plan]`
 connects like the iPhone, checks that every message decodes and, with a prompt, runs a turn end to end;
 add `relay` to then hand the thread to the other subscription and check it carries on. `RELEVO_SUPERVISE=1`
 runs the Windows supervisor on any system.

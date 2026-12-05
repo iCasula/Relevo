@@ -30,46 +30,46 @@ struct SettingsView: View {
                         }
                         .buttonStyle(.plain)
                     }
-                    Button("Añadir otro host", systemImage: "plus") { addingHost = true }
+                    Button("Add another host", systemImage: "plus") { addingHost = true }
                 } header: {
                     Text("Hosts")
                 } footer: {
-                    Text("Cada Mac o servidor con Relevo es un host con sus propios proyectos e hilos. El que está en uso es el que ves en Hilos; toca el título para cambiar.")
+                    Text("Each Mac or server running Relevo is a host with its own projects and threads. The one in use is the one you see in Threads; tap the title to switch.")
                 }
 
-                Section("En uso") {
-                    LabeledContent("Nombre", value: viewModel.macName)
-                    LabeledContent("Estado") {
+                Section("In use") {
+                    LabeledContent("Name", value: viewModel.macName)
+                    LabeledContent("Status") {
                         Text(viewModel.stateDescription)
                             .foregroundStyle(viewModel.state == .connected ? .green : .secondary)
                             .multilineTextAlignment(.trailing)
                     }
                     if let route = viewModel.route {
-                        LabeledContent("Conectado por", value: route)
+                        LabeledContent("Connected via", value: route)
                     }
-                    LabeledContent("Relevo automático", value: viewModel.autoRelay ? "Activado" : "Desactivado")
-                    Button("Reconectar", systemImage: "arrow.clockwise", action: viewModel.reconnect)
+                    LabeledContent("Automatic handoff", value: viewModel.autoRelay ? String(localized: "On") : String(localized: "Off"))
+                    Button("Reconnect", systemImage: "arrow.clockwise", action: viewModel.reconnect)
                 }
 
                 Section {
-                    Toggle("Consumo de cada mensaje", isOn: $showTurnUsage)
+                    Toggle("Usage of each message", isOn: $showTurnUsage)
                 } header: {
-                    Text("Conversación")
+                    Text("Conversation")
                 } footer: {
-                    Text("Tokens, caché y coste (equivalente en API) bajo cada respuesta, y lo que costó cambiar de modelo o de proveedor.")
+                    Text("Tokens, cache and cost (API equivalent) under each reply, and what switching model or provider cost.")
                 }
 
                 Section {
-                    Toggle("Actividad en directo", isOn: $viewModel.liveActivitiesEnabled)
+                    Toggle("Live Activity", isOn: $viewModel.liveActivitiesEnabled)
                     if !viewModel.systemAllowsLiveActivities {
-                        Label("Las Live Activities están desactivadas para Relevo en Ajustes del iPhone.", systemImage: "exclamationmark.triangle")
+                        Label("Live Activities are turned off for Relevo in the iPhone's Settings.", systemImage: "exclamationmark.triangle")
                             .font(.footnote)
                             .foregroundStyle(.orange)
                     }
                 } header: {
-                    Text("Pantalla bloqueada")
+                    Text("Lock Screen")
                 } footer: {
-                    Text("Muestra en la pantalla bloqueada y la Dynamic Island qué hace el agente y si te necesita; los permisos se pueden responder desde ahí. Con la app cerrada, se actualiza si en el Mac has puesto tu clave APNs (Ajustes › iPhone).")
+                    Text("Shows on the Lock Screen and in the Dynamic Island what the agent is doing and whether it needs you; permission requests can be answered from there. With the app closed, it updates if you've added your APNs key on the Mac (Settings › iPhone).")
                 }
 
                 if viewModel.canSetNotify {
@@ -78,75 +78,75 @@ struct SettingsView: View {
                             Toggle(kind.title, isOn: Binding(get: { viewModel.notifies(kind.id) }, set: { viewModel.setNotify(kind.id, $0) }))
                         }
                     } header: {
-                        Text("Avisos de \(viewModel.macName)")
+                        Text("Notifications from \(viewModel.macName)")
                     } footer: {
-                        Text("Lo que este host te notifica. Lo demás queda en el hilo y en el registro del equipo para cuando entres. «Equipo parado» incluye que el orquestador no responda o que el equipo se pause por presupuesto.")
+                        Text("What this host notifies you of. Everything else stays in the thread and in the team's log for when you come back. “The team has stopped” includes the orchestrator not responding or the team pausing because of its budget.")
                     }
                 }
 
                 Section {
-                    TextField("Dirección (p. ej. 100.64.0.12)", text: $viewModel.host)
+                    TextField("Address (e.g. 100.64.0.12)", text: $viewModel.host)
                         .textContentType(.URL)
                         .keyboardType(.URL)
                         .textInputAutocapitalization(.never)
                         .autocorrectionDisabled()
-                    TextField("Puerto (47820)", text: $viewModel.port)
+                    TextField("Port (47820)", text: $viewModel.port)
                         .keyboardType(.numberPad)
-                    Button("Guardar dirección", action: viewModel.saveAddress)
+                    Button("Save address", action: viewModel.saveAddress)
                 } header: {
-                    Text("Fuera de casa")
+                    Text("Away from home")
                 } footer: {
                     if let addresses = viewModel.knownAddresses {
-                        Text("Con una VPN que llegue a la red del Mac (WireGuard, Tailscale…), el iPhone prueba solo sus direcciones: \(addresses). Pon aquí otra solo si tu VPN usa una distinta.")
+                        Text("With a VPN that reaches the Mac's network (WireGuard, Tailscale…), the iPhone tries its addresses by itself: \(addresses). Enter another one here only if your VPN uses a different one.")
                     } else {
-                        Text("En la misma Wi‑Fi el iPhone encuentra el Mac solo. Conéctate una vez en casa para que aprenda sus direcciones; después también llegará por una VPN (WireGuard, Tailscale…). O pon aquí la dirección del Mac.")
+                        Text("On the same Wi‑Fi the iPhone finds the Mac by itself. Connect once at home so it learns its addresses; after that it also reaches it through a VPN (WireGuard, Tailscale…). Or enter the Mac's address here.")
                     }
                 }
 
                 if viewModel.canUpdateHost {
                     Section {
-                        LabeledContent("Versión de \(viewModel.macName)", value: viewModel.hostVersion ?? "–")
-                        Text(viewModel.hostUpdate?.summary ?? "Sin comprobar todavía")
+                        LabeledContent("\(viewModel.macName) version", value: viewModel.hostVersion ?? "–")
+                        Text(viewModel.hostUpdate?.summary ?? String(localized: "Not checked yet"))
                             .font(.footnote)
                             .foregroundStyle(.secondary)
                         if let error = viewModel.hostUpdate?.error {
                             Text(error).font(.footnote).foregroundStyle(.orange)
                         }
-                        Button("Buscar actualizaciones", action: viewModel.checkHostUpdate)
+                        Button("Check for updates", action: viewModel.checkHostUpdate)
                             .disabled(viewModel.hostUpdate?.applying == true)
                         if viewModel.hostUpdate?.available == true, viewModel.hostUpdate?.pendingRestart == nil, let latest = viewModel.hostUpdate?.latest {
-                            Button("Actualizar a \(latest)") { confirmHostUpdate = true }
+                            Button("Update to \(latest)") { confirmHostUpdate = true }
                                 .disabled(viewModel.hostUpdate?.applying == true)
                         }
                     } header: {
-                        Text("Actualizaciones del host")
+                        Text("Host updates")
                     } footer: {
-                        Text("El host instala su versión firmada y se reinicia cuando ninguno de sus agentes está trabajando: no se corta ningún turno.")
+                        Text("The host installs its signed version and restarts when none of its agents is working: no turn is cut short.")
                     }
                 }
 
                 Section {
-                    Button("Desvincular \(viewModel.macName)", role: .destructive) { confirmUnpair = true }
+                    Button("Unpair \(viewModel.macName)", role: .destructive) { confirmUnpair = true }
                 } footer: {
-                    Text("Olvida este host en el iPhone. Para quitar el acceso a todos los iPhones de un Mac, usa «Desvincular iPhones…» en Relevo › Ajustes › iPhone.")
+                    Text("Forgets this host on this iPhone. To remove access for every iPhone from a Mac, use “Unpair iPhones…” in Relevo › Settings › iPhone.")
                 }
 
                 Section {
-                    LabeledContent("Versión", value: viewModel.appVersion)
+                    LabeledContent("Version", value: viewModel.appVersion)
                 } footer: {
-                    Text("La conexión va cifrada (TLS) con una clave que solo tienen tu Mac y este iPhone. Relevo no usa ningún servidor externo.")
+                    Text("The connection is encrypted (TLS) with a key only your Mac and this iPhone have. Relevo doesn't use any external server.")
                 }
             }
-            .navigationTitle("Ajustes")
-            .confirmationDialog("¿Actualizar \(viewModel.macName) a \(viewModel.hostUpdate?.latest ?? "la última versión")?", isPresented: $confirmHostUpdate, titleVisibility: .visible) {
-                Button("Actualizar", action: viewModel.applyHostUpdate)
+            .navigationTitle("Settings")
+            .confirmationDialog("Update \(viewModel.macName) to \(viewModel.hostUpdate?.latest ?? String(localized: "the latest version"))?", isPresented: $confirmHostUpdate, titleVisibility: .visible) {
+                Button("Update", action: viewModel.applyHostUpdate)
             } message: {
-                Text("Se instala ahora y el host se reinicia en cuanto ningún agente esté trabajando. Durante el reinicio lo verás desconectado unos segundos.")
+                Text("It installs now and the host restarts as soon as no agent is working. During the restart you'll see it disconnected for a few seconds.")
             }
-            .confirmationDialog("¿Desvincular \(viewModel.macName)?", isPresented: $confirmUnpair, titleVisibility: .visible) {
-                Button("Desvincular", role: .destructive, action: viewModel.unpair)
+            .confirmationDialog("Unpair \(viewModel.macName)?", isPresented: $confirmUnpair, titleVisibility: .visible) {
+                Button("Unpair", role: .destructive, action: viewModel.unpair)
             } message: {
-                Text("Tendrás que volver a escanear su código para conectarte.")
+                Text("You'll have to scan its code again to connect.")
             }
             .sheet(isPresented: $addingHost) {
                 PairingView(client: viewModel.client)

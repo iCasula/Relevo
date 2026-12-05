@@ -15,9 +15,9 @@ enum Worktrees {
 
     /// Creates the worktree from the project's current commit (uncommitted changes in the project stay there).
     static func create(for thread: ThreadModel, project: Project, store: AppStore, from base: String? = nil) async throws -> WorktreeInfo {
-        guard await Git.isRepo(project.path) else { throw GitError(message: "«\(project.name)» no es un repositorio git.") }
+        guard await Git.isRepo(project.path) else { throw GitError(message: String(localized: "“\(project.name)” isn't a git repository.")) }
         let baseBranch = await Git.branch(project.path)
-        guard let commit = await Git.head(base ?? project.path) else { throw GitError(message: "El repositorio aún no tiene ningún commit.") }
+        guard let commit = await Git.head(base ?? project.path) else { throw GitError(message: String(localized: "The repository doesn't have any commits yet.")) }
         let safeName = project.name.replacingOccurrences(of: #"[^A-Za-z0-9._-]"#, with: "-", options: .regularExpression)
         let dir = root.appendingPathComponent(safeName, isDirectory: true).appendingPathComponent(slug(thread)).path
         let branch = "relevo/" + slug(thread)
@@ -46,17 +46,17 @@ enum Worktrees {
         case uncommitted, projectDirty, wrongBranch(String, String), conflict(String)
         var errorDescription: String? {
             switch self {
-            case .uncommitted: return "El worktree tiene cambios sin commit. Haz commit primero (botón Git › Commit)."
-            case .projectDirty: return "La carpeta del proyecto tiene cambios sin commit: guárdalos o descártalos antes de fusionar."
-            case .wrongBranch(let current, let base): return "La carpeta del proyecto está en «\(current)», no en «\(base)». Cámbiala de rama para fusionar."
-            case .conflict(let detail): return "Hay conflictos al fusionar; no se ha cambiado nada.\n\(detail)"
+            case .uncommitted: return String(localized: "The worktree has uncommitted changes. Commit them first (Git button › Commit).")
+            case .projectDirty: return String(localized: "The project folder has uncommitted changes: save or discard them before merging.")
+            case .wrongBranch(let current, let base): return String(localized: "The project folder is on “\(current)”, not on “\(base)”. Switch its branch to merge.")
+            case .conflict(let detail): return String(localized: "There are conflicts when merging; nothing was changed.\n\(detail)")
             }
         }
     }
 
     /// Merges the thread's branch into the branch it came from, in the project folder. Aborts on conflicts.
     static func merge(_ thread: ThreadModel, store: AppStore) async throws -> String {
-        guard let w = thread.worktree, let project = store.project(thread.projectId) else { throw GitError(message: "El hilo no tiene worktree.") }
+        guard let w = thread.worktree, let project = store.project(thread.projectId) else { throw GitError(message: String(localized: "The thread has no worktree.")) }
         if !(await Git.changedFiles(w.path)).isEmpty { throw MergeProblem.uncommitted }
         let base = w.baseBranch ?? "main"
         let current = await Git.branch(project.path) ?? "HEAD"
