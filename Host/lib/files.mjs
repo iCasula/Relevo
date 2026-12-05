@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { isWindows } from './platform.mjs';
+import { t } from './i18n.mjs';
 
 const IMAGE = /\.(png|jpe?g|gif|webp|bmp|svg)$/i;
 const MAX_IMAGE = 12 << 20;
@@ -47,14 +48,14 @@ export const isImagePath = (p) => IMAGE.test(String(p ?? ''));
  * names. Only images, and only paths that appear in the thread's text, as on the Mac.
  */
 export function readThreadImage(thread, requested) {
-  if (!isImagePath(requested)) throw new Error('Solo se pueden ver imágenes');
+  if (!isImagePath(requested)) throw new Error(t('Only images can be viewed'));
   const forms = [...new Set([requested, encodeURI(requested)])]; // a `file://` link names it percent-encoded
   const mentioned = thread.items.some((i) => forms.some((f) => (i.text ?? '').includes(f) || (i.output ?? '').includes(f) || (i.title ?? '').includes(f)));
-  if (!mentioned) throw new Error('Esa imagen no aparece en este hilo');
+  if (!mentioned) throw new Error(t("That image doesn't appear in this thread"));
   const file = imageFile(requested, thread.projectPath);
   const st = fs.statSync(file);
-  if (!st.isFile()) throw new Error('No es un fichero');
-  if (st.size > MAX_IMAGE) throw new Error('La imagen es demasiado grande (más de 12 MB)');
+  if (!st.isFile()) throw new Error(t('Not a file'));
+  if (st.size > MAX_IMAGE) throw new Error(t('The image is too large (over 12 MB)'));
   return fs.readFileSync(file);
 }
 

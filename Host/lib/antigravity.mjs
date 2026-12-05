@@ -10,6 +10,7 @@ import { EventEmitter } from 'node:events';
 import readline from 'node:readline';
 import { spawnCLI, killTree, isWindows } from './platform.mjs';
 import { classify, resetFromText } from './claude.mjs';
+import { t, locale } from './i18n.mjs';
 
 export const NO_KEYCHAIN = { SSH_CONNECTION: '127.0.0.1 0 127.0.0.1 0', RELEVO_AGY_NO_KEYCHAIN: '1' };
 const AUTH_MARKER = /Authentication required|sign in|not logged in/i;
@@ -56,7 +57,10 @@ function runOnce(bin, args, { env, cwd, timeout = 40_000 }) {
   });
 }
 
-/** `agy -p=/usage`: "<group>\t<label>\t<remaining>%\t<reset ISO>" per line. */
+/**
+ * `agy -p=/usage`: "<group>\t<label>\t<remaining>%\t<reset ISO>" per line. The week's label stays «semana» in
+ * every language: the desktop page looks for that word (antigravityBars in ui/app.mjs).
+ */
 export function parseUsage(out) {
   const windows = [];
   for (const line of out.split('\n')) {
@@ -66,11 +70,11 @@ export function parseUsage(out) {
     if (Number.isNaN(remaining)) continue;
     const group = cols[0].replace(/ models/i, '').replace(' and ', '/');
     const kind = cols[1].toLowerCase();
-    const period = kind.includes('week') ? 'sem.' : kind.includes('5') || kind.includes('hour') ? '5 h' : kind.includes('day') ? 'día' : '';
+    const period = kind.includes('week') ? 'sem.' : kind.includes('5') || kind.includes('hour') ? '5 h' : kind.includes('day') ? t('day') : '';
     const label = !period ? group : `${group} ${period === 'sem.' ? 'semana' : period}`;
     const reset = cols[3] ? Date.parse(cols[3]) : NaN;
     windows.push({ id: cols[0] + cols[1], label, percent: Math.max(0, Math.min(100, 100 - remaining)),
-      resetsAt: Number.isNaN(reset) ? null : reset / 1000, detail: period === 'sem.' ? 'límite semanal' : cols[1] });
+      resetsAt: Number.isNaN(reset) ? null : reset / 1000, detail: period === 'sem.' ? t('weekly limit') : cols[1] });
   }
   return windows;
 }
@@ -110,16 +114,16 @@ function emailFrom(home) {
 export async function antigravityProbe({ bin, env, cwd, home }) {
   return withLock(home, async () => {
     const usage = await runOnce(bin, ['-p=/usage'], { env, cwd });
-    if (usage.signedOut) return { loggedIn: false, windows: [], error: 'Inicia sesión en Antigravity' };
+    if (usage.signedOut) return { loggedIn: false, windows: [], error: t('Sign in to Antigravity') };
     const status = { loggedIn: true, plan: 'Antigravity', email: emailFrom(home), windows: parseUsage(usage.out), error: null };
     if (!status.windows.length) {
       const e = `${usage.err}${usage.out}`.trim();
-      if (AUTH_MARKER.test(e) || classify(e) === 'auth') return { loggedIn: false, windows: [], error: 'Inicia sesión en Antigravity' };
-      status.error = e ? e.slice(-200) : 'No se pudo leer el uso';
+      if (AUTH_MARKER.test(e) || classify(e) === 'auth') return { loggedIn: false, windows: [], error: t('Sign in to Antigravity') };
+      status.error = e ? e.slice(-200) : t("Couldn't read the usage");
     }
     const models = await runOnce(bin, ['models'], { env, cwd });
     const list = parseModels(models.out);
-    if (list.length) status.models = [{ id: 'default', name: 'Predeterminado' }, ...list];
+    if (list.length) status.models = [{ id: 'default', name: t('Default') }, ...list];
     return status;
   });
 }
@@ -147,7 +151,7 @@ export class AntigravitySession extends EventEmitter {
     this.streamed = new Set();
     this.anyText = false;
     this.lastActive = Date.now();
-    this.emit('status', 'Gemini está trabajando…');
+    this.emit('status', t('{agent} is working…', { agent: 'Gemini' }));
     const args = ['--output-format', 'stream-json'];
     if (this.model) args.push('--model', this.model);
     // An effort left on the thread from another model, or asked for a task, never goes with a model that fixes its own.
@@ -186,7 +190,7 @@ export class AntigravitySession extends EventEmitter {
     if (kind === 'other' && until > Date.now() / 1000 && /terminó con código 1|exit(?:ed)? (?:with )?code 1/i.test(message)) {
       kind = 'limit';
       resetsAt = until;
-      message = `Este modelo de Antigravity sigue sin cuota hasta ${new Date(until * 1000).toLocaleString('es-ES', { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' })}: elige otro (los de Claude y los de Gemini tienen cuotas distintas) u otra suscripción.`;
+      message = t('This Antigravity model is still out of quota until {time}: choose another (Claude models and Gemini models have separate quotas) or another subscription.', { time: new Date(until * 1000).toLocaleString(locale(), { weekday: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }) });
     }
     this.emit('failure', { kind, message, resetsAt });
   }
@@ -204,9 +208,9 @@ export class AntigravitySession extends EventEmitter {
       if (!this.anyText && r.response?.trim()) this.emit('textFinal', this._key(999), r.response.trim());
       // agy ends a turn whose agent left a timer or task running with this «error»: it isn't one.
       if ((r.status === 'ERROR' || r.error) && /root agent idle; waiting for \d+ background task/i.test(String(r.error ?? ''))) {
-        this.emit('notice', 'Antigravity terminó el turno con un temporizador o una tarea en segundo plano pendiente');
+        this.emit('notice', t('Antigravity ended the turn with a timer or a background task pending'));
       } else if (r.status === 'ERROR' || r.error) {
-        const message = r.error ?? 'Antigravity devolvió un error.';
+        const message = r.error ?? t('{agent} returned an error.', { agent: 'Antigravity' });
         if (this.turn === 1 && this.resumed && /not found|conversation.*invalid/i.test(message)) this._fail('sessionLost', message);
         else this._fail(AUTH_MARKER.test(message) ? 'auth' : classify(message), message);
       }
@@ -239,7 +243,7 @@ export class AntigravitySession extends EventEmitter {
       else if (state === 'DONE' && !this.streamed.has(index) && s.text) { this.anyText = true; this.emit('textFinal', this._key(index), s.text); }
     } else if (s.step_type === 'tool') {
       const info = s.tool_info ?? {};
-      const name = s.tool_name ?? info.name ?? 'herramienta';
+      const name = s.tool_name ?? info.name ?? t('tool');
       const params = info.parameters ?? null;
       const title = params?.command ?? params?.path ?? params?.file_path ?? name;
       const k = this._key(index);
@@ -253,11 +257,12 @@ export class AntigravitySession extends EventEmitter {
 
   /** Headless agy denies what needs a permission: offer to run the step again with it. */
   _offerRetry(denied) {
-    const names = [...new Set(denied.map((d) => d.display_name ?? d.action ?? 'acción'))].join(', ');
+    const names = [...new Set(denied.map((d) => d.display_name ?? d.action ?? t('action')))].join(', ');
     this.emit('approval', {
-      key: `retry-${this.nonce}-${this.turn}`, title: `Gemini necesita permiso para: ${names}`,
-      detail: 'Antigravity no puede preguntar en modo headless y denegó la acción. Puedes permitirla y reintentar este paso.',
+      key: `retry-${this.nonce}-${this.turn}`, title: t('Gemini needs permission for: {actions}', { actions: names }),
+      detail: t("Antigravity can't ask in headless mode and denied the action. You can allow it and retry this step."),
       questions: null, toolName: 'agy', text: denied.map((d) => [d.display_name, d.action, d.command, d.path, d.args && JSON.stringify(d.args), d.input && JSON.stringify(d.input)].filter(Boolean).join(' ')).join('\n'),
+      // In Spanish, like the other agents' options: the iPhone app looks for «Permitir» at the start of a resolution.
       options: [{ id: 'retry', label: 'Permitir y reintentar', isAllow: true }, { id: 'deny', label: 'Ignorar', isAllow: false }],
       respond: (choice) => {
         if (choice === 'retry') { this.emit('turnStarted'); this.send(`Te concedo el permiso para la acción que se denegó (${names}). Hazla ahora y continúa con la tarea.`, true); }
@@ -271,9 +276,9 @@ export class AntigravitySession extends EventEmitter {
     const stopped = this.interrupted;
     this.interrupted = false;
     if (/root agent idle; waiting for \d+ background task/i.test(tail ?? '')) {
-      this.emit('notice', 'Antigravity terminó el turno con un temporizador o una tarea en segundo plano pendiente');
+      this.emit('notice', t('Antigravity ended the turn with a timer or a background task pending'));
     } else if (!stopped && code !== 0 && code !== 2 && code !== 15 && code !== null && !this.failed) {
-      const message = tail || `Antigravity terminó con código ${code}.`;
+      const message = tail || t('Antigravity exited with code {code}.', { code });
       this._fail(AUTH_MARKER.test(message) ? 'auth' : classify(message), message.slice(-1200));
     }
     if (this.turnActive) { this.turnActive = false; this.emit('turnFinished'); }

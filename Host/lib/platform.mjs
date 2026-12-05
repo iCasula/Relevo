@@ -6,6 +6,7 @@ import path from 'node:path';
 import zlib from 'node:zlib';
 import os from 'node:os';
 import { spawn, spawnSync } from 'node:child_process';
+import { t } from './i18n.mjs';
 
 export const isWindows = process.platform === 'win32';
 
@@ -146,7 +147,7 @@ export function spawnCLI(bin, args, opts = {}) {
   const script = npmShimTarget(bin);
   if (script) return spawn(process.execPath, [script, ...args], options);
   const bad = args.find((a) => CMD_UNSAFE.test(a));
-  if (bad !== undefined) throw new Error(`No puedo pasar «${bad}» a ${path.basename(bin)}: configura la ruta al .exe`);
+  if (bad !== undefined) throw new Error(t("Can't pass “{argument}” to {program}: set the path to the .exe", { argument: bad, program: path.basename(bin) }));
   const line = [bin, ...args].map((a) => `"${a}"`).join(' ');
   return spawn(process.env.ComSpec ?? 'cmd.exe', ['/d', '/s', '/c', `"${line}"`], { ...options, windowsVerbatimArguments: true });
 }

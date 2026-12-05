@@ -7,9 +7,8 @@ import { showMenu, closeMenus, openPopover, alertSheet, promptSheet, editSheet, 
 import {
   app, hooks, save, host, snap, nameOf, has, accountOf, modelOf, modelName, visibleModels, maxPercent, usageText, threadOf, summaryOf, projectOf,
   connect, post, sendTo, request, createThread, Client, uuid, shortTokens, usd, pct, reset, relative, clock, fullDate, usageColor, effortName, MODES,
-  PLAN_SUMMARY, copyText,
-  sendMessage, outgoingFor, dropOutgoing, editOutgoing,
-} from './core.mjs';
+  PLAN_SUMMARY, copyText, t, tn, localizePage,
+  sendMessage, outgoingFor, dropOutgoing, editOutgoing, tc, messageLabel } from './core.mjs';
 import { orderRefLines } from './state.mjs';
 import * as sheets from './sheets.mjs';
 import { usageBar, statusLabel, imageData, running } from './widgets.mjs';
@@ -48,7 +47,7 @@ function targetProject() {
 async function newThread(hostId, projectId, worktree = false) {
   if (!hostId) { const t = targetProject(); if (!t) { sheets.openNewProject(); return; } ({ hostId, projectId } = t); }
   // Reuse an empty thread of that project, as the Mac does.
-  const empty = !worktree && snap(hostId)?.threads.find((t) => t.projectId === projectId && t.title === 'Nuevo hilo' && !t.preview);
+  const empty = !worktree && snap(hostId)?.threads.find((t) => t.projectId === projectId && (t.title === 'New thread' || t.title === 'Nuevo hilo') && !t.preview);
   if (empty) { select(hostId, empty.id); return; }
   if (worktree && has(hostId, 'worktrees')) {
     const r = await request(hostId, { newWorktreeThread: { projectId } });
@@ -56,7 +55,7 @@ async function newThread(hostId, projectId, worktree = false) {
     return;
   }
   const id = await createThread(hostId, projectId);
-  if (id) select(hostId, id); else toast('El host no ha creado el hilo');
+  if (id) select(hostId, id); else toast(t("The host didn't create the thread"));
 }
 
 // MARK: - Rendering
@@ -95,26 +94,26 @@ function renderSidebar() {
   const sb = $('#sidebar');
   sb.classList.toggle('collapsed', !!app.sidebarHidden);
   sb.style.width = `${app.sidebarWidth}px`;
-  $('#side-top').innerHTML = `<button class="tb-btn" data-cmd="toggleSidebar" title="Ocultar barra lateral (Ctrl+Mayús+S)">${icon('sidebar.left', { size: 17 })}</button>`;
+  $('#side-top').innerHTML = `<button class="tb-btn" data-cmd="toggleSidebar" title="${t('Hide sidebar (Ctrl+Shift+S)')}">${icon('sidebar.left', { size: 17 })}</button>`;
   const out = [
-    `<button class="side-action" data-cmd="newThread">${icon('square.and.pencil', { size: 15 })}<span>Nuevo hilo</span><span class="hint">Ctrl+N</span></button>`,
-    `<button class="side-action" data-cmd="addProject">${icon('folder.badge.plus', { size: 15 })}<span>Añadir proyecto</span><span class="hint">Ctrl+O</span></button>`,
+    `<button class="side-action" data-cmd="newThread">${icon('square.and.pencil', { size: 15 })}<span>${t('New thread')}</span><span class="hint">Ctrl+N</span></button>`,
+    `<button class="side-action" data-cmd="addProject">${icon('folder.badge.plus', { size: 15 })}<span>${t('Add project')}</span><span class="hint">Ctrl+O</span></button>`,
   ];
   const several = app.hosts.size > 1;
   for (const [hostId, h] of app.hosts) {
     const s = h.data.snapshot;
-    const state = h.info.state === 'connected' ? '' : h.info.state === 'connecting' ? ' · conectando…' : ` · ${h.info.reason ?? 'sin conectar'}`;
-    out.push(`<div class="side-section" title="${esc(h.info.reason ?? '')}">${several || !h.info.local ? esc(nameOf(h)) : 'Proyectos'}<span class="host-state">${esc(state)}</span></div>`);
+    const state = h.info.state === 'connected' ? '' : h.info.state === 'connecting' ? ` · ${t('connecting…')}` : ` · ${h.info.reason ?? t('not connected')}`;
+    out.push(`<div class="side-section" title="${esc(h.info.reason ?? '')}">${several || !h.info.local ? esc(nameOf(h)) : t('Projects')}<span class="host-state">${esc(state)}</span></div>`);
     if (!s) continue;
-    if (!s.projects.length) { out.push('<div class="side-empty">Aún no hay proyectos</div>'); continue; }
-    // A project without threads isn't listed: you start one there from Nuevo hilo or by adding it again.
+    if (!s.projects.length) { out.push(`<div class="side-empty">${t('No projects yet')}</div>`); continue; }
+    // A project without threads isn't listed: you start one there from New thread or by adding it again.
     for (const p of s.projects.filter((x) => s.threads.some((t) => t.projectId === x.id))) {
       const key = `${hostId}/${p.id}`;
       const open = !app.collapsedProjects.has(key);
       out.push(`<div class="proj-row${open ? ' open' : ''}" data-project="${esc(p.id)}" data-host="${esc(hostId)}" title="${esc(p.path)}">`
         + `<button class="disclosure" data-toggle-project="${esc(key)}">${icon('chevron.right', { size: 10 })}</button>`
         + `${icon('folder', { size: 15, cls: 'folder' })}<span class="name">${esc(p.name)}</span>`
-        + `<button class="new-in" data-new-in="${esc(p.id)}" data-host="${esc(hostId)}" title="Nuevo hilo en ${esc(p.name)}">${icon('square.and.pencil', { size: 11 })}</button></div>`);
+        + `<button class="new-in" data-new-in="${esc(p.id)}" data-host="${esc(hostId)}" title="${t('New thread in {project}', { project: esc(p.name) })}">${icon('square.and.pencil', { size: 11 })}</button></div>`);
       if (!open) continue;
       const threads = s.threads.filter((t) => t.projectId === p.id).sort((a, b) => b.updatedAt - a.updatedAt);
       // A team's threads together, in the team's order, where its most recent one would be.
@@ -127,31 +126,31 @@ function renderSidebar() {
       }
     }
   }
-  if (!app.hosts.size) out.push('<div class="side-section">Proyectos</div><div class="side-empty">Aún no hay proyectos</div>');
+  if (!app.hosts.size) out.push(`<div class="side-section">${t('Projects')}</div><div class="side-empty">${t('No projects yet')}</div>`);
   $('#side-list').innerHTML = out.join('');
 }
 
-function threadRowHTML(hostId, s, t, nested = false) {
-  const selected = app.sel?.host === hostId && app.sel.thread === t.id;
-  const acct = s.accounts.find((a) => a.id === t.accountId);
-  const ran = !!t.preview;
+function threadRowHTML(hostId, s, th, nested = false) {
+  const selected = app.sel?.host === hostId && app.sel.thread === th.id;
+  const acct = s.accounts.find((a) => a.id === th.accountId);
+  const ran = !!th.preview;
   // The agent's provider, with its real logo (a hollow dot for a thread that hasn't run yet).
-  const dot = acct && (ran || t.team) ? `<span class="prov" title="${esc(acct.name)}">${badge(acct, 13)}</span>` : '<span class="pdot empty"></span>';
+  const dot = acct && (ran || th.team) ? `<span class="prov" title="${esc(acct.name)}">${badge(acct, 13)}</span>` : '<span class="pdot empty"></span>';
   // Its own worktree, after the title: before it, it pushed the role chip out of line with the others.
-  const extra = t.worktree ? `<span class="wt" title="Worktree propio · rama ${esc(t.worktree)}">${icon('arrow.triangle.branch', { size: 10, cls: 'small' })}</span>` : '';
-  const live = threadOf(hostId, t.id)?.runtime;
+  const extra = th.worktree ? `<span class="wt" title="${t('Own worktree · branch {branch}', { branch: esc(th.worktree) })}">${icon('arrow.triangle.branch', { size: 10, cls: 'small' })}</span>` : '';
+  const live = threadOf(hostId, th.id)?.runtime;
   // Something for you, and whether it is working: both show (a bubble alone hid that it was running).
-  const attn = t.attention ? `<span class="attn" title="${esc(t.attention.text)}">${icon(t.attention.kind === 'guard' ? 'hand.raised.fill' : 'text.bubble.fill', { size: 11 })}</span>` : '';
-  const status = attn && t.isRunning ? `${attn}<span class="spinner"></span>` : attn ? attn
-    : t.isRunning ? '<span class="spinner"></span>'
+  const attn = th.attention ? `<span class="attn" title="${esc(th.attention.text)}">${icon(th.attention.kind === 'guard' ? 'hand.raised.fill' : 'text.bubble.fill', { size: 11 })}</span>` : '';
+  const status = attn && th.isRunning ? `${attn}<span class="spinner"></span>` : attn ? attn
+    : th.isRunning ? '<span class="spinner"></span>'
     : live?.limit ? `<span class="orange">${icon('hourglass', { size: 10 })}</span>`
-      : t.isWaiting ? `<span class="muted" title="Esperando a una tarea en segundo plano">${icon('clock', { size: 10 })}</span>`
-        : `<span class="when">${esc(relative(t.updatedAt))}</span>`;
-  const chip = t.team ? `<span class="role-chip r-${esc(t.team.role)}" title="${esc(t.team.name)} de un equipo">${esc(t.team.role === 'executor' ? t.team.name.replace('Ejecutor', 'Ej.') : ROLE[t.team.role]?.short ?? '')}</span>` : '';
-  return `<button class="thread-row${selected ? ' selected' : ''}${nested ? ' nested' : ''}" data-thread="${esc(t.id)}" data-host="${esc(hostId)}" title="${esc(t.title)}">${dot}${chip}<span class="title">${esc(t.team ? t.title.replace(/^[^·]+·\s*/, '') : t.title)}</span>${extra}${status}</button>`;
+      : th.isWaiting ? `<span class="muted" title="${t('Waiting for a background task')}">${icon('clock', { size: 10 })}</span>`
+        : `<span class="when">${esc(relative(th.updatedAt))}</span>`;
+  const chip = th.team ? `<span class="role-chip r-${esc(th.team.role)}" title="${t('{member} of a team', { member: esc(th.team.name) })}">${esc(th.team.role === 'executor' ? th.team.name.replace(/^(?:Ejecutor|Executor)\b/, t('Ex.')) : t(ROLE[th.team.role]?.short ?? ''))}</span>` : '';
+  return `<button class="thread-row${selected ? ' selected' : ''}${nested ? ' nested' : ''}" data-thread="${esc(th.id)}" data-host="${esc(hostId)}" title="${esc(th.title)}">${dot}${chip}<span class="title">${esc(th.team ? th.title.replace(/^[^·]+·\s*/, '') : th.title)}</span>${extra}${status}</button>`;
 }
 
-// MARK: - «Límites» footer (UsageFooter) — always visible
+// MARK: - «Limits» footer (UsageFooter) — always visible
 
 
 /** Antigravity's four quotas, under each family's name: «Gemini» then its week and 5 h, the same for Claude/GPT. */
@@ -160,7 +159,7 @@ function antigravityBars(windows) {
   for (const w of windows) {
     const fam = /claude|gpt/i.test(`${w.id} ${w.label}`) ? 'Claude/GPT' : 'Gemini';
     if (!groups.has(fam)) groups.set(fam, []);
-    groups.get(fam).push({ ...w, label: w.label.replace(/^(Gemini|Claude\/GPT)\s*/i, '').replace(/^semana$/i, 'Semana') || 'Semana' });
+    groups.get(fam).push({ ...w, label: w.label.replace(/^(Gemini|Claude\/GPT)\s*/i, '').replace(/^(?:semana|week)$/i, t('Week')) || t('Week') });
   }
   return [...groups].map(([fam, ws]) => `<div class="acct-family">${esc(fam)}</div>${ws.map((w) => usageBar(w)).join('')}`).join('');
 }
@@ -175,8 +174,8 @@ function accountUsageHTML(hostId, a) {
   let body;
   if (s?.windows?.length && a.kind === 'gemini') body = antigravityBars(s.windows);
   else if (s?.windows?.length) body = s.windows.slice(0, 2).map((w) => usageBar(w)).join('');
-  else if (s?.loggedIn === false) body = '<div class="acct-note warn">Sin sesión · pulsa para iniciar</div>';
-  else if (s?.noPlan) body = `<div class="acct-note warn">${esc(s.error ?? 'El plan no incluye este servicio')}</div>`;
+  else if (s?.loggedIn === false) body = `<div class="acct-note warn">${t('Not signed in · click to sign in')}</div>`;
+  else if (s?.noPlan) body = `<div class="acct-note warn">${esc(s.error ?? t("The plan doesn't include this service"))}</div>`;
   else if (s?.error) body = `<div class="acct-note">${esc(s.error)}</div>`;
   else if (s?.note) body = `<div class="acct-note">${esc(s.note)}</div>`;
   else body = '';
@@ -191,21 +190,21 @@ function renderUpdate() {
   if (u?.pendingRestart) {
     const { version, busy } = u.pendingRestart;
     html = busy
-      ? `<div class="u-text">${icon('arrow.triangle.2.circlepath', { size: 12 })}<span><b>Relevo ${esc(version)}</b> instalado · se reinicia cuando ${busy === 1 ? 'termine el agente que trabaja' : `terminen los ${busy} agentes que trabajan`}</span></div><button class="btn small" data-cmd="restartNow">Reiniciar ahora</button>`
-      : `<div class="u-text"><span class="spinner"></span><span>Reiniciando con Relevo ${esc(version)}…</span></div>`;
+      ? `<div class="u-text">${icon('arrow.triangle.2.circlepath', { size: 12 })}<span>${tn(busy, '<b>Relevo {version}</b> installed · restarts when the agent that is working finishes', '<b>Relevo {version}</b> installed · restarts when the {n} agents that are working finish', { version: esc(version) })}</span></div><button class="btn small" data-cmd="restartNow">${t('Restart now')}</button>`
+      : `<div class="u-text"><span class="spinner"></span><span>${t('Restarting with Relevo {version}…', { version: esc(version) })}</span></div>`;
   } else if (u?.applying) {
-    html = `<div class="u-text"><span class="spinner"></span><span>Instalando Relevo ${esc(u.latest ?? '')}…</span></div>`;
+    html = `<div class="u-text"><span class="spinner"></span><span>${t('Installing Relevo {version}…', { version: esc(u.latest ?? '') })}</span></div>`;
   } else if (u?.available && u.latest) {
-    html = `<div class="u-text">${icon('sparkles', { size: 12 })}<span>Hay una versión nueva: <b>${esc(u.latest)}</b></span></div><button class="btn small primary" data-cmd="applyUpdate">Actualizar</button>`;
+    html = `<div class="u-text">${icon('sparkles', { size: 12 })}<span>${t('New version available: <b>{version}</b>', { version: esc(u.latest) })}</span></div><button class="btn small primary" data-cmd="applyUpdate">${t('Update')}</button>`;
   }
   if (el.dataset.sig !== html) { el.innerHTML = html; el.dataset.sig = html; el.classList.toggle('hidden', !html); }
 }
 
 function renderLimits() {
-  const out = [`<div class="limits-head"><span class="t">Límites</span>`
-    + `<button class="tb-btn" data-cmd="usage" title="Consumo de tokens (Ctrl+Alt+U)">${icon('chart.bar.xaxis', { size: 13 })}</button>`
-    + `<button class="tb-btn" data-cmd="refreshAll" title="Actualizar límites (Ctrl+Mayús+R)">${icon('arrow.clockwise', { size: 13 })}</button>`
-    + `<button class="tb-btn" data-cmd="settings" title="Suscripciones y ajustes">${icon('gearshape', { size: 13 })}</button></div>`];
+  const out = [`<div class="limits-head"><span class="t">${t('Limits')}</span>`
+    + `<button class="tb-btn" data-cmd="usage" title="${t('Token usage (Ctrl+Alt+U)')}">${icon('chart.bar.xaxis', { size: 13 })}</button>`
+    + `<button class="tb-btn" data-cmd="refreshAll" title="${t('Refresh limits (Ctrl+Shift+R)')}">${icon('arrow.clockwise', { size: 13 })}</button>`
+    + `<button class="tb-btn" data-cmd="settings" title="${t('Subscriptions and settings')}">${icon('gearshape', { size: 13 })}</button></div>`];
   let any = false;
   const several = app.hosts.size > 1;
   for (const [hostId, h] of app.hosts) {
@@ -214,7 +213,7 @@ function renderLimits() {
     if (several) out.push(`<div class="limits-host">${esc(nameOf(h))}</div>`);
     for (const a of accounts) { out.push(accountUsageHTML(hostId, a)); any = true; }
   }
-  if (!any) out.push('<div class="acct-note">Añade una suscripción en Ajustes</div>');
+  if (!any) out.push(`<div class="acct-note">${t('Add a subscription in Settings')}</div>`);
   $('#limits').innerHTML = out.join('');
 }
 
@@ -224,16 +223,16 @@ function accountPopover(anchor, hostId, accountId) {
   if (!a) return;
   const s = a.status ?? {};
   const sub = [a.agentName, s.plan, s.email].filter(Boolean).join(' · ');
-  const windows = (s.windows ?? []).map((w) => usageBar(w, true) + (w.resetsAt ? `<div class="reset-line">Se reinicia ${esc(reset(w.resetsAt))}${w.detail ? ` · ${esc(w.detail)}` : ''}</div>` : '')).join('');
-  const exhausted = s.exhausted ? `<div class="red caption">${icon('hourglass', { size: 10 })} Límite alcanzado${(s.windows ?? []).find((w) => w.percent >= 99.5)?.resetsAt ? ` · disponible ${esc(reset((s.windows ?? []).find((w) => w.percent >= 99.5).resetsAt))}` : ''}</div>` : '';
+  const windows = (s.windows ?? []).map((w) => usageBar(w, true) + (w.resetsAt ? `<div class="reset-line">${t('Resets {when}', { when: esc(reset(w.resetsAt)) })}${w.detail ? ` · ${esc(w.detail)}` : ''}</div>` : '')).join('');
+  const exhausted = s.exhausted ? `<div class="red caption">${icon('hourglass', { size: 10 })} ${t('Limit reached')}${(s.windows ?? []).find((w) => w.percent >= 99.5)?.resetsAt ? ` · ${t('available {when}', { when: esc(reset((s.windows ?? []).find((w) => w.percent >= 99.5).resetsAt)) })}` : ''}</div>` : '';
   const p = openPopover(anchor, `
     <div class="pop-head">${badge(a, 22)}<div><div class="n">${esc(a.name)}</div><div class="s">${esc(sub)}</div></div></div>
-    <div style="display:flex;flex-direction:column;gap:8px">${windows || `<div class="muted">${esc(s.error ?? 'Sin datos de uso todavía')}</div>`}</div>
+    <div style="display:flex;flex-direction:column;gap:8px">${windows || `<div class="muted">${esc(s.error ?? t('No usage data yet'))}</div>`}</div>
     ${s.note ? `<div class="caption">${icon('info.circle', { size: 10 })} ${esc(s.note)}</div>` : ''}${exhausted}
     <div class="pop-sep"></div>
-    <div class="pop-foot"><span class="grow">${s.updatedAt ? `Actualizado ${esc(relative(s.updatedAt))}` : ''}</span>
-      ${has(hostId, 'login') && !a.usesAPIKey ? '<button class="btn small" data-pop-login>Iniciar sesión</button>' : ''}
-      <button class="btn small" data-pop-refresh${a.refreshing ? ' disabled' : ''}>${icon('arrow.clockwise', { size: 10 })} Actualizar</button></div>`, { width: 340, edge: 'right' });
+    <div class="pop-foot"><span class="grow">${s.updatedAt ? t('Updated {when}', { when: esc(relative(s.updatedAt)) }) : ''}</span>
+      ${has(hostId, 'login') && !a.usesAPIKey ? `<button class="btn small" data-pop-login>${t('Sign in')}</button>` : ''}
+      <button class="btn small" data-pop-refresh${a.refreshing ? ' disabled' : ''}>${icon('arrow.clockwise', { size: 10 })} ${t('Refresh')}</button></div>`, { width: 340, edge: 'right' });
   if (!p) return;
   p.el.querySelector('[data-pop-refresh]').onclick = () => { sendTo(hostId, Client.refreshUsage()); p.close(); };
   const login = p.el.querySelector('[data-pop-login]');
@@ -253,8 +252,8 @@ function renderDetail() {
     T = null;
     const anyProjects = [...app.hosts.values()].some((x) => x.data.snapshot?.projects.length);
     const html = `<div class="toolbar"><div class="titles"><div class="wtitle">Relevo</div></div></div>`
-      + (!app.live ? '<div class="center"><span class="spinner big"></span><div>Conectando con el servicio de Relevo…</div></div>'
-        : !anyProjects ? welcomeHTML() : `<div class="center">${icon('bubble.left.and.text.bubble.right', { size: 36, cls: 'big-ic' })}<div>Elige un hilo o empieza uno nuevo</div><button class="btn" data-cmd="newThread">Nuevo hilo</button></div>`);
+      + (!app.live ? `<div class="center"><span class="spinner big"></span><div>${t('Connecting to the Relevo service…')}</div></div>`
+        : !anyProjects ? welcomeHTML() : `<div class="center">${icon('bubble.left.and.text.bubble.right', { size: 36, cls: 'big-ic' })}<div>${t('Choose a thread or start a new one')}</div><button class="btn" data-cmd="newThread">${t('New thread')}</button></div>`);
     // Only when it changes: a redraw would wipe what's being typed (the pairing link).
     if (detail.dataset.sig !== html) { detail.innerHTML = html; detail.dataset.sig = html; }
     return;
@@ -269,18 +268,18 @@ function welcomeHTML() {
   if (!app.hosts.size) {
     // The desktop app alone (relevo-host desktop): nothing to show until it's paired with a host.
     return `<div class="center welcome"><div style="display:flex;flex-direction:column;align-items:center;gap:10px">
-        ${icon('dot.radiowaves.left.and.right', { size: 40, cls: 'big-ic' })}<h1>Conecta con tus hosts</h1>
-        <p>Esta ventana gestiona los agentes de otros equipos: tu PC con Windows, un servidor, el Mac…\nPega el enlace de emparejamiento de cada uno.</p></div>
-      <div style="display:flex;gap:8px;width:min(560px,90%)"><input class="field-input grow mono" id="welcome-link" placeholder="relevocompanion://pair?…"><button class="btn primary" data-cmd="pairWelcome">Conectar</button></div>
-      <div class="caption" style="max-width:560px;text-align:center">${sheets.PAIR_HELP}</div></div>`;
+        ${icon('dot.radiowaves.left.and.right', { size: 40, cls: 'big-ic' })}<h1>${t('Connect to your hosts')}</h1>
+        <p>${t('This window manages the agents on other computers: your Windows PC, a server, the Mac…\nPaste the pairing link of each one.')}</p></div>
+      <div style="display:flex;gap:8px;width:min(560px,90%)"><input class="field-input grow mono" id="welcome-link" placeholder="relevocompanion://pair?…"><button class="btn primary" data-cmd="pairWelcome">${t('Connect')}</button></div>
+      <div class="caption" style="max-width:560px;text-align:center">${t(sheets.PAIR_HELP)}</div></div>`;
   }
   const accounts = [...app.hosts.entries()].flatMap(([id, h]) => (h.data.snapshot?.accounts ?? []).filter((a) => !a.hidden).map((a) => [id, a]));
   const kinds = [...new Map(accounts.map(([, a]) => [a.kind.split(':')[0], a])).values()];
   return `<div class="center welcome"><div style="display:flex;flex-direction:column;align-items:center;gap:10px">
       <span class="badges-stack">${kinds.map((a) => badge(a, 40)).join('')}</span><h1>Relevo</h1>
-      <p>Todas tus suscripciones de IA en un mismo sitio.\nCambia de agente cuando llegues a un límite sin perder el contexto.</p></div>
-    <div style="display:flex;gap:12px"><button class="btn primary large" data-cmd="addProject">${icon('folder.badge.plus', { size: 14 })} Añadir proyecto</button>
-      <button class="btn large" data-cmd="settings">${icon('person.crop.circle.badge.checkmark', { size: 14 })} Suscripciones</button></div>
+      <p>${t('All your AI subscriptions in one place.\nSwitch agents when you reach a limit without losing the context.')}</p></div>
+    <div style="display:flex;gap:12px"><button class="btn primary large" data-cmd="addProject">${icon('folder.badge.plus', { size: 14 })} ${t('Add project')}</button>
+      <button class="btn large" data-cmd="settings">${icon('person.crop.circle.badge.checkmark', { size: 14 })} ${t('Subscriptions')}</button></div>
     ${accounts.length ? `<div class="accts">${accounts.map(([, a]) => `<div class="r">${badge(a, 18)}<span class="n">${esc(a.name)}</span>${statusLabel(a)}</div>`).join('')}</div>` : ''}</div>`;
 }
 
@@ -293,7 +292,7 @@ function buildThread(detail) {
     <div class="teambar" id="t-team"></div>
     <div class="asks hidden" id="t-asks"></div>
     <div class="transcript-wrap"><div class="transcript" id="t-scroll"><div class="rows" id="t-rows"></div></div>
-      <button class="jump hidden" id="t-jump" title="Ir al último mensaje">${icon('arrow.down', { size: 15 })}</button></div>
+      <button class="jump hidden" id="t-jump" title="${t('Go to the last message')}">${icon('arrow.down', { size: 15 })}</button></div>
     <div class="dock" id="t-dock">
       <div id="t-banner"></div><div id="t-queue"></div>
       <div class="composer" id="t-composer">
@@ -370,8 +369,8 @@ function renderThread() {
   renderBanner();
   renderQueue();
   renderControls();
-  T.draft.placeholder = thread?.runtime?.isRunning ? 'Escribe el siguiente mensaje: se enviará cuando termine el turno…'
-    : (thread?.items.length ?? 0) === 0 ? 'Pide un cambio, haz una pregunta o arranca un proyecto…' : 'Responde o pide algo más…';
+  T.draft.placeholder = thread?.runtime?.isRunning ? t('Write the next message: it will be sent when the turn ends…')
+    : (thread?.items.length ?? 0) === 0 ? t('Ask for a change, ask a question or start a project…') : t('Reply or ask for something else…');
   if (T.stick) T.scroll.scrollTop = T.scroll.scrollHeight;
   updateTitle();
   void hostId;
@@ -379,7 +378,7 @@ function renderThread() {
 hooks.renderThread = renderThread;
 hooks.select = (hostId, threadId) => select(hostId, threadId);
 
-// Toolbar items, in the Mac's order: tools · Traza · Consumo · Git · Acciones · Varios agentes · Relevo · Proyecto.
+// Toolbar items, in the Mac's order: tools · Trace · Usage · Git · Actions · Several agents · Handoff · Project.
 function renderToolbar() {
   const { hostId, thread, summary } = current();
   const project = projectOf(hostId, summary?.projectId);
@@ -388,15 +387,15 @@ function renderToolbar() {
   const noItems = !thread?.items.length;
   const hasUser = thread?.items.some((i) => i.kind === 'user');
   const caret = icon('chevron.down', { size: 9, cls: 'caret' });
-  const html = `<div class="titles"><div class="wtitle">${esc(thread?.title ?? summary?.title ?? 'Hilo')}</div><div class="wsub">${esc(abbreviate(path))}${app.hosts.size > 1 ? ` · ${esc(nameOf(host(hostId)))}` : ''}</div></div>`
-    + `<button class="tb-btn" data-cmd="toggleTools" title="${app.showTools ? 'Agrupar los comandos y herramientas del agente en una línea por tanda (Ctrl+Alt+T)' : 'Ver cada comando y herramienta del agente por separado (Ctrl+Alt+T)'}">${icon(app.showTools ? 'rectangle.compress.vertical' : 'rectangle.expand.vertical', { size: 17 })}</button>`
-    + `<button class="tb-btn" data-cmd="traza" title="Estado del trabajo: plan, por dónde iba el agente, ficheros tocados y git (lo que recibiría otro agente)"${noItems ? ' disabled' : ''}>${icon('list.bullet.clipboard', { size: 17 })}</button>`
-    + `<button class="tb-btn" data-cmd="threadUsage" title="Tokens y coste de este hilo"${noItems ? ' disabled' : ''}>${icon('chart.bar.xaxis', { size: 17 })}</button>`
-    + (has(hostId, 'git') ? `<button class="tb-btn" data-cmd="gitMenu" title="${esc(wt ? `Worktree propio: ${wt.path}` : 'Git: cambios, commit, push y PR')}">${icon(wt ? 'square.stack.3d.down.right' : 'arrow.triangle.branch', { size: 17 })}${caret}</button>` : '')
-    + (has(hostId, 'quickActions') ? `<button class="tb-btn" data-cmd="actionsMenu" title="Acciones del proyecto: compilar, tests… (Ctrl+1…Ctrl+9)">${icon(running.size ? 'gearshape.arrow.triangle.2.circlepath' : 'play.rectangle', { size: 17 })}${caret}</button>` : '')
-    + `<button class="tb-btn" data-cmd="compare" title="La misma tarea a varios agentes, cada uno en su worktree, para quedarte con el mejor resultado">${icon('person.3.sequence', { size: 19 })}</button>`
-    + `<button class="tb-btn" data-cmd="relayMenu" title="Pasa la conversación (con todo su contexto) a otra suscripción"${hasUser ? '' : ' disabled'}>${icon('arrow.triangle.swap', { size: 17 })}${caret}</button>`
-    + (project ? `<button class="tb-btn" data-cmd="projectMenu" title="Acciones del proyecto">${icon('folder', { size: 17 })}${caret}</button>` : '');
+  const html = `<div class="titles"><div class="wtitle">${esc(thread?.title ?? summary?.title ?? t('Thread'))}</div><div class="wsub">${esc(abbreviate(path))}${app.hosts.size > 1 ? ` · ${esc(nameOf(host(hostId)))}` : ''}</div></div>`
+    + `<button class="tb-btn" data-cmd="toggleTools" title="${app.showTools ? t("Group the agent's commands and tools into one line per batch (Ctrl+Alt+T)") : t("Show each of the agent's commands and tools separately (Ctrl+Alt+T)")}">${icon(app.showTools ? 'rectangle.compress.vertical' : 'rectangle.expand.vertical', { size: 17 })}</button>`
+    + `<button class="tb-btn" data-cmd="traza" title="${t('State of the work: plan, where the agent left off, files touched and git (what another agent would receive)')}"${noItems ? ' disabled' : ''}>${icon('list.bullet.clipboard', { size: 17 })}</button>`
+    + `<button class="tb-btn" data-cmd="threadUsage" title="${t('Tokens and cost of this thread')}"${noItems ? ' disabled' : ''}>${icon('chart.bar.xaxis', { size: 17 })}</button>`
+    + (has(hostId, 'git') ? `<button class="tb-btn" data-cmd="gitMenu" title="${esc(wt ? t('Own worktree: {path}', { path: wt.path }) : t('Git: changes, commit, push and PR'))}">${icon(wt ? 'square.stack.3d.down.right' : 'arrow.triangle.branch', { size: 17 })}${caret}</button>` : '')
+    + (has(hostId, 'quickActions') ? `<button class="tb-btn" data-cmd="actionsMenu" title="${t('Project actions: build, tests… (Ctrl+1…Ctrl+9)')}">${icon(running.size ? 'gearshape.arrow.triangle.2.circlepath' : 'play.rectangle', { size: 17 })}${caret}</button>` : '')
+    + `<button class="tb-btn" data-cmd="compare" title="${t('The same task to several agents, each in its own worktree, so you can keep the best result')}">${icon('person.3.sequence', { size: 19 })}</button>`
+    + `<button class="tb-btn" data-cmd="relayMenu" title="${t('Hand the conversation (with all its context) over to another subscription')}"${hasUser ? '' : ' disabled'}>${icon('arrow.triangle.swap', { size: 17 })}${caret}</button>`
+    + (project ? `<button class="tb-btn" data-cmd="projectMenu" title="${t('Project actions')}">${icon('folder', { size: 17 })}${caret}</button>` : '');
   if (T.sig.toolbar !== html) { T.toolbar.innerHTML = html; T.sig.toolbar = html; }
 }
 
@@ -432,12 +431,13 @@ function rowsOf(items) {
 
 // MARK: - Teams
 
+// The labels are English: translated where they are shown, with t().
 const ROLE = {
-  orchestrator: { label: 'Orquestador', short: 'Orq.', icon: 'crown.fill' },
-  executor: { label: 'Ejecutor', short: 'Ej.', icon: 'wrench.and.screwdriver' },
-  researcher: { label: 'Investigador', short: 'Inv.', icon: 'globe' },
+  orchestrator: { label: 'Orchestrator', short: 'Orch.', icon: 'crown.fill' },
+  executor: { label: 'Executor', short: 'Exec.', icon: 'wrench.and.screwdriver' },
+  researcher: { label: 'Researcher', short: 'Res.', icon: 'globe' },
   relevo: { label: 'Relevo', short: 'Relevo', icon: 'info.circle' },
-  team: { label: 'Equipo', short: 'Equipo', icon: 'person.3.sequence' },
+  team: { label: 'Team', short: 'Team', icon: 'person.3.sequence' },
   auditor: { label: 'Auditor', short: 'Aud.', icon: 'eye' },
 };
 const teamOf = (hostId, teamId) => snap(hostId)?.hostTeams?.find((x) => x.id === teamId) ?? null;
@@ -448,7 +448,7 @@ function memoryButton(team) {
   const ms = team.milestones ?? [];
   const done = ms.filter((m) => m.done).length;
   const current = ms.find((m) => !m.done);
-  const tip = `Memoria del equipo: ${ms.length ? `hitos ${done}/${ms.length}${current ? ` · ahora: ${current.text}` : ' · todos conseguidos'}` : 'sin hitos'}${team.decisions?.length ? ` · ${team.decisions.length} decisiones` : ''}${team.findings?.length ? ` · ${team.findings.length} informes` : ''}`;
+  const tip = `${t('Team memory: {milestones}', { milestones: ms.length ? (current ? t('milestones {done}/{total} · now: {now}', { done, total: ms.length, now: current.text }) : t('milestones {done}/{total} · all reached', { done, total: ms.length })) : t('no milestones') })}${team.decisions?.length ? ` · ${tn(team.decisions.length, '{n} decision', '{n} decisions')}` : ''}${team.findings?.length ? ` · ${tn(team.findings.length, '{n} report', '{n} reports')}` : ''}`;
   const bar = ms.length ? `<span class="m-mini"><i style="width:${Math.round((done / ms.length) * 100)}%"></i></span><span>${done}/${ms.length}</span>` : team.decisions?.length ? `<span>${team.decisions.length}</span>` : '';
   return `<button class="tb-btn team-dec" data-team-memory title="${esc(tip)}">${icon('checklist', { size: 13 })}${bar}</button>`;
 }
@@ -460,36 +460,36 @@ function renderTeamBar() {
   if (team) {
     const threads = snap(hostId)?.threads ?? [];
     const chips = team.members.map((m) => {
-      const t = threads.find((x) => x.id === m.threadId);
-      const state = t?.needsApproval ? `<span class="orange">${icon('questionmark.bubble.fill', { size: 11 })}</span>`
-        : t?.isRunning ? '<span class="spinner"></span>' : t?.isWaiting ? `<span class="muted">${icon('clock', { size: 11 })}</span>` : '';
-      const ctx = t?.context?.used ? `contexto ${shortTokens(t.context.used)}${t.context.window ? ` de ${shortTokens(t.context.window)}` : ''}` : '';
+      const th = threads.find((x) => x.id === m.threadId);
+      const state = th?.needsApproval ? `<span class="orange">${icon('questionmark.bubble.fill', { size: 11 })}</span>`
+        : th?.isRunning ? '<span class="spinner"></span>' : th?.isWaiting ? `<span class="muted">${icon('clock', { size: 11 })}</span>` : '';
+      const ctx = th?.context?.used ? (th.context.window ? t('context {used} of {window}', { used: shortTokens(th.context.used), window: shortTokens(th.context.window) }) : t('context {used}', { used: shortTokens(th.context.used) })) : '';
       const tip = [
-        `${m.name} · ${t?.needsApproval ? 'esperando respuesta' : t?.isRunning ? 'trabajando' : t?.isWaiting ? 'esperando un trabajo en segundo plano' : 'libre'}`,
-        m.task?.text ? `Tarea: ${m.task.text} (${m.task.state})` : '',
-        [ctx, t?.sessionTokens ? `sesión ${shortTokens(t.sessionTokens)} tokens` : ''].filter(Boolean).join(' · '),
-        m.stash ? `${m.stash} nota${m.stash === 1 ? '' : 's'} del orquestador para su próxima tarea` : '',
-        m.today?.tokens ? `Hoy: ${sheets.spendText(m.today)}` : '',
-        m.home ? `Ahora en un modelo de reserva: vuelve a ${accountOf(hostId, m.home.accountId)?.name ?? '?'} · ${modelName(accountOf(hostId, m.home.accountId), m.home.model)} en cuanto recupere la cuota` : '',
+        `${m.name} · ${th?.needsApproval ? t('waiting for an answer') : th?.isRunning ? t('working') : th?.isWaiting ? t('waiting for a background job') : t('idle')}`,
+        m.task?.text ? t('Task: {text} ({state})', { text: m.task.text, state: m.task.state }) : '',
+        [ctx, th?.sessionTokens ? t('session {tokens} tokens', { tokens: shortTokens(th.sessionTokens) }) : ''].filter(Boolean).join(' · '),
+        m.stash ? tn(m.stash, '{n} note from the orchestrator for its next task', '{n} notes from the orchestrator for its next task') : '',
+        m.today?.tokens ? t('Today: {spend}', { spend: sheets.spendText(m.today) }) : '',
+        m.home ? t('Now on a fallback model: it goes back to {account} · {model} as soon as its quota is back', { account: accountOf(hostId, m.home.accountId)?.name ?? '?', model: modelName(accountOf(hostId, m.home.accountId), m.home.model) }) : '',
       ].filter(Boolean).join('\n');
       const prov = accountOf(hostId, m.accountId);
       return `<button class="team-chip r-${m.role}${m.threadId === summary.id ? ' on' : ''}" data-team-go="${esc(m.threadId)}" title="${esc(tip)}">${icon(ROLE[m.role]?.icon ?? 'person.2', { size: 11 })}<span>${esc(m.name)}</span>${prov ? badge(prov, 12) : ''}${state}</button>`;
     }).join('');
     const total = team.members.reduce((acc, m) => ({ tokens: acc.tokens + (m.today?.tokens ?? 0), cost: acc.cost + (m.today?.cost ?? 0), estimated: acc.estimated || !!m.today?.estimated }), { tokens: 0, cost: 0, estimated: false });
-    const spent = total.cost ? `${total.estimated ? '≈ ' : ''}${usd(total.cost)} hoy` : total.tokens ? `${shortTokens(total.tokens)} hoy` : '';
-    const why = { limit: 'tras muchos mensajes automáticos', budget: 'por el presupuesto', user: '' }[team.pausedBy] ?? '';
-    const status = (team.status === 'paused' ? `<span class="team-status orange" title="${esc(why ? `En pausa ${why}` : 'En pausa')}">En pausa</span>` : '')
-      + (team.held && has(hostId, 'teamHeld') ? `<button class="btn small held-btn" data-team-held title="Mensajes entre agentes retenidos durante la pausa: revísalos uno a uno">${icon('pause.circle', { size: 11 })} Retenidos · ${team.held}</button>`
-        : team.held ? `<span class="team-status orange">${team.held} mensaje${team.held === 1 ? '' : 's'} esperando</span>` : '')
-      + (team.status === 'done' ? `<span class="team-status green">${icon('checkmark.circle.fill', { size: 11 })} Objetivo cumplido</span>` : '')
-      + (team.asks?.length && summary.team.role !== 'orchestrator' ? `<button class="btn small ask-btn" data-team-go="${esc(team.members.find((m) => m.role === 'orchestrator')?.threadId ?? '')}" title="${esc(team.asks.map((a) => `P${a.id}: ${previewLine(a.text)}`).join('\n'))}">${icon('pin.fill', { size: 10 })} Te pide · ${team.asks.length}</button>` : '');
-    html = `<span class="team-label" title="${esc(team.goal)}">${icon('person.3.sequence', { size: 13 })}Equipo</span>${chips}<span class="grow"></span>${status}`
-      + (team.status === 'paused' ? `<button class="btn small" data-team-act="resume">${icon('play.rectangle', { size: 11 })} Reanudar</button>`
-        : team.status === 'active' ? `<button class="btn small" data-team-act="pause" title="Los mensajes entre agentes esperan; tú puedes seguir escribiendo">${icon('pause.circle', { size: 11 })} Pausar</button>` : '')
-      + (spent ? `<span class="team-spend" title="Gasto de hoy del equipo (por agente, en cada ficha)">${esc(spent)}</span>` : '')
+    const spent = total.cost ? t('{amount} today', { amount: `${total.estimated ? '≈ ' : ''}${usd(total.cost)}` }) : total.tokens ? t('{amount} today', { amount: shortTokens(total.tokens) }) : '';
+    const why = { limit: t('Paused after many automatic messages'), budget: t('Paused because of the budget'), user: '' }[team.pausedBy] ?? '';
+    const status = (team.status === 'paused' ? `<span class="team-status orange" title="${esc(why || tc('team', 'Paused'))}">${tc('team', 'Paused')}</span>` : '')
+      + (team.held && has(hostId, 'teamHeld') ? `<button class="btn small held-btn" data-team-held title="${t('Messages between agents held during the pause: review them one by one')}">${icon('pause.circle', { size: 11 })} ${t('Held · {n}', { n: team.held })}</button>`
+        : team.held ? `<span class="team-status orange">${tn(team.held, '{n} message waiting', '{n} messages waiting')}</span>` : '')
+      + (team.status === 'done' ? `<span class="team-status green">${icon('checkmark.circle.fill', { size: 11 })} ${t('Goal reached')}</span>` : '')
+      + (team.asks?.length && summary.team.role !== 'orchestrator' ? `<button class="btn small ask-btn" data-team-go="${esc(team.members.find((m) => m.role === 'orchestrator')?.threadId ?? '')}" title="${esc(team.asks.map((a) => `P${a.id}: ${previewLine(a.text)}`).join('\n'))}">${icon('pin.fill', { size: 10 })} ${t('Asks you · {n}', { n: team.asks.length })}</button>` : '');
+    html = `<span class="team-label" title="${esc(team.goal)}">${icon('person.3.sequence', { size: 13 })}${t('Team')}</span>${chips}<span class="grow"></span>${status}`
+      + (team.status === 'paused' ? `<button class="btn small" data-team-act="resume">${icon('play.rectangle', { size: 11 })} ${t('Resume')}</button>`
+        : team.status === 'active' ? `<button class="btn small" data-team-act="pause" title="${t('Messages between agents wait; you can keep writing')}">${icon('pause.circle', { size: 11 })} ${t('Pause')}</button>` : '')
+      + (spent ? `<span class="team-spend" title="${t("The team's spending today (per agent, on each agent's chip)")}">${esc(spent)}</span>` : '')
       + (has(hostId, 'teamDecisions') ? memoryButton(team) : '')
-      + `<button class="tb-btn" data-team-edit title="Editar el equipo: modelos, indicaciones, miembros">${icon('pencil', { size: 12 })}</button>`
-      + `<button class="tb-btn" data-team-menu title="Más">${icon('chevron.down', { size: 10 })}</button>`;
+      + `<button class="tb-btn" data-team-edit title="${t('Edit the team: models, instructions, members')}">${icon('pencil', { size: 12 })}</button>`
+      + `<button class="tb-btn" data-team-menu title="${t('More')}">${icon('chevron.down', { size: 10 })}</button>`;
   }
   if (T.sig.team !== html) { T.team.innerHTML = html; T.team.classList.toggle('hidden', !html); T.sig.team = html; }
 }
@@ -505,17 +505,17 @@ function renderAsks() {
   const asks = summary?.team?.role === 'orchestrator' && has(hostId, 'teamAsks') ? team?.asks ?? [] : [];
   const key = `${hostId}/${threadId}`;
   if (replyingTo.has(key) && !asks.some((a) => a.id === replyingTo.get(key))) replyingTo.delete(key);
-  const html = asks.length ? `<div class="asks-head">${icon('pin.fill', { size: 11 })}<span>Te pide${asks.length > 1 ? ` · ${asks.length}` : ''}</span><span class="caption">Se quedan aquí hasta que las respondas, las des por hechas o las descartes</span></div>`
+  const html = asks.length ? `<div class="asks-head">${icon('pin.fill', { size: 11 })}<span>${asks.length > 1 ? t('Asks you · {n}', { n: asks.length }) : t('Asks you')}</span><span class="caption">${t('They stay here until you answer them, mark them as done or discard them')}</span></div>`
     + asks.map((a) => `<div class="ask${replyingTo.get(key) === a.id ? ' on' : ''}"><span class="ask-n" title="${esc(fullDate(a.at))}">P${a.id}<span>${esc(clock(a.at))}</span></span>`
       + `<div class="ask-tx md selectable">${markdown(a.text)}</div>`
-      + `<div class="ask-acts"><button class="btn small" data-ask-reply="${a.id}" title="Escribe la respuesta abajo: le llega con lo que pedía, y la petición se cierra">${icon('arrow.uturn.backward', { size: 11 })} Responder</button>`
-      + `<button class="btn small" data-ask-done="${a.id}" title="Darla por hecha sin escribir nada (el orquestador se entera)">${icon('checkmark', { size: 11 })} Hecho</button>`
-      + `<button class="icon-plain tert" data-ask-drop="${a.id}" title="Descartarla: no lo vas a hacer (el orquestador se entera)">${icon('xmark.circle.fill', { size: 13 })}</button></div></div>`).join('')
+      + `<div class="ask-acts"><button class="btn small" data-ask-reply="${a.id}" title="${t('Write the answer below: the orchestrator gets it along with what it asked for, and the request is closed')}">${icon('arrow.uturn.backward', { size: 11 })} ${t('Reply')}</button>`
+      + `<button class="btn small" data-ask-done="${a.id}" title="${t('Mark it as done without writing anything (the orchestrator is told)')}">${icon('checkmark', { size: 11 })} ${t('Done')}</button>`
+      + `<button class="icon-plain tert" data-ask-drop="${a.id}" title="${t('Discard it: you are not going to do it (the orchestrator is told)')}">${icon('xmark.circle.fill', { size: 13 })}</button></div></div>`).join('')
     : '';
   if (T.sig.asks !== html) { T.asks.innerHTML = html; T.asks.classList.toggle('hidden', !html); T.sig.asks = html; }
   const id = replyingTo.get(key);
   const ask = id && asks.find((a) => a.id === id);
-  const chip = ask ? `${icon('arrow.uturn.backward', { size: 11 })}<span>Respondiendo a <b>P${ask.id}</b> · ${esc(previewLine(ask.text))}</span><button class="icon-plain" data-ask-unreply title="Escribir sin responder a una petición">${icon('xmark', { size: 10 })}</button>` : '';
+  const chip = ask ? `${icon('arrow.uturn.backward', { size: 11 })}<span>${t('Replying to <b>P{id}</b> · {text}', { id: ask.id, text: esc(previewLine(ask.text)) })}</span><button class="icon-plain" data-ask-unreply title="${t('Write without replying to a request')}">${icon('xmark', { size: 10 })}</button>` : '';
   if (T.sig.reply !== chip) { T.reply.innerHTML = chip; T.reply.classList.toggle('hidden', !chip); T.sig.reply = chip; }
   renderOutbox();
 }
@@ -524,8 +524,8 @@ function renderAsks() {
 function renderOutbox() {
   const { hostId, threadId } = current();
   const list = hostId ? outgoingFor(hostId, threadId) : [];
-  const html = list.map((m) => `<div class="outbox-row">${icon('clock', { size: 11 })}<span class="outbox-state">${m.sentAt == null ? 'Sin conexión: se enviará al volver' : 'Enviando…'}</span>`
-    + `<span class="outbox-tx">${esc(previewLine(m.text))}</span>${m.sentAt == null ? `<button class="icon-plain tert" data-outbox-edit="${esc(m.id)}" title="Editarlo antes de que se envíe">${icon('pencil', { size: 12 })}</button>` : ''}<button class="icon-plain tert" data-outbox-drop="${esc(m.id)}" title="No enviarlo">${icon('xmark.circle.fill', { size: 13 })}</button></div>`).join('');
+  const html = list.map((m) => `<div class="outbox-row">${icon('clock', { size: 11 })}<span class="outbox-state">${m.sentAt == null ? t('No connection: it will be sent when it is back') : t('Sending…')}</span>`
+    + `<span class="outbox-tx">${esc(previewLine(m.text))}</span>${m.sentAt == null ? `<button class="icon-plain tert" data-outbox-edit="${esc(m.id)}" title="${t('Edit it before it is sent')}">${icon('pencil', { size: 12 })}</button>` : ''}<button class="icon-plain tert" data-outbox-drop="${esc(m.id)}" title="${t("Don't send it")}">${icon('xmark.circle.fill', { size: 13 })}</button></div>`).join('');
   if (T.sig.outbox !== html) { T.outbox.innerHTML = html; T.outbox.classList.toggle('hidden', !html); T.sig.outbox = html; }
 }
 
@@ -536,10 +536,10 @@ function teamMenu(anchor) {
   showMenu(anchor, [
     { info: team.goal.length > 80 ? `${team.goal.slice(0, 78)}…` : team.goal },
     '-',
-    { label: 'Editar equipo…', action: () => sheets.openTeamEditor(hostId, team.id) },
-    { label: 'Ir al orquestador', action: () => { const m = team.members.find((x) => x.role === 'orchestrator'); if (m) select(hostId, m.threadId); } },
-    { label: 'Disolver el equipo…', danger: true, action: async () => {
-      const ok = await alertSheet({ title: '¿Disolver el equipo?', message: 'Los hilos se conservan como hilos normales; los agentes dejan de pasarse mensajes.', buttons: [{ label: 'Disolver', role: 'destructive' }, { label: 'Cancelar', role: 'cancel' }] });
+    { label: t('Edit team…'), action: () => sheets.openTeamEditor(hostId, team.id) },
+    { label: t('Go to the orchestrator'), action: () => { const m = team.members.find((x) => x.role === 'orchestrator'); if (m) select(hostId, m.threadId); } },
+    { label: t('Dissolve the team…'), danger: true, action: async () => {
+      const ok = await alertSheet({ title: t('Dissolve the team?'), message: t('The threads are kept as normal threads; the agents stop sending each other messages.'), buttons: [{ label: t('Dissolve'), role: 'destructive' }, { label: t('Cancel'), role: 'cancel' }] });
       if (!ok) return;
       const r = await request(hostId, { teamAction: { teamId: team.id, action: 'dissolve' } });
       if (!r.ok) toast(r.error);
@@ -554,8 +554,8 @@ function renderTranscript() {
     const project = projectOf(hostId, summaryOf(hostId, threadId)?.projectId);
     const kinds = [...new Map((snap(hostId)?.accounts ?? []).filter((a) => !a.hidden).map((a) => [a.kind.split(':')[0], a])).values()];
     const html = `<div class="hero" style="min-height:${T.scroll.clientHeight - 40}px"><span class="badges-stack">${kinds.map((a) => badge(a, 30)).join('')}</span>`
-      + `<h1>¿Qué hacemos en ${esc(project?.name ?? 'este proyecto')}?</h1>${project ? `<div class="path">${esc(abbreviate(thread.worktree?.path ?? project.path))}</div>` : ''}`
-      + '<div class="hint">Elige suscripción y modelo abajo. Si llegas a un límite, cambia de agente y Relevo le pasa todo el contexto.</div></div>';
+      + `<h1>${t('What shall we do in {project}?', { project: esc(project?.name ?? t('this project')) })}</h1>${project ? `<div class="path">${esc(abbreviate(thread.worktree?.path ?? project.path))}</div>` : ''}`
+      + `<div class="hint">${t('Choose a subscription and a model below. If you reach a limit, switch agents and Relevo hands over all the context.')}</div></div>`;
     if (T.sig.rows !== html) { T.rows.innerHTML = html; T.sig.rows = html; T.cache = new Map(); }
     return;
   }
@@ -581,7 +581,7 @@ function renderTranscript() {
   const next = new Map();
   const container = T.rows;
   let prev = null;
-  const head = hidden ? { key: '__older', html: `<div class="older">${hidden} elementos anteriores${has(hostId, 'history') ? ' · <button class="btn link small" data-cmd="loadOlder">Cargar más</button>' : ''}</div>` } : null;
+  const head = hidden ? { key: '__older', html: `<div class="older">${tn(hidden, '{n} earlier item', '{n} earlier items')}${has(hostId, 'history') ? ` · <button class="btn link small" data-cmd="loadOlder">${t('Load more')}</button>` : ''}</div>` } : null;
   const all = head ? [head, ...rows] : rows;
   for (const row of all) {
     const footer = row.item ? footers.get(row.item.id) : row.group ? groupFooters.get(row.key) : null;
@@ -604,13 +604,13 @@ function renderTranscript() {
   // Working / waiting indicator after the rows.
   const rt = thread.runtime;
   let tail = container.querySelector(':scope > .tail');
-  const line = rt?.statusLine ?? 'Trabajando…';
+  const line = rt?.statusLine ?? t('Working…');
   const longLine = line.length > 60 || line.includes('\n');
   const lineOpen = app.expandedItems.has(`${key}#working`);
   const tailHTML = rt?.isRunning ? (longLine
-    ? `<button class="working long${lineOpen ? ' open' : ''}" data-toggle-item="${esc(`${key}#working`)}" title="${lineOpen ? 'Plegar' : 'Ver el comando entero'}"><span class="dots"><i></i><i></i><i></i></span><span class="wl">${esc(line)}</span>${icon(lineOpen ? 'chevron.down' : 'chevron.right', { size: 9, cls: 'chev' })}</button>`
+    ? `<button class="working long${lineOpen ? ' open' : ''}" data-toggle-item="${esc(`${key}#working`)}" title="${lineOpen ? t('Collapse') : t('Show the whole command')}"><span class="dots"><i></i><i></i><i></i></span><span class="wl">${esc(line)}</span>${icon(lineOpen ? 'chevron.down' : 'chevron.right', { size: 9, cls: 'chev' })}</button>`
     : `<div class="working"><span class="dots"><i></i><i></i><i></i></span>${esc(line)}</div>`)
-    : rt?.backgroundTasks?.length ? `<div class="waiting">${icon('clock', { size: 13 })}<div><div class="w-title">${rt.backgroundTasks.length === 1 ? 'Esperando a una tarea en segundo plano' : `Esperando a ${rt.backgroundTasks.length} tareas en segundo plano`}</div>${rt.backgroundTasks.map((b) => `<div class="w-line">${esc(b.description)}</div>`).join('')}<div class="w-line tert">El agente no está trabajando: retomará solo cuando termine.</div></div></div>` : '';
+    : rt?.backgroundTasks?.length ? `<div class="waiting">${icon('clock', { size: 13 })}<div><div class="w-title">${tn(rt.backgroundTasks.length, 'Waiting for a background task', 'Waiting for {n} background tasks')}</div>${rt.backgroundTasks.map((b) => `<div class="w-line">${esc(b.description)}</div>`).join('')}<div class="w-line tert">${t("The agent isn't working: it will resume on its own when that finishes.")}</div></div></div>` : '';
   if (tailHTML) {
     if (!tail) { tail = document.createElement('div'); tail.className = 'tail'; }
     if (tail.innerHTML !== tailHTML) tail.innerHTML = tailHTML;
@@ -648,27 +648,27 @@ function footerHTML(f) {
     if (u.switchLabel && (u.overhead ?? 0) >= 1000) bits.push(`<span class="sw">${icon('arrow.triangle.swap', { size: 10 })}${esc(u.switchLabel)}: +${shortTokens(u.overhead)}${u.overheadCost ? ` · ${usd(u.overheadCost)}` : ''}</span>`);
     if (u.tokens) {
       bits.push(`<span>${shortTokens(u.tokens)} tokens</span>`);
-      if (u.cacheShare) bits.push(`<span>${pct(u.cacheShare * 100)} caché</span>`);
+      if (u.cacheShare) bits.push(`<span>${t('{percent} cached', { percent: pct(u.cacheShare * 100) })}</span>`);
       if (u.cost) bits.push(`<span>${u.costEstimated ? '≈ ' : ''}${usd(u.cost)}</span>`);
-    } else if (u.context) bits.push(`<span>contexto ${shortTokens(u.context)}</span>`);
-    parts.push(`<button data-turn-usage='${esc(JSON.stringify(u))}' title="Consumo de este turno">${bits.join('')}</button>`);
+    } else if (u.context) bits.push(`<span>${t('context {used}', { used: shortTokens(u.context) })}</span>`);
+    parts.push(`<button data-turn-usage='${esc(JSON.stringify(u))}' title="${t('Usage of this turn')}">${bits.join('')}</button>`);
   }
   // When the turn ended, if it isn't the minute shown on its first message.
-  if (f.at && clock(f.at) !== clock(f.from)) parts.push(`<span class="ended" title="${esc(fullDate(f.at))}">terminó ${esc(clock(f.at))}</span>`);
-  if (f.changes) parts.push(`<button class="changes" data-turn-changes="${esc(f.userId)}" title="Ver lo que cambió este turno, comentarlo o deshacerlo">${icon('doc.badge.ellipsis', { size: 11 })}${f.changes.files} ${f.changes.files === 1 ? 'fichero' : 'ficheros'} · +${f.changes.added} −${f.changes.removed}</button>`);
+  if (f.at && clock(f.at) !== clock(f.from)) parts.push(`<span class="ended" title="${esc(fullDate(f.at))}">${t('ended {time}', { time: esc(clock(f.at)) })}</span>`);
+  if (f.changes) parts.push(`<button class="changes" data-turn-changes="${esc(f.userId)}" title="${t('See what changed this turn, comment on it or undo it')}">${icon('doc.badge.ellipsis', { size: 11 })}${tn(f.changes.files, '{n} file', '{n} files')} · +${f.changes.added} −${f.changes.removed}</button>`);
   return parts.length ? `<div class="turn-footer">${parts.join('')}</div>` : '';
 }
 
 function groupHTML(row) {
   const tools = row.group.filter((i) => i.kind === 'tool');
   const names = [];
-  for (const t of tools) { const n = t.toolName ?? 'Herramienta'; if (!names.includes(n)) names.push(n); }
+  for (const tool of tools) { const n = tool.toolName ?? t('Tool'); if (!names.includes(n)) names.push(n); }
   const failed = tools.filter((t) => t.toolState === 'failed').length;
   const runningNow = tools.some((t) => t.toolState === 'running');
   const open = app.expandedItems.has(row.key);
-  const summary = `${tools.length === 1 ? '1 acción' : `${tools.length} acciones`} · ${names.slice(0, 4).join(', ')}${names.length > 4 ? '…' : ''}`;
+  const summary = `${tn(tools.length, '{n} action', '{n} actions')} · ${names.slice(0, 4).join(', ')}${names.length > 4 ? '…' : ''}`;
   const last = [...row.group].reverse().find((i) => i.date)?.date;
-  return `<button class="tool-group" data-toggle-item="${esc(row.key)}" title="${open ? 'Ocultar estas acciones' : 'Ver estas acciones'}">${runningNow ? '<span class="spinner"></span>' : icon('wrench.and.screwdriver', { size: 11 })}${esc(summary)}${failed ? `<span class="fails">${icon('xmark.circle.fill', { size: 10 })}${failed}</span>` : ''}${last ? `<span class="when-at" title="${esc(`Última: ${fullDate(last)}`)}">${esc(clock(last))}</span>` : ''}${icon(open ? 'chevron.down' : 'chevron.right', { size: 9 })}</button>`;
+  return `<button class="tool-group" data-toggle-item="${esc(row.key)}" title="${open ? t('Hide these actions') : t('Show these actions')}">${runningNow ? '<span class="spinner"></span>' : icon('wrench.and.screwdriver', { size: 11 })}${esc(summary)}${failed ? `<span class="fails">${icon('xmark.circle.fill', { size: 10 })}${failed}</span>` : ''}${last ? `<span class="when-at" title="${esc(t('Last: {date}', { date: fullDate(last) }))}">${esc(clock(last))}</span>` : ''}${icon(open ? 'chevron.down' : 'chevron.right', { size: 9 })}</button>`;
 }
 
 function itemHTML(hostId, it, header) {
@@ -687,17 +687,17 @@ function itemHTML(hostId, it, header) {
       return `${author}${replyHTML(it.text, it.id, teamRoles(hostId), it.refs, teamNow(hostId))}${imagesHTML(hostId, it.text, it.id)}${when}`;
     }
     case 'reasoning':
-      return `<div><button class="toggle-row" data-toggle-item="${esc(it.id)}">${icon('brain', { size: 11 })}Razonamiento${icon(open ? 'chevron.down' : 'chevron.right', { size: 9 })}</button>${open ? `<div class="reasoning-body">${esc(it.text)}</div>` : ''}</div>`;
+      return `<div><button class="toggle-row" data-toggle-item="${esc(it.id)}">${icon('brain', { size: 11 })}${t('Reasoning')}${icon(open ? 'chevron.down' : 'chevron.right', { size: 9 })}</button>${open ? `<div class="reasoning-body">${esc(it.text)}</div>` : ''}</div>`;
     case 'tool': {
       const detail = it.output && it.output.trim();
       const state = it.toolState === 'running' ? '<span class="spinner"></span>' : it.toolState === 'failed' ? `<span class="st-failed">${icon('xmark.circle.fill', { size: 13 })}</span>` : `<span class="st-done">${icon('checkmark', { size: 11 })}</span>`;
-      const title = it.title ?? it.toolName ?? 'Herramienta';
+      const title = it.title ?? it.toolName ?? t('Tool');
       return `<div class="tool"><button class="tool-head" data-toggle-item="${esc(it.id)}"${detail ? '' : ' disabled'}>${icon(toolSymbol(it.toolName ?? it.title ?? ''), { size: 14, cls: 'sym' })}<span class="t" title="${esc(title)}">${esc(title)}</span>${state}${detail ? `<span class="chev">${icon(open ? 'chevron.down' : 'chevron.right', { size: 9 })}</span>` : ''}</button>`
         + (open && detail ? `<div class="tool-body">${it.text && it.text !== title ? `<div class="in">${esc(it.text)}</div>` : ''}<div>${esc(it.output)}</div></div>` : '') + '</div>';
     }
     case 'notice': {
       const acct = /^Relevo/.test(it.text) ? accountOf(hostId, it.accountId) : null;
-      return `<div class="notice"><span class="c">${acct ? badge(acct, 13) : ''}<span>${inline(it.text)}</span>${it.redoTree ? `<button class="btn small" data-redo-tree="${esc(it.redoTree)}">Deshacer</button>` : ''}</span></div>`;
+      return `<div class="notice"><span class="c">${acct ? badge(acct, 13) : ''}<span>${inline(it.text)}</span>${it.redoTree ? `<button class="btn small" data-redo-tree="${esc(it.redoTree)}">${t('Undo')}</button>` : ''}</span></div>`;
     }
     case 'error': return `<div class="error-row">${icon('exclamationmark.triangle.fill', { size: 14 })}<span class="selectable">${esc(it.text)}</span></div>`;
     case 'approval': return it.questions?.length ? questionHTML(it) : approvalHTML(it);
@@ -708,35 +708,36 @@ function itemHTML(hostId, it, header) {
 // MARK: - Orders between agents, folded
 
 // Messages to other agents, coloured by who gets them; team memory (milestones, decisions…) in grey.
+// The labels are English: translated where they are shown, with t().
 const ORDER = {
-  tarea: ['Tarea', 'arrow.triangle.pull'], urgente: ['Urgente', 'exclamationmark.circle.fill'],
-  investigar: ['Investigar', 'globe'], respuesta: ['Respuesta', 'arrow.uturn.backward'],
-  pregunta: ['Pregunta', 'questionmark.bubble.fill'], integrar: ['Integrar', 'arrow.triangle.merge'],
-  fin: ['Fin', 'checkmark.circle', true], decision: ['Decisión', 'checkmark.seal', true],
-  descartar: ['Descartar', 'xmark.circle', true], hito: ['Hito', 'checklist', true], hecho: ['Hecho', 'checkmark.circle.fill', true],
-  aprobar: ['Permitir', 'checkmark.shield'], denegar: ['Denegar', 'xmark.octagon'], consultar: ['Consultar al usuario', 'hand.raised'],
-  pedir: ['Te pide', 'hand.raised.fill'],
-  cerrar: ['Cerrar', 'checkmark.circle', true], registro: ['Registro', 'doc.text', true], buscar: ['Buscar', 'magnifyingglass', true],
-  fijar: ['Fijar', 'pin.fill', true], soltar: ['Soltar', 'pin', true],
-  pausar: ['Pausar', 'pause.circle', true], reanudar: ['Reanudar', 'play.circle', true], auditor: ['Al auditor', 'eye'],
+  tarea: ['Task', 'arrow.triangle.pull'], urgente: ['Urgent', 'exclamationmark.circle.fill'],
+  investigar: ['Research', 'globe'], respuesta: ['Answer', 'arrow.uturn.backward'],
+  pregunta: ['Question', 'questionmark.bubble.fill'], integrar: ['Integrate', 'arrow.triangle.merge'],
+  fin: ['End', 'checkmark.circle', true], decision: ['Decision', 'checkmark.seal', true],
+  descartar: ['Discard', 'xmark.circle', true], hito: ['Milestone', 'checklist', true], hecho: ['Done', 'checkmark.circle.fill', true],
+  aprobar: ['Allow', 'checkmark.shield'], denegar: ['Deny', 'xmark.octagon'], consultar: ['Ask the user', 'hand.raised'],
+  pedir: ['Asks you', 'hand.raised.fill'],
+  cerrar: ['Close', 'checkmark.circle', true], registro: ['Log', 'doc.text', true], buscar: ['Search', 'magnifyingglass', true],
+  fijar: ['Pin', 'pin.fill', true], soltar: ['Unpin', 'pin', true],
+  pausar: ['Pause', 'pause.circle', true], reanudar: ['Resume', 'play.circle', true], auditor: ['To the auditor', 'eye'],
 };
-/** The task, milestone or decision an order is about, for its folded row: «Cerrar T81», «Hito · del #7». */
+/** The task, milestone or decision an order is about, for its folded row: «Close T81», «Sub-milestone of #7». */
 function orderLabel(x) {
   const [label] = ORDER[x.type] ?? [x.type];
-  if (x.type === 'cerrar') return `${/descart/i.test(x.estado ?? '') ? 'Descartar' : 'Cerrar'}${x.tarea ? ` T${x.tarea.replace(/^T/i, '')}` : ''}`;
-  if (x.type === 'integrar' && x.tarea) return `Integrar T${x.tarea.replace(/^T/i, '')}`;
-  if ((x.type === 'pausar' || x.type === 'reanudar') && x.tarea) return `${label} T${x.tarea.replace(/^T/i, '')}`;
-  if (x.type === 'hito' && x.tarea) return `T${x.tarea.replace(/^T/i, '')} pasa de hito`;
-  if (x.type === 'hito' && x.padre) return `Subhito del #${x.padre}`;
-  if (x.type === 'hecho' && x.quitar) return 'Hito de nuevo pendiente';
-  if (x.type === 'pedir' && x.quitar) return 'Ya no te pide';
-  return `${label}${x.to ? ` → ${x.to}` : ''}${x.type === 'tarea' && x.hito ? ` · #${x.hito}` : ''}`;
+  if (x.type === 'cerrar') return `${/descart/i.test(x.estado ?? '') ? t('Discard') : t('Close')}${x.tarea ? ` T${x.tarea.replace(/^T/i, '')}` : ''}`;
+  if (x.type === 'integrar' && x.tarea) return `${t('Integrate')} T${x.tarea.replace(/^T/i, '')}`;
+  if ((x.type === 'pausar' || x.type === 'reanudar') && x.tarea) return `${t(label)} T${x.tarea.replace(/^T/i, '')}`;
+  if (x.type === 'hito' && x.tarea) return t('T{task} moves to another milestone', { task: x.tarea.replace(/^T/i, '') });
+  if (x.type === 'hito' && x.padre) return t('Sub-milestone of #{parent}', { parent: x.padre });
+  if (x.type === 'hecho' && x.quitar) return t('Milestone pending again');
+  if (x.type === 'pedir' && x.quitar) return t('No longer asks you');
+  return `${t(label)}${x.to ? ` → ${x.to}` : ''}${x.type === 'tarea' && x.hito ? ` · #${x.hito}` : ''}`;
 }
 /** The role of whoever an order goes to: from the team when the name is known, else from the name or the kind. */
 function recipientRole(o, roles) {
   const to = o.to?.toLowerCase() ?? '';
   if (o.type === 'auditor' || /^auditor/.test(to)) return 'auditor';
-  return roles?.get(to) ?? (/investig/.test(to) || o.type === 'investigar' ? 'researcher' : /orquest/.test(to) || !to ? 'orchestrator' : 'executor');
+  return roles?.get(to) ?? (/investig|research/.test(to) || o.type === 'investigar' ? 'researcher' : /orquest|orchestr/.test(to) || !to ? 'orchestrator' : 'executor');
 }
 const teamNow = (hostId) => { const id = current().summary?.team?.id; return id ? teamOf(hostId, id) : null; };
 const teamRoles = (hostId) => {
@@ -773,7 +774,7 @@ function previewLine(text) {
   return line.replaceAll('**', '').replace(/^(#+|[-*+>]|\d+[.)])\s+/, '').replaceAll('`', '');
 }
 
-/** A long message from another agent, folded: its orders as «Tarea → X», the rest as plain text. */
+/** A long message from another agent, folded: its orders as «Task → X», the rest as plain text. */
 function folded(text) {
   const segs = orderSegments(text);
   const plain = segs ? segs.map((x) => x.type ? `${orderLabel(x)}: ${previewLine(x.body)}` : x.text).join('\n') : text;
@@ -797,7 +798,7 @@ function replyHTML(text, id, roles, refs = null, team = null) {
       if (shown.has(x.type)) return '';
       shown.add(x.type);
       const [label] = ORDER[x.type] ?? [x.type];
-      return `<div class="order memo loop"><div class="order-head">${icon('exclamationmark.triangle', { size: 12, cls: 'sym' })}<b>${esc(label)}</b><span class="pv">repetida ${count.get(x.type)} veces en bucle · Relevo no la hizo</span></div></div>`;
+      return `<div class="order memo loop"><div class="order-head">${icon('exclamationmark.triangle', { size: 12, cls: 'sym' })}<b>${esc(t(label))}</b><span class="pv">${t("repeated {n} times in a loop · Relevo didn't carry it out", { n: count.get(x.type) })}</span></div></div>`;
     }
     const key = `${id}#order${i}`;
     // What it asks you is for you to read: always open, in its own colour.
@@ -821,16 +822,16 @@ function replyHTML(text, id, roles, refs = null, team = null) {
 
 /**
  * A message between agents: one that arrived from another (who), or one this agent sent to the orchestrator
- * (outgoing: its report or question, «Para Orquestador»). Long ones fold to two lines.
+ * (outgoing: its report or question, «To Orchestrator»). Long ones fold to two lines.
  */
 function agentRowHTML(hostId, it, who, outgoing) {
   const open = app.expandedItems.has(it.id);
   const role = ROLE[who.role] ?? ROLE.team;
   const long = it.text.length > 220 || it.text.split('\n').length > 3;
-  const chev = long ? `<button class="from-chev" data-toggle-item="${esc(it.id)}" title="${open ? 'Plegar' : 'Desplegar'}">${icon(open ? 'chevron.down' : 'chevron.right', { size: 9 })}</button>` : '';
-  const body = long && !open ? `<button class="from-fold" data-toggle-item="${esc(it.id)}" title="Desplegar"><span>${esc(folded(it.text))}</span></button>` : replyHTML(it.text, it.id, teamRoles(hostId), it.refs, teamNow(hostId));
-  const name = outgoing ? `<span class="to-label">Para</span><b>${esc(who.name)}</b>` : `<b>${esc(who.name)}</b>`;
-  return `<div class="from-row${outgoing ? ' to-row' : ''} r-${esc(who.role)}"><div class="from-head">${icon(outgoing ? 'arrow.up.right.square' : role.icon, { size: 11 })}${name}${who.label ? `<span>· ${esc(who.label)}</span>` : ''}${timeHTML(it.date)}${who.threadId ? `<button class="btn link small" data-team-go="${esc(who.threadId)}">Ver hilo</button>` : ''}${chev}</div>${body}</div>`;
+  const chev = long ? `<button class="from-chev" data-toggle-item="${esc(it.id)}" title="${open ? t('Collapse') : t('Expand')}">${icon(open ? 'chevron.down' : 'chevron.right', { size: 9 })}</button>` : '';
+  const body = long && !open ? `<button class="from-fold" data-toggle-item="${esc(it.id)}" title="${t('Expand')}"><span>${esc(folded(it.text))}</span></button>` : replyHTML(it.text, it.id, teamRoles(hostId), it.refs, teamNow(hostId));
+  const name = outgoing ? `<span class="to-label">${t('To')}</span><b>${esc(who.name)}</b>` : `<b>${esc(who.name)}</b>`;
+  return `<div class="from-row${outgoing ? ' to-row' : ''} r-${esc(who.role)}"><div class="from-head">${icon(outgoing ? 'arrow.up.right.square' : role.icon, { size: 11 })}${name}${who.label ? `<span>· ${esc(messageLabel(who.label))}</span>` : ''}${timeHTML(it.date)}${who.threadId ? `<button class="btn link small" data-team-go="${esc(who.threadId)}">${t('View thread')}</button>` : ''}${chev}</div>${body}</div>`;
 }
 
 /** Messages from before Relevo marked reports: an executor's «ESTADO: …» or a researcher's «Conclusión: …». */
@@ -840,7 +841,7 @@ function reportGuess(hostId, it) {
   const report = ref.role === 'researcher' ? /^\s*[*_#>\- ]*conclusi[oó]n\b/i : /^\s*\**ESTADO:?\**\s*(hecho|esperando|bloqueado)/i;
   if (!report.test(it.text ?? '')) return null;
   const lead = teamOf(hostId, ref.id)?.members.find((m) => m.role === 'orchestrator');
-  return lead ? { name: lead.name, role: 'orchestrator', label: 'informe', threadId: lead.threadId } : null;
+  return lead ? { name: lead.name, role: 'orchestrator', label: t('report'), threadId: lead.threadId } : null;
 }
 
 /** When a message was sent: the time (the full date on hover). */
@@ -852,9 +853,9 @@ function approvalHTML(it) {
   const pending = !it.resolution;
   const options = it.options ?? [];
   const firstAllow = options.findIndex((o) => o.isAllow);
-  return `<div class="approval${pending ? '' : ' resolved'}"><div class="approval-head">${icon('hand.raised.fill', { size: 13 })}${pending ? 'El agente pide permiso' : 'Permiso'}${pending ? '' : `<span class="res-pill">${esc(it.resolution)}</span>`}</div>`
+  return `<div class="approval${pending ? '' : ' resolved'}"><div class="approval-head">${icon('hand.raised.fill', { size: 13 })}${pending ? t('The agent asks for permission') : t('Permission')}${pending ? '' : `<span class="res-pill">${esc(it.resolution)}</span>`}</div>`
     + `<div class="cmd selectable">${esc(it.title ?? it.text)}</div>${it.output ? `<div class="detail">${esc(it.output)}</div>` : ''}`
-    + (pending ? `<div class="sheet-buttons">${options.map((o, i) => `<button class="btn${i === firstAllow ? ' primary' : ''}" data-approve="${esc(it.id)}" data-option="${esc(o.id)}"${i === firstAllow ? ' title="Ctrl+Intro"' : ''}>${esc(o.label)}</button>`).join('')}</div>` : '') + '</div>';
+    + (pending ? `<div class="sheet-buttons">${options.map((o, i) => `<button class="btn${i === firstAllow ? ' primary' : ''}" data-approve="${esc(it.id)}" data-option="${esc(o.id)}"${i === firstAllow ? ` title="${t('Ctrl+Enter')}"` : ''}>${esc(o.label)}</button>`).join('')}</div>` : '') + '</div>';
 }
 
 const qState = new Map(); // itemId → { picked: [Set], other: [] }
@@ -863,9 +864,9 @@ function questionHTML(it) {
   const st = qState.get(it.id) ?? { picked: it.questions.map(() => new Set()), other: it.questions.map(() => '') };
   qState.set(it.id, st);
   const n = it.questions.length;
-  let html = `<div class="question${pending ? '' : ' resolved'}"><div class="q-title">${icon('questionmark.bubble.fill', { size: 14 })}${n === 1 ? 'El agente te pregunta' : `El agente te hace ${n} preguntas`}</div>`;
+  let html = `<div class="question${pending ? '' : ' resolved'}"><div class="q-title">${icon('questionmark.bubble.fill', { size: 14 })}${tn(n, 'The agent asks you a question', 'The agent asks you {n} questions')}</div>`;
   it.questions.forEach((q, qi) => {
-    html += `<div class="q-one"><div class="q-head">${q.header ? `<span class="q-pill">${esc(q.header)}</span>` : ''}${q.multiSelect ? '<span class="caption">varias opciones</span>' : ''}</div><div class="q-text">${esc(q.question)}</div>`;
+    html += `<div class="q-one"><div class="q-head">${q.header ? `<span class="q-pill">${esc(q.header)}</span>` : ''}${q.multiSelect ? `<span class="caption">${t('you can choose several')}</span>` : ''}</div><div class="q-text">${esc(q.question)}</div>`;
     const answer = it.answers?.[q.question];
     if (answer) html += `<div class="q-answer">${icon('checkmark.circle.fill', { size: 13 })}${esc(answer)}</div>`;
     else if (pending) {
@@ -874,13 +875,13 @@ function questionHTML(it) {
         const ic = q.multiSelect ? (on ? 'checkmark.square.fill' : 'square') : (on ? 'largecircle.fill.circle' : 'circle');
         html += `<button class="q-opt${on ? ' on' : ''}" data-q-opt="${esc(it.id)}" data-qi="${qi}" data-oi="${oi}">${icon(ic, { size: 14 })}<span>${esc(o.label)}${o.description ? `<small>${esc(o.description)}</small>` : ''}</span></button>`;
       });
-      html += `<input type="text" class="field-input" data-q-other="${esc(it.id)}" data-qi="${qi}" placeholder="Otra respuesta…" value="${esc(st.other[qi])}">`;
+      html += `<input type="text" class="field-input" data-q-other="${esc(it.id)}" data-qi="${qi}" placeholder="${t('Another answer…')}" value="${esc(st.other[qi])}">`;
     }
     html += '</div>';
   });
   if (pending) {
     const complete = it.questions.every((q, qi) => st.other[qi].trim() || st.picked[qi].size);
-    html += `<div class="sheet-buttons"><button class="btn primary" data-q-send="${esc(it.id)}"${complete ? '' : ' disabled'}>Responder</button><button class="btn" data-q-skip="${esc(it.id)}" title="No responder: el agente seguirá por su cuenta">Omitir</button></div>`;
+    html += `<div class="sheet-buttons"><button class="btn primary" data-q-send="${esc(it.id)}"${complete ? '' : ' disabled'}>${t('Reply')}</button><button class="btn" data-q-skip="${esc(it.id)}" title="${t("Don't answer: the agent will carry on by itself")}">${t('Skip')}</button></div>`;
   } else if (!it.answers) html += `<div class="caption">${icon('xmark.circle', { size: 10 })} ${esc(it.resolution)}</div>`;
   return `${html}</div>`;
 }
@@ -903,7 +904,7 @@ function imagesHTML(hostId, text, id) {
   const paths = [...new Set([...linked, ...[...String(text ?? '').matchAll(IMAGE_PATH)].map((m) => m[1])])].filter((p) => !app.hiddenImages.has(`${id}|${p}`)).slice(0, 12);
   if (!paths.length) return '';
   return `<div class="thumbs">${paths.map((p) => `<span class="thumb-wrap"><button class="thumb" data-image="${esc(p)}" title="${esc(p.split(/[\\/]/).pop())}"><span class="frame"><span class="spinner"></span></span><span class="fname">${esc(p.split(/[\\/]/).pop())}</span></button>`
-    + `<button class="thumb-x" data-hide-image="${esc(`${id}|${p}`)}" title="Quitar la vista previa">${icon('xmark', { size: 9 })}</button></span>`).join('')}</div>`;
+    + `<button class="thumb-x" data-hide-image="${esc(`${id}|${p}`)}" title="${t('Remove the preview')}">${icon('xmark', { size: 9 })}</button></span>`).join('')}</div>`;
 }
 
 /** A preview out of the way: this one goes, and stays gone for that message. */
@@ -944,36 +945,36 @@ function limitHTML(hostId, rt) {
   const l = rt.limit ?? {};
   const acc = accountOf(hostId, l.accountId ?? rt.selectedAccountId);
   const name = acc?.name;
-  const title = l.isNoPlan ? `Tu plan de ${name ?? 'esta suscripción'} no incluye este servicio ahora mismo`
-    : l.isCapacity ? `${name ?? 'El proveedor'} no está disponible ahora mismo` : `Límite alcanzado en ${name ?? 'este proveedor'}`;
+  const title = l.isNoPlan ? t("Your plan for {account} doesn't include this service right now", { account: name ?? t('this subscription') })
+    : l.isCapacity ? t('{account} is not available right now', { account: name ?? t('The provider') }) : t('Limit reached on {account}', { account: name ?? t('this provider') });
   const when = reset(l.resetsAt);
-  const sub = l.isNoPlan ? 'La sesión sigue iniciada, pero la suscripción no da acceso (¿ha caducado?). Continúa con otro agente sin perder el contexto:'
-    : l.isCapacity ? 'El modelo está saturado. Elige otro modelo abajo o continúa con otro agente sin perder el contexto:'
-      : when ? `Se reinicia ${when}. Continúa ahora con otro agente sin perder el contexto:` : 'Continúa ahora con otro agente sin perder el contexto:';
+  const sub = l.isNoPlan ? t('You are still signed in, but the subscription gives no access (has it expired?). Continue with another agent without losing the context:')
+    : l.isCapacity ? t('The model is overloaded. Choose another model below or continue with another agent without losing the context:')
+      : when ? t('Resets {when}. Continue now with another agent without losing the context:', { when }) : t('Continue now with another agent without losing the context:');
   let html = `<div class="card limit-card"><div class="head">${icon('hourglass', { size: 13, cls: 'hg' })}<div class="grow"><div class="ttl">${esc(title)}</div><div class="sub">${esc(sub)}</div></div><button class="icon-plain" data-limit-dismiss>${icon('xmark', { size: 11 })}</button></div>`;
   if (rt.pendingRelay) {
     const to = accountOf(hostId, rt.pendingRelay.accountId);
     const secs = Math.max(0, Math.ceil(rt.pendingRelay.at - Date.now() / 1000));
-    html += `<div class="line">${icon('arrow.triangle.2.circlepath', { size: 13, cls: 'muted' })}<span class="grow">Pasa a <b>${esc(to?.name ?? '?')} · ${esc(modelName(to, rt.pendingRelay.model))}</b> en ${secs} s, con todo el contexto</span><button class="btn primary small" data-limit-action="relayNow">Ahora</button><button class="btn small" data-limit-action="cancelRelay">No relevar</button></div>`;
+    html += `<div class="line">${icon('arrow.triangle.2.circlepath', { size: 13, cls: 'muted' })}<span class="grow">${t('Handing over to <b>{account} · {model}</b> in {secs} s, with all the context', { account: esc(to?.name ?? '?'), model: esc(modelName(to, rt.pendingRelay.model)), secs })}</span><button class="btn primary small" data-limit-action="relayNow">${t('Now')}</button><button class="btn small" data-limit-action="cancelRelay">${t("Don't hand over")}</button></div>`;
   } else if (rt.resumeAt) {
-    html += `<div class="line">${icon('clock', { size: 13, cls: 'muted' })}<span class="grow">${rt.resumeUnknown ? 'Esperando a que vuelva a haber cuota o saldo: seguirá con este mismo modelo, donde lo dejó (lo compruebo cada 5 min)' : `Seguirá ${esc(reset(rt.resumeAt) ?? 'cuando se reinicie la cuota')} con el mismo agente, donde lo dejó`}</span><button class="btn small" data-limit-action="resumeNow">Retomar ahora</button><button class="btn small" data-limit-action="cancelResume">No esperar</button></div>`;
+    html += `<div class="line">${icon('clock', { size: 13, cls: 'muted' })}<span class="grow">${rt.resumeUnknown ? t('Waiting for quota or credit to be back: it will carry on with this same model, where it left off (checked every 5 min)') : t('It will carry on {when} with the same agent, where it left off', { when: esc(reset(rt.resumeAt) ?? t('when the quota resets')) })}</span><button class="btn small" data-limit-action="resumeNow">${t('Resume now')}</button><button class="btn small" data-limit-action="cancelResume">${t("Don't wait")}</button></div>`;
   } else if (rt.canWait && !l.isNoPlan) {
-    html += `<div class="line">${icon('clock', { size: 13, cls: 'muted' })}<span class="grow">O quédate en este modelo: Relevo espera a que vuelva a haber cuota o saldo y sigue donde lo dejó</span><button class="btn small" data-limit-action="wait">Esperar aquí</button></div>`;
+    html += `<div class="line">${icon('clock', { size: 13, cls: 'muted' })}<span class="grow">${t('Or stay on this model: Relevo waits for quota or credit to be back and carries on where it left off')}</span><button class="btn small" data-limit-action="wait">${t('Wait here')}</button></div>`;
   }
   const cands = (rt.relayCandidates ?? []).map((c) => ({ c, a: accountOf(hostId, c.accountId) })).filter((x) => x.a).sort((x, y) => maxPercent(x.a) - maxPercent(y.a));
   html += cands.length
     ? `<div class="cands">${cands.map(({ c, a }) => `<button class="btn cand" data-relay="${esc(c.accountId)}" data-model="${esc(c.model)}">${badge(a, 14)}${esc(a.name)} · ${esc(modelName(a, c.model))}<span class="p">${Math.round(maxPercent(a))}%</span></button>`).join('')}</div>`
-    : '<div class="caption">No hay otras suscripciones con cuota disponible ahora mismo.</div>';
+    : `<div class="caption">${t('No other subscriptions have quota available right now.')}</div>`;
   return `${html}</div>`;
 }
 
 function suggestionHTML(hostId, sg) {
   const a = accountOf(hostId, sg.accountId);
   const what = [a?.name, modelName(a, sg.model), sg.effort ? effortName(sg.effort) : null].filter(Boolean).join(' · ');
-  return `<div class="card suggest-card" title="${sg.byAI ? 'Tarea clasificada por el modelo auxiliar' : 'Tarea clasificada sin IA (heurística local)'}">${icon('wand.and.stars', { size: 15, cls: 'w' })}`
-    + `<div class="grow"><div class="l1"><span class="k">${sg.autoApplied ? 'Relevo ha elegido' : 'Sugerido'}</span>${badge(a, 14)}<b>${esc(what)}</b></div>${sg.reasons?.length ? `<div class="l2">${esc(sg.reasons.join(' · '))}</div>` : ''}</div>`
-    + (sg.autoApplied ? '<button class="btn small" data-suggestion="undo">Deshacer</button>' : '<button class="btn primary small" data-suggestion="accept" title="Usar esta suscripción, modelo y razonamiento (Ctrl+Mayús+U)">Usar</button>')
-    + `<button class="icon-plain" data-suggestion="dismiss" title="Ocultar hasta el próximo mensaje">${icon('xmark', { size: 11 })}</button></div>`;
+  return `<div class="card suggest-card" title="${sg.byAI ? t('Task classified by the auxiliary model') : t('Task classified without AI (local heuristic)')}">${icon('wand.and.stars', { size: 15, cls: 'w' })}`
+    + `<div class="grow"><div class="l1"><span class="k">${sg.autoApplied ? t('Relevo chose') : t('Suggested')}</span>${badge(a, 14)}<b>${esc(what)}</b></div>${sg.reasons?.length ? `<div class="l2">${esc(sg.reasons.join(' · '))}</div>` : ''}</div>`
+    + (sg.autoApplied ? `<button class="btn small" data-suggestion="undo">${t('Undo')}</button>` : `<button class="btn primary small" data-suggestion="accept" title="${t('Use this subscription, model and reasoning (Ctrl+Shift+U)')}">${t('Use')}</button>`)
+    + `<button class="icon-plain" data-suggestion="dismiss" title="${t('Hide until the next message')}">${icon('xmark', { size: 11 })}</button></div>`;
 }
 
 // A model change from the picker waits a few seconds, so a misclick can be undone before anything happens.
@@ -1001,7 +1002,7 @@ function dropSwitch(key) {
   pendingSwitches.delete(key);
   return p;
 }
-/** Sends a waiting model change now (its time is up, you pressed "Ya", or a message is about to go). */
+/** Sends a waiting model change now (its time is up, you pressed "Switch now", or a message is about to go). */
 function applySwitch(key) {
   const p = dropSwitch(key);
   if (p) sendTo(p.hostId, Client.select(p.threadId, p.accountId, p.model));
@@ -1016,7 +1017,7 @@ function switchHTML(hostId, threadId) {
   const from = accountOf(hostId, threadOf(hostId, threadId)?.runtime?.selectedAccountId);
   const secs = Math.max(0, Math.ceil((p.at - Date.now()) / 1000));
   const relay = from && a && from.id !== a.id;
-  return `<div class="card switch-card">${icon('arrow.triangle.2.circlepath', { size: 13, cls: 'muted' })}<span class="grow">Cambio a ${badge(a, 14)}<b>${esc(a?.name ?? '?')} · ${esc(modelName(a, p.model))}</b> en <span data-secs="${esc(`${hostId}/${threadId}`)}">${secs}</span> s${relay ? ' <span class="caption">(con todo el contexto)</span>' : ''}</span><button class="btn small" data-switch="undo" title="No cambiar de modelo">Deshacer</button><button class="btn small primary" data-switch="now">Ya</button></div>`;
+  return `<div class="card switch-card">${icon('arrow.triangle.2.circlepath', { size: 13, cls: 'muted' })}<span class="grow">${t('Switching to {badge}<b>{account} · {model}</b> in {secs} s', { badge: badge(a, 14), account: esc(a?.name ?? '?'), model: esc(modelName(a, p.model)), secs: `<span data-secs="${esc(`${hostId}/${threadId}`)}">${secs}</span>` })}${relay ? ` <span class="caption">${t('(with all the context)')}</span>` : ''}</span><button class="btn small" data-switch="undo" title="${t("Don't switch models")}">${t('Undo')}</button><button class="btn small primary" data-switch="now">${t('Switch now')}</button></div>`;
 }
 
 /** Messages for this thread held while its team is paused: each one sent or dropped by you. */
@@ -1026,8 +1027,8 @@ function heldHTML(hostId, threadId) {
   const list = (team?.heldList ?? []).filter((x) => x.toThread === threadId);
   if (!list.length) return '';
   const when = (at) => (at ? clock(at) : '');
-  return `<div class="card queue-card held-card"><div class="qh paused">${icon('pause.circle', { size: 11 })}<span class="grow">Retenidos ${team.status === 'paused' ? 'por la pausa del equipo' : 'mientras el equipo estaba en pausa'}: no le han llegado</span></div>`
-    + list.map((m) => `<div class="qr"><span class="n" title="${esc(fullDate(m.at))}">${esc(when(m.at))}</span><span class="tx" title="${esc(m.text)}"><b>${esc(m.from)}${m.label ? ` · ${esc(m.label)}` : ''}:</b> ${esc(m.text)}</span><button class="btn small" data-held-send="${esc(m.id)}" title="Entregarlo ahora">Enviar</button><button class="icon-plain tert" data-held-drop="${esc(m.id)}" title="Descartarlo (el orquestador se entera)">${icon('xmark.circle.fill', { size: 13 })}</button></div>`).join('') + '</div>';
+  return `<div class="card queue-card held-card"><div class="qh paused">${icon('pause.circle', { size: 11 })}<span class="grow">${team.status === 'paused' ? t("Held by the team's pause: they haven't reached this agent") : t("Held while the team was paused: they haven't reached this agent")}</span></div>`
+    + list.map((m) => `<div class="qr"><span class="n" title="${esc(fullDate(m.at))}">${esc(when(m.at))}</span><span class="tx" title="${esc(m.text)}"><b>${esc(m.from)}${m.label ? ` · ${esc(messageLabel(m.label))}` : ''}:</b> ${esc(m.text)}</span><button class="btn small" data-held-send="${esc(m.id)}" title="${t('Deliver it now')}">${t('Send')}</button><button class="icon-plain tert" data-held-drop="${esc(m.id)}" title="${t('Discard this message (the orchestrator is told)')}">${icon('xmark.circle.fill', { size: 13 })}</button></div>`).join('') + '</div>';
 }
 
 function renderQueue() {
@@ -1038,13 +1039,13 @@ function renderQueue() {
   // An order from the orchestrator that waits for this agent to finish its turn: send it now or drop it.
   if (rt?.parked && has(hostId, 'teamParked')) {
     const p = rt.parked;
-    html += `<div class="card queue-card"><div class="qh">${icon('clock', { size: 11 })}<span class="grow">Orden pendiente de ${esc(p.from)}: se le entrega cuando termine su turno</span></div>`
-      + `<div class="qr"><span class="n" title="${esc(fullDate(p.at))}">${esc(clock(p.at))}</span><span class="tx" title="${esc(p.text)}">${esc(p.text)}</span><button class="btn small" data-parked-send title="Entregarla ya: interrumpe lo que está haciendo el agente (el orquestador se entera)">${icon('bolt.fill', { size: 10 })} Enviar ya</button><button class="icon-plain tert" data-parked-drop title="Descartarla (el orquestador se entera)">${icon('xmark.circle.fill', { size: 13 })}</button></div></div>`;
+    html += `<div class="card queue-card"><div class="qh">${icon('clock', { size: 11 })}<span class="grow">${t('Order pending from {from}: it is delivered when this agent finishes its turn', { from: esc(p.from) })}</span></div>`
+      + `<div class="qr"><span class="n" title="${esc(fullDate(p.at))}">${esc(clock(p.at))}</span><span class="tx" title="${esc(p.text)}">${esc(p.text)}</span><button class="btn small" data-parked-send title="${t('Deliver it now: it interrupts what the agent is doing (the orchestrator is told)')}">${icon('bolt.fill', { size: 10 })} ${t('Send now')}</button><button class="icon-plain tert" data-parked-drop title="${t('Discard this order (the orchestrator is told)')}">${icon('xmark.circle.fill', { size: 13 })}</button></div></div>`;
   }
   if (q.length) {
-    html += `<div class="card queue-card"><div class="qh${rt.queuePaused ? ' paused' : ''}">${icon(rt.queuePaused ? 'pause.circle' : 'text.append', { size: 11 })}<span class="grow">${rt.queuePaused ? 'Cola en pausa' : 'En cola · se envían al terminar cada turno'}</span>${rt.queuePaused ? `<button class="btn small" data-cmd="resumeQueue"${rt.isRunning ? ' disabled' : ''} title="Enviar el siguiente mensaje de la cola">Reanudar</button>` : ''}</div>`
-      + q.map((m, i) => `<div class="qr"><span class="n">${i + 1}</span><span class="tx">${esc(m.text)}</span>${!m.agent && has(hostId, 'editQueued') ? `<button class="icon-plain tert" data-queued-edit="${esc(m.id)}" title="Editarlo antes de que se envíe (conserva su sitio en la cola)">${icon('pencil', { size: 12 })}</button>` : ''}<button class="icon-plain orange" data-queued-now="${esc(m.id)}" title="Enviar ya: interrumpe al agente y le manda este mensaje ahora">${icon('bolt.fill', { size: 12 })}</button><button class="icon-plain tert" data-dequeue="${esc(m.id)}" title="Quitar de la cola">${icon('xmark.circle.fill', { size: 13 })}</button></div>`).join('')
-      + (rt.queuePaused ? '<div class="caption">El último turno no terminó bien (error, límite o detenido). Revisa y reanuda cuando quieras.</div>' : '') + '</div>';
+    html += `<div class="card queue-card"><div class="qh${rt.queuePaused ? ' paused' : ''}">${icon(rt.queuePaused ? 'pause.circle' : 'text.append', { size: 11 })}<span class="grow">${rt.queuePaused ? t('Queue paused') : t('Queued · sent as each turn ends')}</span>${rt.queuePaused ? `<button class="btn small" data-cmd="resumeQueue"${rt.isRunning ? ' disabled' : ''} title="${t('Send the next message in the queue')}">${t('Resume')}</button>` : ''}</div>`
+      + q.map((m, i) => `<div class="qr"><span class="n">${i + 1}</span><span class="tx">${esc(m.text)}</span>${!m.agent && has(hostId, 'editQueued') ? `<button class="icon-plain tert" data-queued-edit="${esc(m.id)}" title="${t('Edit it before it is sent (it keeps its place in the queue)')}">${icon('pencil', { size: 12 })}</button>` : ''}<button class="icon-plain orange" data-queued-now="${esc(m.id)}" title="${t('Send now: it interrupts the agent and sends it this message now')}">${icon('bolt.fill', { size: 12 })}</button><button class="icon-plain tert" data-dequeue="${esc(m.id)}" title="${t('Remove from the queue')}">${icon('xmark.circle.fill', { size: 13 })}</button></div>`).join('')
+      + (rt.queuePaused ? `<div class="caption">${t("The last turn didn't end well (error, limit or stopped). Check it and resume when you like.")}</div>` : '') + '</div>';
   }
   if (T.sig.queue !== html) { T.queue.innerHTML = html; T.sig.queue = html; }
 }
@@ -1058,8 +1059,8 @@ function renderControls() {
   const model = modelOf(acc, rt?.selectedModel);
   const lastAcc = [...(thread?.items ?? [])].reverse().find((i) => i.kind === 'assistant')?.accountId;
   const homeAcc = rt?.home && accountOf(hostId, rt.home.accountId);
-  const pickTip = homeAcc ? `Modelo de reserva: vuelve a ${homeAcc.name} · ${modelName(homeAcc, rt.home.model)} en cuanto recupere la cuota`
-    : acc && lastAcc && lastAcc !== acc.id ? `Al enviar, Relevo pasará el contexto del hilo a ${acc.name}` : 'Proveedor y modelo';
+  const pickTip = homeAcc ? t('Fallback model: it goes back to {account} · {model} as soon as its quota is back', { account: homeAcc.name, model: modelName(homeAcc, rt.home.model) })
+    : acc && lastAcc && lastAcc !== acc.id ? t("When you send, Relevo will hand the thread's context over to {account}", { account: acc.name }) : t('Provider and model');
   const draft = T.draft.value.trim() || attachments.some((a) => a.path);
   const connected = h?.info.state === 'connected';
   const runningNow = rt?.isRunning;
@@ -1067,20 +1068,20 @@ function renderControls() {
   const effortLabel = rt?.selectedEffort ? effortName(rt.selectedEffort) : model?.defaultEffort ? effortName(model.defaultEffort) : 'Auto';
   const mode = MODES.find((m) => m[0] === rt?.mode) ?? MODES[0];
   const windows = (rt?.usage ?? acc?.status?.windows ?? []).slice(0, 2);
-  const hint = windows.length ? `<span class="usage-hint" title="${esc(windows.map((w) => `${w.label}: ${Math.round(w.percent)}%${w.resetsAt ? ` · se reinicia ${reset(w.resetsAt)}` : ''}`).join('\n'))}">${windows.map((w) => `<span><i style="background:${usageColor(w.percent)}"></i>${esc(w.label)} ${Math.round(w.percent)}%</span>`).join('')}</span>` : '';
+  const hint = windows.length ? `<span class="usage-hint" title="${esc(windows.map((w) => `${w.label}: ${Math.round(w.percent)}%${w.resetsAt ? ` · ${t('resets {when}', { when: reset(w.resetsAt) })}` : ''}`).join('\n'))}">${windows.map((w) => `<span><i style="background:${usageColor(w.percent)}"></i>${esc(w.label)} ${Math.round(w.percent)}%</span>`).join('')}</span>` : '';
   let buttons;
   if (runningNow && draft) {
-    buttons = `<button class="circle-btn orange" data-cmd="sendNow" title="Enviar ya: se lo entrega ahora. Con Codex lo lee en su siguiente paso sin cortar el turno; con los demás, interrumpe al agente y le manda esto, sin perder el contexto (Ctrl+Intro)">${icon('bolt.fill', { size: 12 })}</button>`
-      + `<button class="circle-btn" data-cmd="send" title="Añadir a la cola: se enviará al terminar el turno (Intro)">${icon('text.append', { size: 12 })}</button>`
-      + `<button class="circle-btn" data-cmd="stop" title="Detener (Ctrl+.)">${icon('stop.fill', { size: 11 })}</button>`;
+    buttons = `<button class="circle-btn orange" data-cmd="sendNow" title="${t('Send now: it is delivered right away. With Codex, the agent reads it at its next step without cutting the turn; with the others, it interrupts the agent and sends it this, without losing the context (Ctrl+Enter)')}">${icon('bolt.fill', { size: 12 })}</button>`
+      + `<button class="circle-btn" data-cmd="send" title="${t('Add to the queue: it will be sent when the turn ends (Enter)')}">${icon('text.append', { size: 12 })}</button>`
+      + `<button class="circle-btn" data-cmd="stop" title="${t('Stop (Ctrl+.)')}">${icon('stop.fill', { size: 11 })}</button>`;
   } else if (runningNow) {
-    buttons = `<button class="circle-btn" data-cmd="stop" title="Detener (Ctrl+.)">${icon('stop.fill', { size: 11 })}</button>`;
+    buttons = `<button class="circle-btn" data-cmd="stop" title="${t('Stop (Ctrl+.)')}">${icon('stop.fill', { size: 11 })}</button>`;
   } else {
-    buttons = `<button class="circle-btn" data-cmd="send" title="${connected ? 'Enviar (Intro) · nueva línea con Mayús+Intro' : 'Sin conexión: se enviará en cuanto vuelva (Intro)'}"${draft ? '' : ' disabled'}>${icon('arrow.up', { size: 14 })}</button>`;
+    buttons = `<button class="circle-btn" data-cmd="send" title="${connected ? t('Send (Enter) · new line with Shift+Enter') : t('No connection: it will be sent as soon as it is back (Enter)')}"${draft ? '' : ' disabled'}>${icon('arrow.up', { size: 14 })}</button>`;
   }
-  const html = `<button class="pick model" data-cmd="modelMenu" title="${esc(pickTip)}"${rt ? '' : ' disabled'}>${acc ? `${badge(acc, 15)}<span class="acc">${esc(acc.name)}</span><span class="mdl">${esc(modelName(acc, rt?.selectedModel))}</span>${homeAcc ? `<span class="back-home">${icon('arrow.triangle.2.circlepath', { size: 10 })}${esc(homeAcc.name)}</span>` : ''}` : '<span>Elige una suscripción</span>'}${icon('chevron.up.chevron.down', { size: 9, cls: 'ud' })}</button>`
-    + (efforts.length ? `<button class="pick${rt?.selectedEffort ? ' set' : ''}" data-cmd="effortMenu" title="Nivel de razonamiento: cuánto «piensa» el modelo antes de responder (más alto = mejor en tareas difíciles, más lento y gasta más cuota)">${icon('brain', { size: 13 })}${esc(effortLabel)}</button>` : '')
-    + `<button class="pick${mode[0] === 'full' && !rt?.guard ? ' danger' : ''}" data-cmd="modeMenu" title="${esc(mode[0] === 'full' && rt?.guard ? 'Acceso total protegido: Relevo detiene borrados y escrituras fuera del proyecto' : mode[3])}">${icon(mode[0] === 'full' && rt?.guard ? 'checkmark.shield' : mode[2], { size: 13 })}${esc(mode[1])}${mode[0] === 'full' && rt?.guard ? ' · protegido' : ''}</button>`
+  const html = `<button class="pick model" data-cmd="modelMenu" title="${esc(pickTip)}"${rt ? '' : ' disabled'}>${acc ? `${badge(acc, 15)}<span class="acc">${esc(acc.name)}</span><span class="mdl">${esc(modelName(acc, rt?.selectedModel))}</span>${homeAcc ? `<span class="back-home">${icon('arrow.triangle.2.circlepath', { size: 10 })}${esc(homeAcc.name)}</span>` : ''}` : `<span>${t('Choose a subscription')}</span>`}${icon('chevron.up.chevron.down', { size: 9, cls: 'ud' })}</button>`
+    + (efforts.length ? `<button class="pick${rt?.selectedEffort ? ' set' : ''}" data-cmd="effortMenu" title="${t('Reasoning level: how much the model “thinks” before answering (higher = better on hard tasks, slower and uses more quota)')}">${icon('brain', { size: 13 })}${esc(effortLabel)}</button>` : '')
+    + `<button class="pick${mode[0] === 'full' && !rt?.guard ? ' danger' : ''}" data-cmd="modeMenu" title="${esc(mode[0] === 'full' && rt?.guard ? t('Protected full access: Relevo stops deletions and writes outside the project') : t(mode[3]))}">${icon(mode[0] === 'full' && rt?.guard ? 'checkmark.shield' : mode[2], { size: 13 })}${esc(t(mode[1]))}${mode[0] === 'full' && rt?.guard ? ` · ${t('protected')}` : ''}</button>`
     + `<span class="grow"></span>${hint}${buttons}`;
   if (T.sig.controls !== html) { T.controls.innerHTML = html; T.sig.controls = html; }
 }
@@ -1088,7 +1089,7 @@ function renderControls() {
 function sendDraft(now) {
   const { hostId, threadId, thread, h } = current();
   const files = attachments.filter((a) => a.path).map((a) => `[Imagen adjunta: ${a.path}]`);
-  if (attachments.some((a) => !a.path && !a.error)) { toast('Espera a que se suban las imágenes'); return; }
+  if (attachments.some((a) => !a.path && !a.error)) { toast(t('Wait for the images to finish uploading')); return; }
   const text = [T.draft.value.trim(), ...files].filter(Boolean).join('\n\n');
   if (!text) return;
   const runningNow = thread?.runtime?.isRunning;
@@ -1112,10 +1113,10 @@ function sendDraft(now) {
 const attachments = [];
 async function attach(files) {
   const { hostId, threadId } = current();
-  if (!has(hostId, 'attachments')) { toast(`${nameOf(host(hostId))} no admite imágenes adjuntas`); return; }
+  if (!has(hostId, 'attachments')) { toast(t("{host} doesn't accept attached images", { host: nameOf(host(hostId)) })); return; }
   for (const file of files.slice(0, 6)) {
-    if (file.size > 10 << 20) { toast(`${file.name || 'La imagen'} pasa de 10 MB`); continue; }
-    const entry = { name: file.name || `captura-${Date.now()}.png`, preview: URL.createObjectURL(file) };
+    if (file.size > 10 << 20) { toast(t('{name} is over 10 MB', { name: file.name || t('The image') })); continue; }
+    const entry = { name: file.name || t('screenshot-{stamp}.png', { stamp: Date.now() }), preview: URL.createObjectURL(file) };
     attachments.push(entry);
     renderAttachments();
     const data = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1]); r.readAsDataURL(file); });
@@ -1128,7 +1129,7 @@ async function attach(files) {
 }
 function renderAttachments() {
   if (!T) return;
-  T.attachments.innerHTML = attachments.map((a, i) => `<span class="att${a.error ? ' bad' : ''}"><img src="${a.preview}" alt="">${esc(a.name)}${!a.path && !a.error ? ' <span class="spinner"></span>' : ''}<button class="icon-plain" data-remove-attachment="${i}" title="Quitar">${icon('xmark', { size: 10 })}</button></span>`).join('');
+  T.attachments.innerHTML = attachments.map((a, i) => `<span class="att${a.error ? ' bad' : ''}"><img src="${a.preview}" alt="">${esc(a.name)}${!a.path && !a.error ? ' <span class="spinner"></span>' : ''}<button class="icon-plain" data-remove-attachment="${i}" title="${t('Remove')}">${icon('xmark', { size: 10 })}</button></span>`).join('');
   renderControls();
 }
 
@@ -1143,44 +1144,44 @@ function modelMenu(anchor) {
   // A hidden subscription only if this thread is on it.
   for (const a of (snap(hostId)?.accounts ?? []).filter((x) => !x.hidden || x.id === chosen.acc)) {
     const s = a.status;
-    const state = s?.noPlan ? ' · plan sin acceso' : s?.exhausted ? ' · agotada' : s?.windows?.length ? ` · ${usageText(a)}` : '';
-    items.push({ section: `${a.name} · ${s?.email ?? a.agentName}${state}${s?.loggedIn === false ? ' · sin sesión' : ''}` });
+    const state = s?.noPlan ? ` · ${t('plan without access')}` : s?.exhausted ? ` · ${t('exhausted')}` : s?.windows?.length ? ` · ${usageText(a)}` : '';
+    items.push({ section: `${a.name} · ${s?.email ?? a.agentName}${state}${s?.loggedIn === false ? ` · ${t('not signed in')}` : ''}` });
     for (const m of visibleModels(a)) items.push({ label: m.name, checked: a.id === chosen.acc && m.id === chosen.model, help: m.detail ?? '', action: () => pickModel(hostId, threadId, a.id, m.id) });
   }
-  if (rt?.defaultLimitPlan) items.push('-', { label: `Si se acaba la cuota: ${planSummary(hostId, rt.limitPlan ?? rt.defaultLimitPlan)}`, submenu: limitPlanItems(hostId, threadId, rt) });
+  if (rt?.defaultLimitPlan) items.push('-', { label: t('If the quota runs out: {plan}', { plan: planSummary(hostId, rt.limitPlan ?? rt.defaultLimitPlan) }), submenu: limitPlanItems(hostId, threadId, rt) });
   if (rt && has(hostId, 'earlySwitch')) {
     const on = rt.earlySwitch !== false;
-    items.push({ label: 'Cambiar antes de que se agote', checked: on, help: 'Con un plan que pasa a otro modelo: si el modelo está al 97 % o le ha saltado el límite, el agente cambia antes de empezar el turno, para que no se corte a medias. Desactívalo para que use su modelo hasta el final.', action: () => request(hostId, { setEarlySwitch: { threadId, on: !on } }).then((r) => { if (!r.ok) toast(r.error); else toast(on ? 'Este agente seguirá en su modelo hasta agotarlo' : 'Este agente cambiará antes de agotar su modelo'); }) });
+    items.push({ label: t('Switch before it runs out'), checked: on, help: t("With a plan that moves to another model: if the model is at 97% or has hit its limit, the agent switches before starting the turn, so that it isn't cut off halfway. Turn it off to have it use its model to the end."), action: () => request(hostId, { setEarlySwitch: { threadId, on: !on } }).then((r) => { if (!r.ok) toast(r.error); else toast(on ? t('This agent will stay on its model until it runs out') : t('This agent will switch before its model runs out')); }) });
   }
   if (rt && has(hostId, 'renewPerAgent')) {
-    const name = (v) => (v > 0 ? `${v / 1000} k tokens` : 'solo cuando esté casi llena');
+    const name = (v) => (v > 0 ? t('{count}k tokens', { count: v / 1000 }) : t('only when it is almost full'));
     const set = (at) => request(hostId, { setRenewAt: { threadId, at } }).then((r) => { if (!r.ok) toast(r.error); });
     const own = rt.renewAt;
-    items.push({ label: `Renovar la sesión: ${own == null ? `como en Ajustes (${name(rt.hostRenewAt)})` : name(own)}`, submenu: [
-      { label: `Como en Ajustes (${name(rt.hostRenewAt)})`, checked: own == null, action: () => set(null) },
-      ...[100_000, 150_000, 250_000, 400_000, 0].map((v) => ({ label: v > 0 ? `Al llegar a ${name(v)}` : 'Solo cuando esté casi llena', checked: own === v, action: () => set(v) })),
+    items.push({ label: t('Renew the session: {when}', { when: own == null ? t('as in Settings ({value})', { value: name(rt.hostRenewAt) }) : name(own) }), submenu: [
+      { label: t('As in Settings ({value})', { value: name(rt.hostRenewAt) }), checked: own == null, action: () => set(null) },
+      ...[100_000, 150_000, 250_000, 400_000, 0].map((v) => ({ label: v > 0 ? t('On reaching {tokens}', { tokens: name(v) }) : t('Only when it is almost full'), checked: own === v, action: () => set(v) })),
     ] });
   }
   if (rt && has(hostId, 'renewNow')) {
     const waiting = !!rt.renewWanted;
     items.push({
-      label: waiting ? 'Renovación pendiente: cancelar' : 'Renovar la sesión ahora',
-      help: waiting ? 'Se renovará cuando el agente termine su turno.' : 'El agente escribe su nota de traspaso y sigue en una sesión nueva con la nota, un resumen y la traza. Si está trabajando, se hace cuando termine su turno.',
+      label: waiting ? t('Renewal pending: cancel') : t('Renew the session now'),
+      help: waiting ? t('It will be renewed when the agent finishes its turn.') : t('The agent writes its handoff note and carries on in a new session with the note, a summary and the trace. If it is working, this is done when it finishes its turn.'),
       action: () => request(hostId, { renewNow: { threadId, on: !waiting } }).then((r) => {
         if (!r.ok) toast(r.error);
-        else toast(waiting ? 'Renovación cancelada' : r.started ? 'El agente escribe su nota de traspaso y sigue en una sesión nueva' : 'Se renovará cuando termine su turno');
+        else toast(waiting ? t('Renewal cancelled') : r.started ? t('The agent writes its handoff note and carries on in a new session') : t('It will be renewed when it finishes its turn'));
       }),
     });
   }
-  items.push('-', { label: 'Gestionar suscripciones…', action: () => sheets.openSettings('accounts', hostId) });
+  items.push('-', { label: t('Manage subscriptions…'), action: () => sheets.openSettings('accounts', hostId) });
   showMenu(anchor, items);
 }
 
 function planSummary(hostId, plan) {
-  if (!plan) return 'avisarme';
-  if (plan.mode !== 'chain') return PLAN_SUMMARY[plan.mode] ?? plan.mode;
-  if (!plan.targets?.length) return 'lista vacía';
-  return plan.targets.map((t) => { const a = accountOf(hostId, t.accountId); return `${a?.name ?? '?'} · ${modelName(a, t.model)}`; }).join(', luego ');
+  if (!plan) return t('tell me');
+  if (plan.mode !== 'chain') return PLAN_SUMMARY[plan.mode] ? t(PLAN_SUMMARY[plan.mode]) : plan.mode;
+  if (!plan.targets?.length) return t('empty list');
+  return plan.targets.map((t) => { const a = accountOf(hostId, t.accountId); return `${a?.name ?? '?'} · ${modelName(a, t.model)}`; }).join(t(', then '));
 }
 
 function limitPlanItems(hostId, threadId, rt) {
@@ -1188,13 +1189,13 @@ function limitPlanItems(hostId, threadId, rt) {
   const set = (plan) => sendTo(hostId, Client.setLimitPlan(threadId, plan));
   const single = own?.mode === 'chain' && own.targets.length === 1 ? own.targets[0] : null;
   return [
-    { label: `Como en Ajustes (${planSummary(hostId, rt.defaultLimitPlan)})`, checked: !own, action: () => set(null) },
+    { label: t('As in Settings ({value})', { value: planSummary(hostId, rt.defaultLimitPlan) }), checked: !own, action: () => set(null) },
     '-',
-    { label: 'Pasar a la suscripción con más cuota', checked: own?.mode === 'mostQuota', action: () => set({ mode: 'mostQuota', targets: [] }) },
-    { label: 'Pasar a…', submenu: (snap(hostId)?.accounts ?? []).filter((a) => !a.hidden).flatMap((a) => [{ section: a.name }, ...visibleModels(a).map((m) => ({ label: m.name, checked: single?.accountId === a.id && single?.model === m.id, action: () => set({ mode: 'chain', targets: [{ accountId: a.id, model: m.id }] }) }))]) },
-    { label: 'Varias, en orden…', checked: own?.mode === 'chain' && own.targets.length > 1, action: () => sheets.openLimitPlanEditor(hostId, threadId) },
-    { label: 'Esperar a que se reinicie y seguir', checked: own?.mode === 'wait', action: () => set({ mode: 'wait', targets: [] }) },
-    { label: 'Avisarme y decidir yo', checked: own?.mode === 'ask', action: () => set({ mode: 'ask', targets: [] }) },
+    { label: t('Switch to the subscription with most quota'), checked: own?.mode === 'mostQuota', action: () => set({ mode: 'mostQuota', targets: [] }) },
+    { label: t('Switch to…'), submenu: (snap(hostId)?.accounts ?? []).filter((a) => !a.hidden).flatMap((a) => [{ section: a.name }, ...visibleModels(a).map((m) => ({ label: m.name, checked: single?.accountId === a.id && single?.model === m.id, action: () => set({ mode: 'chain', targets: [{ accountId: a.id, model: m.id }] }) }))]) },
+    { label: t('Several, in order…'), checked: own?.mode === 'chain' && own.targets.length > 1, action: () => sheets.openLimitPlanEditor(hostId, threadId) },
+    { label: t('Wait for the reset and carry on'), checked: own?.mode === 'wait', action: () => set({ mode: 'wait', targets: [] }) },
+    { label: t('Tell me and let me decide'), checked: own?.mode === 'ask', action: () => set({ mode: 'ask', targets: [] }) },
   ];
 }
 
@@ -1203,8 +1204,8 @@ function effortMenu(anchor) {
   const rt = thread?.runtime;
   const model = modelOf(accountOf(hostId, rt?.selectedAccountId), rt?.selectedModel);
   showMenu(anchor, [
-    { section: 'Nivel de razonamiento' },
-    { label: `Predeterminado${model?.defaultEffort ? ` (${effortName(model.defaultEffort)})` : ''}`, checked: !rt?.selectedEffort, action: () => sendTo(hostId, Client.setEffort(threadId, null)) },
+    { section: t('Reasoning level') },
+    { label: `${t('Default')}${model?.defaultEffort ? ` (${effortName(model.defaultEffort)})` : ''}`, checked: !rt?.selectedEffort, action: () => sendTo(hostId, Client.setEffort(threadId, null)) },
     ...(model?.efforts ?? []).map((e) => ({ label: effortName(e), checked: rt?.selectedEffort === e, action: () => sendTo(hostId, Client.setEffort(threadId, e)) })),
   ]);
 }
@@ -1214,22 +1215,22 @@ function modeMenu(anchor) {
   const cur = thread?.runtime?.mode;
   const guard = thread?.runtime?.guard;
   const items = MODES.map(([id, label, ic, help]) => ({
-    label: id === 'full' && guard ? 'Acceso total (protegido)' : label, icon: cur === id ? null : ic, checked: cur === id,
-    help: id === 'full' && guard ? 'Sin confirmaciones para el trabajo normal. Relevo detiene y te pregunta antes de borrados recursivos, descartes de git o escrituras fuera de la carpeta del proyecto.' : help,
+    label: id === 'full' && guard ? t('Full access (protected)') : t(label), icon: cur === id ? null : ic, checked: cur === id,
+    help: id === 'full' && guard ? t('No confirmations for normal work. Relevo stops and asks you before recursive deletions, git discards or writes outside the project folder.') : t(help),
     action: () => sendTo(hostId, Client.setMode(threadId, id)),
   }));
-  if (has(hostId, 'guard')) items.push('-', { label: 'Guardarraíl de borrados y carpetas', checked: !!guard, help: 'Relevo detiene borrados recursivos o masivos, git clean/reset --hard y cualquier escritura fuera de la carpeta del proyecto, en cualquier modo, y te pide permiso.', action: () => request(hostId, { setGuard: { threadId, on: !guard } }).then((r) => { if (!r.ok) toast(r.error); else toast(guard ? 'Guardarraíl desactivado en este hilo' : 'Guardarraíl activado'); }) });
+  if (has(hostId, 'guard')) items.push('-', { label: t('Guardrail for deletions and folders'), checked: !!guard, help: t('Relevo stops recursive or mass deletions, git clean/reset --hard and any write outside the project folder, in any mode, and asks for your permission.'), action: () => request(hostId, { setGuard: { threadId, on: !guard } }).then((r) => { if (!r.ok) toast(r.error); else toast(guard ? t('Guardrail turned off in this thread') : t('Guardrail turned on')); }) });
   showMenu(anchor, items);
 }
 
 function relayMenu(anchor) {
   const { hostId, threadId } = current();
-  const items = [{ section: 'Continuar la última petición con…' }];
+  const items = [{ section: t('Continue the last request with…') }];
   for (const a of (snap(hostId)?.accounts ?? []).filter((x) => !x.hidden)) {
     let label = a.name;
     if (a.status?.windows?.length) label += ` — ${usageText(a)}`;
-    if (a.status?.exhausted) label += ' (agotada)';
-    if (a.status?.noPlan) label += ' (sin plan)';
+    if (a.status?.exhausted) label += ` (${t('exhausted')})`;
+    if (a.status?.noPlan) label += ` (${t('no plan')})`;
     items.push({ label, submenu: visibleModels(a).map((m) => ({ label: m.name, action: () => sendTo(hostId, Client.relay(threadId, a.id, m.id)) })) });
   }
   showMenu(anchor, items, { alignRight: true });
@@ -1240,11 +1241,11 @@ function projectMenuItems(hostId, projectId, workPath) {
   if (!p) return [];
   const folder = workPath ?? p.path;
   const items = [];
-  if (host(hostId)?.info.local) items.push({ label: 'Abrir en VS Code', action: () => { location.href = `vscode://file/${encodeURI(folder.replaceAll('\\', '/')).replace(/^\/?/, '/').replace(/^\/([A-Za-z]:)/, '$1')}`; } });
-  items.push({ label: 'Copiar ruta', action: () => copyText(folder, 'Ruta copiada') });
-  if (has(hostId, 'projects')) items.push('-', { label: 'Configurar memoria compartida (AGENTS.md)', action: async () => {
+  if (host(hostId)?.info.local) items.push({ label: t('Open in VS Code'), action: () => { location.href = `vscode://file/${encodeURI(folder.replaceAll('\\', '/')).replace(/^\/?/, '/').replace(/^\/([A-Za-z]:)/, '$1')}`; } });
+  items.push({ label: t('Copy path'), action: () => copyText(folder, t('Path copied')) });
+  if (has(hostId, 'projects')) items.push('-', { label: t('Set up shared memory (AGENTS.md)'), action: async () => {
     const r = await request(hostId, { setupSharedMemory: { projectId } });
-    toast(r.ok ? 'Memoria compartida lista: AGENTS.md (+ CLAUDE.md y GEMINI.md la importan)' : r.error);
+    toast(r.ok ? t('Shared memory ready: AGENTS.md (+ CLAUDE.md and GEMINI.md import it)') : r.error);
   } });
   return items;
 }
@@ -1252,12 +1253,12 @@ function projectMenuItems(hostId, projectId, workPath) {
 function projectContextMenu(x, y, hostId, projectId) {
   const p = projectOf(hostId, projectId);
   if (!p) return;
-  const items = [{ label: 'Nuevo hilo', action: () => newThread(hostId, projectId) }];
-  if (has(hostId, 'worktrees')) items.push({ label: 'Nuevo hilo en un worktree', action: () => newThread(hostId, projectId, true) });
-  if (has(hostId, 'teams')) items.push({ label: 'Nuevo equipo de agentes…', action: () => sheets.openNewTeam(hostId, projectId) });
+  const items = [{ label: t('New thread'), action: () => newThread(hostId, projectId) }];
+  if (has(hostId, 'worktrees')) items.push({ label: t('New thread in a worktree'), action: () => newThread(hostId, projectId, true) });
+  if (has(hostId, 'teams')) items.push({ label: t('New team of agents…'), action: () => sheets.openNewTeam(hostId, projectId) });
   items.push(...projectMenuItems(hostId, projectId));
-  if (has(hostId, 'projects')) items.push('-', { label: 'Quitar de Relevo…', danger: true, action: async () => {
-    const ok = await alertSheet({ title: `¿Quitar «${p.name}» de Relevo?`, message: 'La carpeta del proyecto no se toca; solo se eliminan los hilos guardados en Relevo.', buttons: [{ label: 'Quitar y borrar sus hilos', role: 'destructive' }, { label: 'Cancelar', role: 'cancel' }] });
+  if (has(hostId, 'projects')) items.push('-', { label: t('Remove from Relevo…'), danger: true, action: async () => {
+    const ok = await alertSheet({ title: t('Remove “{project}” from Relevo?', { project: p.name }), message: t("The project's folder isn't touched; only the threads saved in Relevo are deleted."), buttons: [{ label: t('Remove and delete its threads'), role: 'destructive' }, { label: t('Cancel'), role: 'cancel' }] });
     if (!ok) return;
     const r = await request(hostId, { removeProject: { projectId, deleteThreads: true } });
     if (!r.ok) toast(r.error);
@@ -1267,21 +1268,21 @@ function projectContextMenu(x, y, hostId, projectId) {
 }
 
 function threadContextMenu(x, y, hostId, threadId) {
-  const t = summaryOf(hostId, threadId);
-  if (!t) return;
-  const hasUser = !!t.preview;
+  const th = summaryOf(hostId, threadId);
+  if (!th) return;
+  const hasUser = !!th.preview;
   showMenu({ x, y }, [
-    ...(has(hostId, 'teams') && !t.team ? [{ label: 'Añadir coordinador a este hilo…', action: () => sheets.openNewTeam(hostId, t.projectId, '', { threadId }) }, '-'] : []),
-    { label: 'Renombrar…', disabled: !has(hostId, 'threads'), action: async () => {
-      const title = await promptSheet({ title: 'Renombrar hilo', placeholder: 'Título', value: t.title });
+    ...(has(hostId, 'teams') && !th.team ? [{ label: t('Add a coordinator to this thread…'), action: () => sheets.openNewTeam(hostId, th.projectId, '', { threadId }) }, '-'] : []),
+    { label: t('Rename…'), disabled: !has(hostId, 'threads'), action: async () => {
+      const title = await promptSheet({ title: t('Rename thread'), placeholder: t('Title'), value: th.title });
       if (title) { const r = await request(hostId, { renameThread: { threadId, title } }); if (!r.ok) toast(r.error); }
     } },
-    { label: 'Regenerar título con IA', disabled: !has(hostId, 'titles') || !hasUser, action: async () => {
+    { label: t('Regenerate title with AI'), disabled: !has(hostId, 'titles') || !hasUser, action: async () => {
       const r = await request(hostId, { regenerateTitle: { threadId } });
       if (!r.ok) toast(r.error);
     } },
     '-',
-    { label: 'Eliminar hilo', danger: true, disabled: !has(hostId, 'threads'), action: async () => {
+    { label: t('Delete thread'), danger: true, disabled: !has(hostId, 'threads'), action: async () => {
       const r = await request(hostId, { deleteThread: { threadId } });
       if (!r.ok) { toast(r.error); return; }
       if (app.sel?.thread === threadId) select(null, null);
@@ -1296,31 +1297,31 @@ function menubarMenu(name, anchor) {
   const project = summary && projectOf(hostId, summary.projectId);
   const menus = {
     app: [
-      { label: 'Acerca de Relevo', action: () => toast(`Relevo ${app.update?.current ?? ''}`) },
+      { label: t('About Relevo'), action: () => toast(`Relevo ${app.update?.current ?? ''}`) },
       '-',
-      { label: 'Ajustes…', shortcut: 'Ctrl+,', action: () => sheets.openSettings() },
-      { label: 'Buscar actualizaciones…', action: () => sheets.openSettings('updates') },
+      { label: t('Settings…'), shortcut: 'Ctrl+,', action: () => sheets.openSettings() },
+      { label: t('Check for updates…'), action: () => sheets.openSettings('updates') },
     ],
     file: [
-      { label: 'Nuevo hilo', shortcut: 'Ctrl+N', action: () => newThread() },
-      { label: 'Nuevo hilo en un worktree', shortcut: 'Ctrl+Alt+N', action: () => { const t = targetProject(); if (t) newThread(t.hostId, t.projectId, true); } },
-      { label: 'Nuevo equipo de agentes…', shortcut: 'Ctrl+Alt+E', action: () => { const t = targetProject(); if (t) sheets.openNewTeam(t.hostId, t.projectId); else sheets.openNewProject(); } },
-      { label: 'Añadir coordinador a este hilo…', disabled: !summary || !!summary.team || !has(hostId, 'teams'), action: () => sheets.openNewTeam(hostId, summary.projectId, '', { threadId }) },
-      { label: 'Añadir proyecto…', shortcut: 'Ctrl+O', action: () => sheets.openNewProject() },
+      { label: t('New thread'), shortcut: 'Ctrl+N', action: () => newThread() },
+      { label: t('New thread in a worktree'), shortcut: 'Ctrl+Alt+N', action: () => { const t = targetProject(); if (t) newThread(t.hostId, t.projectId, true); } },
+      { label: t('New team of agents…'), shortcut: 'Ctrl+Alt+E', action: () => { const t = targetProject(); if (t) sheets.openNewTeam(t.hostId, t.projectId); else sheets.openNewProject(); } },
+      { label: t('Add a coordinator to this thread…'), disabled: !summary || !!summary.team || !has(hostId, 'teams'), action: () => sheets.openNewTeam(hostId, summary.projectId, '', { threadId }) },
+      { label: t('Add project…'), shortcut: 'Ctrl+O', action: () => sheets.openNewProject() },
     ],
     agents: [
-      { label: 'Actualizar límites', shortcut: 'Ctrl+Mayús+R', action: refreshAll },
-      { label: 'Consumo de tokens…', shortcut: 'Ctrl+Alt+U', action: () => sheets.openUsage() },
-      { label: 'Mostrar consumo de cada mensaje', checked: app.showTurnUsage, action: () => { app.showTurnUsage = !app.showTurnUsage; save('showTurnUsage', app.showTurnUsage); renderThreadSafe(); } },
+      { label: t('Refresh limits'), shortcut: t('Ctrl+Shift+R'), action: refreshAll },
+      { label: t('Token usage…'), shortcut: 'Ctrl+Alt+U', action: () => sheets.openUsage() },
+      { label: t('Show the usage of each message'), checked: app.showTurnUsage, action: () => { app.showTurnUsage = !app.showTurnUsage; save('showTurnUsage', app.showTurnUsage); renderThreadSafe(); } },
       '-',
-      { label: 'Detener agente', shortcut: 'Ctrl+.', disabled: !current().thread?.runtime?.isRunning, action: () => sendTo(hostId, Client.stop(threadId)) },
+      { label: t('Stop agent'), shortcut: 'Ctrl+.', disabled: !current().thread?.runtime?.isRunning, action: () => sendTo(hostId, Client.stop(threadId)) },
     ],
     actions: project?.quickActions?.length
       ? project.quickActions.slice(0, 9).map((qa, i) => ({ label: qa.name, shortcut: `Ctrl+${i + 1}`, action: () => sheets.runQuickAction(hostId, threadId, qa) }))
-      : [{ info: 'Este proyecto no tiene acciones' }],
+      : [{ info: t('This project has no actions') }],
     view: [
-      { label: app.sidebarHidden ? 'Mostrar barra lateral' : 'Ocultar barra lateral', shortcut: 'Ctrl+Mayús+S', action: toggleSidebar },
-      { label: app.showTools ? 'Agrupar acciones' : 'Ver cada acción', shortcut: 'Ctrl+Alt+T', action: toggleTools },
+      { label: app.sidebarHidden ? t('Show sidebar') : t('Hide sidebar'), shortcut: t('Ctrl+Shift+S'), action: toggleSidebar },
+      { label: app.showTools ? t('Group actions') : t('Show each action'), shortcut: 'Ctrl+Alt+T', action: toggleTools },
     ],
   };
   showMenu(anchor, menus[name]);
@@ -1331,7 +1332,7 @@ function renderThreadSafe() { if (T) { T.cache = new Map(); T.rows.innerHTML = '
 function toggleTools() {
   app.showTools = !app.showTools;
   save('showTools', app.showTools);
-  toast(app.showTools ? 'Mostrando cada acción del agente' : 'Acciones del agente agrupadas');
+  toast(app.showTools ? t("Showing each of the agent's actions") : t("The agent's actions are grouped"));
   renderThreadSafe();
 }
 function toggleSidebar() { app.sidebarHidden = !app.sidebarHidden; save('sidebarHidden', app.sidebarHidden); renderSidebar(); }
@@ -1342,16 +1343,16 @@ const commands = {
   applyUpdate: () => sheets.confirmUpdate(),
   restartNow: async () => {
     const busy = app.update?.pendingRestart?.busy ?? 0;
-    const ok = await alertSheet({ title: '¿Reiniciar ahora?', message: busy ? `${busy === 1 ? 'El agente que está trabajando se interrumpe' : `Los ${busy} agentes que están trabajando se interrumpen`} (el hilo y su sesión se conservan: luego basta con decirle que siga).` : 'El servicio se reinicia con la versión nueva.', buttons: [{ label: 'Reiniciar ahora', role: 'destructive' }, { label: 'Esperar', role: 'cancel' }] });
+    const ok = await alertSheet({ title: t('Restart now?'), message: busy ? tn(busy, 'The agent that is working is interrupted (the thread and its session are kept: afterwards, just tell it to carry on).', 'The {n} agents that are working are interrupted (their threads and sessions are kept: afterwards, just tell them to carry on).') : t('The service restarts with the new version.'), buttons: [{ label: t('Restart now'), role: 'destructive' }, { label: t('Wait'), role: 'cancel' }] });
     if (ok) post({ type: 'restartNow' });
   },
   newThread: () => newThread(),
   addProject: () => sheets.openNewProject(),
   pairWelcome: () => {
     const link = $('#welcome-link')?.value.trim();
-    if (!/^relevocompanion:\/\/pair\?/.test(link ?? '')) { toast('Pega un enlace relevocompanion://pair?…'); return; }
+    if (!/^relevocompanion:\/\/pair\?/.test(link ?? '')) { toast(t('Paste a relevocompanion://pair?… link')); return; }
     post({ type: 'pair', link });
-    toast('Conectando…');
+    toast(t('Connecting…'));
   },
   usage: () => sheets.openUsage(),
   refreshAll,
@@ -1410,7 +1411,7 @@ document.addEventListener('click', (e) => {
   if (d.teamGo) { select(hostId, d.teamGo); return; }
   if (d.switch) {
     const key = `${hostId}/${threadId}`;
-    if (d.switch === 'now') applySwitch(key); else { dropSwitch(key); renderQueue(); renderControls(); toast('Cambio de modelo cancelado'); }
+    if (d.switch === 'now') applySwitch(key); else { dropSwitch(key); renderQueue(); renderControls(); toast(t('Model switch cancelled')); }
     return;
   }
   if (d.teamAct) {
@@ -1432,15 +1433,15 @@ document.addEventListener('click', (e) => {
   if (d.outboxDrop) { dropOutgoing(d.outboxDrop); renderOutbox(); return; }
   if (d.outboxEdit) {
     const m = app.outbox.find((o) => o.id === d.outboxEdit);
-    if (m) editSheet({ title: 'Editar el mensaje', note: 'Aún no se ha enviado: se enviará así en cuanto vuelva la conexión.', value: m.text }).then((text) => {
-      if (text && !editOutgoing(m.id, text)) toast('Ya se ha enviado: si sigue en la cola, edítalo allí');
+    if (m) editSheet({ title: t('Edit the message'), note: t("It hasn't been sent yet: it will be sent like this as soon as the connection is back."), value: m.text }).then((text) => {
+      if (text && !editOutgoing(m.id, text)) toast(t('It has already been sent: if it is still in the queue, edit it there'));
       renderOutbox();
     });
     return;
   }
   if (d.queuedEdit) {
     const m = threadOf(hostId, threadId)?.runtime?.queued?.find((q) => q.id === d.queuedEdit);
-    if (m) editSheet({ title: 'Editar el mensaje en cola', note: 'Conserva su sitio: se envía así cuando le toque.', value: m.text }).then((text) => {
+    if (m) editSheet({ title: t('Edit the queued message'), note: t('It keeps its place: it is sent like this when its turn comes.'), value: m.text }).then((text) => {
       if (text && text !== m.text) request(hostId, { editQueued: { threadId, messageId: m.id, text } }).then((r) => { if (!r.ok) toast(r.error); });
     });
     return;
@@ -1495,7 +1496,7 @@ document.addEventListener('click', (e) => {
   if (d.turnChanges) { sheets.openTurnDiff(hostId, threadId, d.turnChanges); return; }
   if (d.redoTree) { request(hostId, { restoreTree: { threadId, tree: d.redoTree } }).then((r) => { if (!r.ok) toast(r.error); }); return; }
   if (d.image) { sheets.imageViewer(hostId, threadId, d.image); return; }
-  if (d.copyCode !== undefined) { copyText(el.closest('pre').querySelector('code').textContent, 'Copiado'); return; }
+  if (d.copyCode !== undefined) { copyText(el.closest('pre').querySelector('code').textContent, t('Copied')); return; }
 });
 
 document.addEventListener('input', (e) => {
@@ -1520,9 +1521,9 @@ document.addEventListener('contextmenu', (e) => {
     e.preventDefault();
     const { hostId, threadId } = current();
     showMenu({ x: e.clientX, y: e.clientY }, [
-      { label: 'Abrir', action: () => sheets.imageViewer(hostId, threadId, th.dataset.image) },
-      { label: 'Copiar imagen', action: async () => sheets.copyImage(await imageData(hostId, threadId, th.dataset.image, 2400)) },
-      { label: 'Copiar ruta', action: () => copyText(th.dataset.image, 'Ruta copiada') },
+      { label: t('Open'), action: () => sheets.imageViewer(hostId, threadId, th.dataset.image) },
+      { label: t('Copy image'), action: async () => sheets.copyImage(await imageData(hostId, threadId, th.dataset.image, 2400)) },
+      { label: t('Copy path'), action: () => copyText(th.dataset.image, t('Path copied')) },
     ]);
   }
 });
@@ -1585,32 +1586,33 @@ document.addEventListener('keydown', (e) => {
 // Inside the native Mac app (window.webkit.messageHandlers.relevo) the notifications are the system's.
 
 const native = () => window.webkit?.messageHandlers?.relevo;
-/** The «Avisos» switch (the host's `notify` setting) each kind of attention belongs to. */
+/** The «Notifications» switch (the host's `notify` setting) each kind of attention belongs to. */
 const NOTIFY_GROUP = { pedir: 'pedir', guard: 'permiso', parado: 'parado', pausa: 'parado', auditoria: 'auditoria' };
-const ATTENTION = { parado: 'El equipo está parado', pedir: 'El orquestador te pide algo', guard: 'Un permiso espera tu decisión', orquestador: 'El orquestador te escribe', fin: 'Objetivo cumplido', pausa: 'Equipo en pausa', presupuesto: 'Presupuesto del equipo superado', resumen: 'Resumen del día del equipo', auditoria: 'Auditoría del equipo' };
+// The titles are English: translated where they are shown, with t().
+const ATTENTION = { parado: 'The team has stopped', pedir: 'The orchestrator asks you for something', guard: 'A permission is waiting for your decision', orquestador: 'The orchestrator writes to you', fin: 'Goal reached', pausa: 'Team paused', presupuesto: 'Team budget exceeded', resumen: 'Daily team summary', auditoria: 'Team audit' };
 
 function notifyChanges(hostId) {
   // A host that knows <relevo:pedir> says when you're needed: only that and the permissions that reach you
   // (a member's own permission goes to the orchestrator first). Older hosts: everything, as before.
   const asks = (snap(hostId)?.hostFeatures ?? []).includes('askUser');
-  // A host with «Avisos» switches (Ajustes › General): what it notifies is what you turned on there.
+  // A host with «Notifications» switches (Settings › General): what it notifies is what you turned on there.
   const kinds = (snap(hostId)?.hostFeatures ?? []).includes('notifyKinds') ? snap(hostId)?.hostSettings?.notify ?? {} : null;
   const wanted = (kind) => (kinds ? !!kinds[NOTIFY_GROUP[kind]] : !asks || ['pedir', 'guard', 'auditoria'].includes(kind));
-  for (const t of snap(hostId)?.threads ?? []) {
-    const key = `${hostId}/${t.id}`;
+  for (const th of snap(hostId)?.threads ?? []) {
+    const key = `${hostId}/${th.id}`;
     const prev = app.notified.get(key);
-    app.notified.set(key, { running: t.isRunning, approval: t.needsApproval, attention: t.attention?.at ?? null });
+    app.notified.set(key, { running: th.isRunning, approval: th.needsApproval, attention: th.attention?.at ?? null });
     if (!prev) continue;
-    const here = !document.hidden && document.hasFocus() && app.sel?.host === hostId && app.sel?.thread === t.id;
+    const here = !document.hidden && document.hasFocus() && app.sel?.host === hostId && app.sel?.thread === th.id;
     if (here) continue;
-    const role = t.team?.role;
-    const who = t.team ? `${t.team.name} · ` : '';
-    if (!prev.approval && t.needsApproval && (!asks || !role || role === 'orchestrator') && (!kinds || kinds.permiso)) notify(hostId, t, `${who}Necesita tu respuesta`, t.title);
-    else if (t.attention && t.attention.at !== prev.attention && wanted(t.attention.kind)) notify(hostId, t, ATTENTION[t.attention.kind] ?? 'El equipo te necesita', t.attention.text);
-    else if (!asks && !role && prev.running && !t.isRunning && !t.needsApproval) notify(hostId, t, t.title, (t.preview ?? '').slice(0, 140));
+    const role = th.team?.role;
+    const who = th.team ? `${th.team.name} · ` : '';
+    if (!prev.approval && th.needsApproval && (!asks || !role || role === 'orchestrator') && (!kinds || kinds.permiso)) notify(hostId, th, `${who}${t('Needs your answer')}`, th.title);
+    else if (th.attention && th.attention.at !== prev.attention && wanted(th.attention.kind)) notify(hostId, th, ATTENTION[th.attention.kind] ? t(ATTENTION[th.attention.kind]) : t('The team needs you'), th.attention.text);
+    else if (!asks && !role && prev.running && !th.isRunning && !th.needsApproval) notify(hostId, th, th.title, (th.preview ?? '').slice(0, 140));
   }
   if (kinds ? !kinds.hito : asks) { reportStatus(); return; }
-  // A milestone reached: good news worth a notification (on a host with «Avisos», if you turned that on).
+  // A milestone reached: good news worth a notification (on a host with «Notifications», if you turned that on).
   for (const team of snap(hostId)?.hostTeams ?? []) {
     const key = `${hostId}/team/${team.id}`;
     const done = (team.milestones ?? []).filter((m) => m.done).map((m) => m.id);
@@ -1618,9 +1620,9 @@ function notifyChanges(hostId) {
     app.notified.set(key, done);
     if (!prev) continue;
     const lead = team.members.find((m) => m.role === 'orchestrator');
-    const t = lead && (snap(hostId)?.threads ?? []).find((x) => x.id === lead.threadId);
+    const th = lead && (snap(hostId)?.threads ?? []).find((x) => x.id === lead.threadId);
     for (const m of (team.milestones ?? []).filter((x) => x.done && !prev.includes(x.id))) {
-      if (t) notify(hostId, t, `Hito conseguido (${done.length}/${team.milestones.length})`, m.text);
+      if (th) notify(hostId, th, t('Milestone reached ({done}/{total})', { done: done.length, total: team.milestones.length }), m.text);
     }
   }
   reportStatus();
@@ -1658,5 +1660,6 @@ document.addEventListener('click', () => { if (!native() && 'Notification' in wi
 setInterval(() => { if (current().thread?.runtime?.pendingRelay) { T.sig.banner = null; renderBanner(); } }, 1000);
 setInterval(() => renderSidebar(), 60_000);
 
+localizePage();
 connect();
 render();

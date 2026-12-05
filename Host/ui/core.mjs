@@ -34,6 +34,29 @@ export const app = {
   sidebarHidden: load('sidebarHidden', false),
 };
 
+/**
+ * What a message between agents is (its label: «informe», «tarea T12», «investigación para Ejecutor 1»), in the
+ * page's language. Labels are written by the host in Spanish because agents read them; only the page translates.
+ */
+const MESSAGE_LABELS = {
+  'informe': 'report', 'informe de investigación': 'research report', 'informe para ti': 'report for you',
+  'espera (no necesita respuesta)': 'waiting (no answer needed)', 'error': 'error', 'pregunta': 'question',
+  'respuesta': 'answer', 'tarea': 'task', 'tarea pausada': 'task paused', 'urgente': 'urgent', 'investigación': 'research',
+  'aviso': 'notice', 'auditoría': 'audit', 'búsqueda': 'search', 'cambios en el equipo': 'team changes',
+  'comprobación': 'check', 'consulta': 'consultation', 'integración': 'integration', 'mensaje': 'message',
+  'permiso': 'permission', 'permiso denegado': 'permission denied', 'petición': 'request', 'reinicio': 'restart',
+  'reintento': 'retry', 'sesión nueva': 'new session', 'traspaso': 'handoff', 'varios mensajes': 'several messages',
+  'vigilante': 'watchdog', 'tarea periódica': 'periodic task', 'tareas periódicas': 'periodic tasks', 'registro': 'log',
+  'decisión': 'decision', 'hito': 'milestone',
+};
+export function messageLabel(label) {
+  if (!label || language() === 'es') return label;
+  const m = /^(.*?)(?: para (.+?))?(?: (T\d+))?$/.exec(String(label));
+  const word = MESSAGE_LABELS[m[1].toLowerCase()];
+  if (!word) return label;
+  return [word, m[2] ? `for ${m[2]}` : null, m[3] ?? null].filter(Boolean).join(' ');
+}
+
 /** The text written in index.html (marked data-i18n), in the language in use. */
 export function localizePage() {
   document.documentElement.lang = language();

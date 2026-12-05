@@ -6,6 +6,7 @@
 import tls from 'node:tls';
 import crypto from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import { t } from './i18n.mjs';
 
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const MAX_MESSAGE = 32 << 20;
@@ -64,12 +65,12 @@ export function connectCompanion({ host, port, serverId, secret, timeout = 8000 
       checkServerIdentity: () => undefined, // no certificate: the key is the proof
       session: undefined,
     });
-    const timer = setTimeout(() => fail('unreachable', `${host}: sin respuesta`), timeout);
+    const timer = setTimeout(() => fail('unreachable', t('{host}: no answer', { host })), timeout);
     socket.on('error', (e) => {
       const tlsAlert = /alert|handshake|decrypt|psk/i.test(e.message) || e.code?.startsWith?.('ERR_SSL');
       fail(e.code === 'ECONNREFUSED' ? 'refused' : tlsAlert ? 'key' : 'unreachable', `${host}: ${e.message}`);
     });
-    socket.on('close', () => fail('key', `${host}: la conexión se cerró durante el saludo`));
+    socket.on('close', () => fail('key', t('{host}: the connection was closed during the handshake', { host })));
     socket.once('secureConnect', () => {
       const key = crypto.randomBytes(16).toString('base64');
       const authority = host.includes(':') ? `[${host}]:${port}` : `${host}:${port}`;
@@ -79,12 +80,12 @@ export function connectCompanion({ host, port, serverId, secret, timeout = 8000 
       const onData = (chunk) => {
         head = Buffer.concat([head, chunk]);
         const end = head.indexOf('\r\n\r\n');
-        if (end < 0) { if (head.length > 16_384) fail('unreachable', `${host}: respuesta inválida`); return; }
+        if (end < 0) { if (head.length > 16_384) fail('unreachable', t('{host}: invalid response', { host })); return; }
         socket.off('data', onData);
         const response = head.subarray(0, end).toString('latin1');
         const accept = crypto.createHash('sha1').update(key + WS_GUID).digest('base64');
         if (!/^HTTP\/1\.1 101/.test(response) || !response.toLowerCase().includes(accept.toLowerCase())) {
-          fail('unreachable', `${host}: no es un host de Relevo`);
+          fail('unreachable', t('{host}: not a Relevo host', { host }));
           return;
         }
         settled = true;

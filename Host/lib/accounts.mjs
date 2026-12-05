@@ -10,6 +10,7 @@ import { AntigravitySession, antigravityProbe, antigravityEnv, tokenFile } from 
 import fs from 'node:fs';
 import os from 'node:os';
 import { findCLI } from './platform.mjs';
+import { t } from './i18n.mjs';
 
 /** ACP agents' programs by name, looked up once (on Windows a bare name doesn't run without its extension). */
 const found = new Map();
@@ -19,7 +20,8 @@ function acpBin(name) {
   return found.get(name) ?? name;
 }
 
-const CLAUDE_MODELS = [{ id: 'default', name: 'Predeterminado' }, { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }];
+// The names here and in the presets are English: they are translated where an account is built or shown.
+const CLAUDE_MODELS = [{ id: 'default', name: 'Default' }, { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }];
 
 /** Anthropic-compatible APIs (Claude Code with ANTHROPIC_BASE_URL and a key), like AnthropicAPIProvider.swift. */
 export const API_PRESETS = {
@@ -32,7 +34,7 @@ export const API_PRESETS = {
     name: 'Anthropic API', symbol: 'key', tint: '#C96442', baseURL: null, keyURL: 'https://console.anthropic.com/settings/keys',
     models: [{ id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }], main: 'sonnet', fast: 'haiku',
   },
-  custom: { name: 'API compatible con Anthropic', symbol: 'cpu', tint: '#5B6CFF', models: [], main: null, fast: null },
+  custom: { name: 'Anthropic-compatible API', symbol: 'cpu', tint: '#5B6CFF', models: [], main: null, fast: null },
 };
 
 /** ACP agents (ACPAgent.swift on the Mac). */
@@ -41,7 +43,7 @@ export const ACP_PRESETS = {
   // DeepSeek Harness speaks ACP with `--profile acp` and keeps whatever sign-in it was set up with (an API key,
   // or OAuth through OpenRouter/ZenMux plugins): Relevo just drives it.
   dsh: { name: 'DeepSeek Harness', symbol: 'water.waves', tint: '#4D6BFE', bin: 'dsh', args: ['--profile', 'acp'], homeVar: null, login: null },
-  custom: { name: 'Agente ACP', symbol: 'cpu', tint: '#6B7280', bin: null, args: [], homeVar: null, login: null },
+  custom: { name: 'ACP agent', symbol: 'cpu', tint: '#6B7280', bin: null, args: [], homeVar: null, login: null },
 };
 
 export const TYPES = ['claude', 'codex', 'antigravity', 'api', 'acp'];
@@ -74,13 +76,13 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
   switch (def.type) {
     case 'claude':
       return { ...base, kind: 'claude', agentName: 'Claude Code', symbol: 'asterisk', tint: '#D97857', Session: ClaudeSession, probe: claudeProbe,
-        bin: bins.claude, env: { ...agentEnv, CLAUDE_CONFIG_DIR: home }, home, models: CLAUDE_MODELS, loginArgs: ['auth', 'login'],
+        bin: bins.claude, env: { ...agentEnv, CLAUDE_CONFIG_DIR: home }, home, models: CLAUDE_MODELS.map((m) => ({ ...m, name: t(m.name) })), loginArgs: ['auth', 'login'],
         // Signing in to a Claude account happens only in Claude Code's own flow, in a terminal on the host: Relevo
         // never sees, relays or stores the sign-in code or the credentials.
         loginInTerminal: true };
     case 'codex':
       return { ...base, kind: 'codex', agentName: 'Codex', symbol: 'hexagon', tint: '#12A380', Session: CodexSession, probe: codexProbe,
-        bin: bins.codex, env: { ...agentEnv, CODEX_HOME: home }, home, models: [{ id: 'default', name: 'Predeterminado' }], loginArgs: ['login', '--device-auth'] };
+        bin: bins.codex, env: { ...agentEnv, CODEX_HOME: home }, home, models: [{ id: 'default', name: t('Default') }], loginArgs: ['login', '--device-auth'] };
     case 'antigravity': {
       // The Gemini account uses your own agy login. (`isolated`: a second Google login from before Relevo allowed
       // one subscription per provider; it keeps its own HOME.)
@@ -88,7 +90,7 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
       const started = () => { try { return fs.statSync(tokenFile(agyHome)).mtimeMs; } catch { return 0; } };
       return { ...base, kind: 'gemini', agentName: 'Antigravity', symbol: 'sparkle', tint: '#4585F5', Session: AntigravitySession,
         probe: (o) => antigravityProbe({ ...o, home: agyHome }), bin: bins.antigravity, env: antigravityEnv(agentEnv, home, !!def.isolated), home: agyHome,
-        models: [{ id: 'default', name: 'Predeterminado' }, ...GEMINI_MODELS], loginArgs: [],
+        models: [{ id: 'default', name: t('Default') }, ...GEMINI_MODELS], loginArgs: [],
         // agy's sign-in is interactive and never exits on its own: it's done when the login file is written.
         // It needs a real terminal (with pipes it prints nothing), so the apps show the command to run in one.
         loginDone: (since) => started() > since, loginInTerminal: true };
@@ -109,7 +111,7 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
         if (fast) Object.assign(env, { ANTHROPIC_DEFAULT_HAIKU_MODEL: fast, ANTHROPIC_SMALL_FAST_MODEL: fast });
       } else env.ANTHROPIC_API_KEY = def.apiKey ?? '';
       return { ...base, kind: `api:${def.preset ?? 'custom'}`, agentName: `Claude Code + ${def.name}`, symbol: p.symbol, tint: p.tint, Session: ClaudeSession,
-        probe: () => apiProbe(def, p), bin: bins.claude, env, home, usesAPIKey: true, models: [{ id: 'default', name: `Predeterminado (${models.find((m) => m.id === main)?.name ?? main})` }, ...models] };
+        probe: () => apiProbe(def, p), bin: bins.claude, env, home, usesAPIKey: true, models: [{ id: 'default', name: t('Default ({model})', { model: models.find((m) => m.id === main)?.name ?? main }) }, ...models] };
     }
     case 'acp': {
       if (def.preset && !ACP_PRESETS[def.preset]) return null;
@@ -118,8 +120,8 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
       if (p.homeVar) env[p.homeVar] = home;
       return { ...base, kind: `acp:${def.preset ?? 'custom'}`, agentName: def.name, symbol: p.symbol, tint: p.tint, Session: ACPSession, probe: acpProbe,
         bin: def.command || bins[p.bin] || acpBin(p.bin), args: def.args?.length ? def.args : p.args, env, home,
-        models: [{ id: 'default', name: 'Predeterminado' }], loginArgs: p.login,
-        loginHint: p.login ? `${def.name} necesita iniciar sesión: Ajustes › Suscripciones › Iniciar sesión.` : `${def.name} necesita iniciar sesión: ábrelo una vez en una terminal del host.` };
+        models: [{ id: 'default', name: t('Default') }], loginArgs: p.login,
+        loginHint: p.login ? t('{name} needs to sign in: Settings › Subscriptions › Sign in.', { name: def.name }) : t('{name} needs to sign in: open it once in a terminal on the host.', { name: def.name }) };
     }
     default: return null;
   }
@@ -127,17 +129,17 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
 
 /** A pay-per-use API: signed in when it has a key; its balance when the provider tells (DeepSeek). */
 async function apiProbe(def, preset) {
-  if (!def.apiKey) return { loggedIn: false, windows: [], error: 'Falta la API key: Ajustes › Suscripciones' };
-  const status = { loggedIn: true, windows: [], note: 'Pago por uso', error: null };
+  if (!def.apiKey) return { loggedIn: false, windows: [], error: t('The API key is missing: Settings › Subscriptions') };
+  const status = { loggedIn: true, windows: [], note: t('Pay-per-use'), error: null };
   try {
     if (preset.balance === 'deepseek') {
       const r = await fetch(`${preset.apiRoot}/user/balance`, { headers: { Authorization: `Bearer ${def.apiKey}` }, signal: AbortSignal.timeout(15_000) });
-      if (r.status === 401) return { loggedIn: false, windows: [], error: 'La API key no es válida' };
+      if (r.status === 401) return { loggedIn: false, windows: [], error: t('The API key is not valid') };
       const b = (await r.json()).balance_infos?.[0];
-      if (b) { status.note = `Saldo: ${Number(b.total_balance).toFixed(2)} ${b.currency}`; status.balance = Number(b.total_balance); }
+      if (b) { status.note = t('Balance: {amount} {currency}', { amount: Number(b.total_balance).toFixed(2), currency: b.currency }); status.balance = Number(b.total_balance); }
     }
   } catch (e) {
-    status.error = `No he podido consultar el saldo: ${e.message}`;
+    status.error = t("Couldn't check the balance: {error}", { error: e.message });
   }
   return status;
 }

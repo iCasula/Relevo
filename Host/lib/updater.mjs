@@ -8,6 +8,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import crypto from 'node:crypto';
 import { untarGz } from './platform.mjs';
+import { t } from './i18n.mjs';
 
 export const DEFAULT_REPO = 'iCasula/Relevo';
 /** The release signing key (ed25519, SPKI DER in base64). */
@@ -61,10 +62,10 @@ async function asset(url, timeout = 30_000) {
 async function signedManifest(repo, tag, publicKey) {
   const [manifestBytes, signature] = await Promise.all([asset(releaseURL(repo, tag, 'manifest.json')), asset(releaseURL(repo, tag, 'manifest.sig'))]);
   if (!manifestBytes || !signature) return null;
-  if (!verifyManifest(manifestBytes, signature.toString('utf8'), publicKey)) throw new Error(`La firma de ${tag ?? 'la última versión'} no es válida: no la instalo`);
+  if (!verifyManifest(manifestBytes, signature.toString('utf8'), publicKey)) throw new Error(t("The signature of {version} isn't valid: not installing it", { version: tag ?? t('the latest version') }));
   const manifest = JSON.parse(manifestBytes.toString('utf8'));
-  if (tag && manifest.tag !== tag) throw new Error(`El manifiesto es de ${manifest.tag}, no de ${tag}`);
-  if (!parse(manifest.tag)) throw new Error('Manifiesto sin versión');
+  if (tag && manifest.tag !== tag) throw new Error(t('The manifest is for {found}, not for {wanted}', { found: manifest.tag, wanted: tag }));
+  if (!parse(manifest.tag)) throw new Error(t('Manifest without a version'));
   return manifest;
 }
 
@@ -84,10 +85,10 @@ export async function checkForUpdate({ appDir, repo = DEFAULT_REPO }) {
 /** The program's files from a release, checked against its signed manifest: Map(relative path → bytes). */
 export async function fetchSignedRelease(tag, repo = DEFAULT_REPO, publicKey = RELEASE_PUBLIC_KEY) {
   const manifest = await signedManifest(repo, tag, publicKey);
-  if (!manifest) throw new Error(`La versión ${tag} no está publicada o no está firmada: no la instalo`);
+  if (!manifest) throw new Error(t("Version {version} isn't published or isn't signed: not installing it", { version: tag }));
   const archive = await asset(releaseURL(repo, tag, assetNames(tag).archive), 120_000);
-  if (!archive) throw new Error(`A la versión ${tag} le falta el paquete`);
-  if (sha256(archive) !== manifest.archive) throw new Error('El paquete descargado no coincide con el manifiesto firmado');
+  if (!archive) throw new Error(t('Version {version} is missing its package', { version: tag }));
+  if (sha256(archive) !== manifest.archive) throw new Error(t("The downloaded package doesn't match the signed manifest"));
   return { files: filesFromArchive(archive, manifest), version: tag.replace(/^v/, '') };
 }
 
@@ -97,18 +98,18 @@ export function filesFromArchive(archive, manifest) {
   for (const [name, data] of untarGz(archive)) {
     const rel = ARCHIVE_FILE.exec(name)?.[1];
     if (!rel || !PROGRAM_FILE.test(rel)) continue;
-    if (manifest.files[rel] !== sha256(data)) throw new Error(`${rel} no coincide con el manifiesto firmado`);
+    if (manifest.files[rel] !== sha256(data)) throw new Error(t("{file} doesn't match the signed manifest", { file: rel }));
     files.set(rel, data);
   }
-  for (const rel of Object.keys(manifest.files)) if (!files.has(rel)) throw new Error(`Falta ${rel} en el paquete`);
-  if (!files.has('relevo-host.mjs')) throw new Error('relevo-host.mjs no está en el paquete');
+  for (const rel of Object.keys(manifest.files)) if (!files.has(rel)) throw new Error(t('{file} is missing from the package', { file: rel }));
+  if (!files.has('relevo-host.mjs')) throw new Error(t("relevo-host.mjs isn't in the package"));
   return files;
 }
 
 /** The development branch, unsigned: only on explicit request (`relevo-host update main`). */
 async function fetchBranch(branch, repo) {
   const archive = await asset(`https://codeload.github.com/${repo}/tar.gz/refs/heads/${encodeURIComponent(branch)}`, 120_000);
-  if (!archive) throw new Error(`No existe la rama ${branch}`);
+  if (!archive) throw new Error(t("The branch {branch} doesn't exist", { branch }));
   const files = new Map();
   for (const [name, data] of untarGz(archive)) {
     const rel = ARCHIVE_FILE.exec(name)?.[1];
@@ -150,7 +151,7 @@ export function restoreProgram(appDir) {
  */
 export async function installVersion({ appDir, ref, repo = DEFAULT_REPO, allowUnsigned = false }) {
   const isTag = !!parse(ref);
-  if (!isTag && !allowUnsigned) throw new Error(`${ref} no es una versión publicada`);
+  if (!isTag && !allowUnsigned) throw new Error(t("{version} isn't a published version", { version: ref }));
   const { files, version } = isTag ? await fetchSignedRelease(ref, repo) : await fetchBranch(ref, repo);
   const from = installedVersion(appDir);
   backupProgram(appDir);

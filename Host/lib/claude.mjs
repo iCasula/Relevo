@@ -4,29 +4,31 @@
 import { spawnCLI, killTree } from './platform.mjs';
 import { EventEmitter } from 'node:events';
 import readline from 'node:readline';
+import { t, tc } from './i18n.mjs';
 
 const CLI_MODE = { ask: 'manual', autoEdit: 'acceptEdits', full: 'bypassPermissions', plan: 'plan' };
 
+// English here: translated where a window is made (the language may be chosen after this module loads).
 export const WINDOW_LABELS = {
-  five_hour: '5 h', session: '5 h', seven_day: 'Semana', weekly_all: 'Semana',
-  seven_day_opus: 'Semana · Opus', seven_day_sonnet: 'Semana · Sonnet',
+  five_hour: '5 h', session: '5 h', seven_day: 'Week', weekly_all: 'Week',
+  seven_day_opus: 'Week · Opus', seven_day_sonnet: 'Week · Sonnet',
 };
 
 export function parseUsage(r) {
   const windows = [];
   for (const l of r.limits ?? []) {
     if (typeof l.percent !== 'number' || !l.kind) continue;
-    let id = l.kind, label = WINDOW_LABELS[l.kind] ?? l.kind.replaceAll('_', ' ');
+    let id = l.kind, label = WINDOW_LABELS[l.kind] ? t(WINDOW_LABELS[l.kind]) : l.kind.replaceAll('_', ' ');
     if (l.kind === 'weekly_scoped') {
-      const model = l.scope?.model?.display_name ?? 'modelo';
-      id = `weekly_${model}`; label = `Semana · ${model}`;
+      const model = l.scope?.model?.display_name ?? t('model');
+      id = `weekly_${model}`; label = t('Week · {model}', { model });
     }
     windows.push({ id, label, percent: l.percent, resetsAt: toDate(l.resets_at) });
   }
   if (!windows.length && r.rate_limits) {
     for (const key of ['five_hour', 'seven_day', 'seven_day_opus', 'seven_day_sonnet']) {
       const w = r.rate_limits[key];
-      if (w && typeof w.utilization === 'number') windows.push({ id: key, label: WINDOW_LABELS[key], percent: w.utilization, resetsAt: toDate(w.resets_at) });
+      if (w && typeof w.utilization === 'number') windows.push({ id: key, label: t(WINDOW_LABELS[key]), percent: w.utilization, resetsAt: toDate(w.resets_at) });
     }
   }
   const plan = r.subscription_type ? r.subscription_type[0].toUpperCase() + r.subscription_type.slice(1) : null;
@@ -36,7 +38,7 @@ export function parseUsage(r) {
 export function parseModels(r) {
   return (r.models ?? []).filter((m) => m.value).map((m) => {
     let name = m.displayName ?? m.value;
-    if (m.value === 'default' && m.description) name = `Predeterminado (${m.description.split('·')[0].trim()})`;
+    if (m.value === 'default' && m.description) name = t('Default ({model})', { model: m.description.split('·')[0].trim() });
     const efforts = m.supportedEffortLevels?.length ? m.supportedEffortLevels : null;
     return { id: m.value, name, detail: m.description ?? null, efforts };
   });
@@ -71,11 +73,14 @@ export function classify(message) {
   return 'other';
 }
 
-/** One-line summary of a tool call, as in the Mac's transcript. */
+/**
+ * One-line summary of a tool call, as in the Mac's transcript. The titles of reads, edits and searches stay in
+ * Spanish: a handoff's summary of a turn tells them apart by those words (EDIT and READ in handoff.mjs).
+ */
 export function toolTitle(name, input = {}) {
   const base = (p) => (typeof p === 'string' ? p.split(/[\\/]/).filter(Boolean).pop() ?? p : '');
   switch (name) {
-    case 'Bash': return input.description || input.command || 'Comando';
+    case 'Bash': return input.description || input.command || t('Command');
     case 'Read': return `Leer ${base(input.file_path)}`;
     case 'Write': return `Crear ${base(input.file_path)}`;
     case 'Edit': case 'MultiEdit': return `Editar ${base(input.file_path)}`;
@@ -83,7 +88,7 @@ export function toolTitle(name, input = {}) {
     case 'Grep': return `Buscar «${input.pattern ?? ''}»`;
     case 'WebFetch': return `Abrir ${input.url ?? ''}`;
     case 'WebSearch': return `Buscar en la web «${input.query ?? ''}»`;
-    case 'Task': case 'Agent': return input.description || 'Subagente';
+    case 'Task': case 'Agent': return input.description || t('Subagent');
     case 'TodoWrite': return 'Plan';
     default: return name;
   }
@@ -148,7 +153,7 @@ export class ClaudeSession extends EventEmitter {
     this.turnActive = true;
     this.pendingLimit = null;
     this.lastActive = Date.now();
-    this.emit('status', 'Claude está trabajando…');
+    this.emit('status', t('{agent} is working…', { agent: 'Claude' }));
     this._write({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } });
   }
 
@@ -215,24 +220,24 @@ export class ClaudeSession extends EventEmitter {
           this.resumeId = o.session_id;
           this.emit('session', o.session_id);
           // An init we didn't ask for: the CLI woke up by itself (a background task finished).
-          if (!this.turnActive) { this.turnActive = true; this.emit('turnStarted', this.finishedTask ? `Terminó en segundo plano: ${this.finishedTask}. El agente retoma.` : null); }
+          if (!this.turnActive) { this.turnActive = true; this.emit('turnStarted', this.finishedTask ? t('Finished in the background: {task}. The agent resumes.', { task: this.finishedTask }) : null); }
           this.finishedTask = null;
         } else if (o.subtype === 'background_tasks_changed') {
           // Builds, emulators and monitors the agent left running: while any is alive it isn't really idle.
           const before = new Map((this.background ?? []).map((b) => [b.id, b]));
           this.background = (o.tasks ?? []).filter((x) => x.task_id).map((x) => ({
-            id: x.task_id, description: x.description ?? x.task_type ?? 'tarea', startedAt: before.get(x.task_id)?.startedAt ?? Date.now() / 1000,
+            id: x.task_id, description: x.description ?? x.task_type ?? t('task'), startedAt: before.get(x.task_id)?.startedAt ?? Date.now() / 1000,
           }));
           this.emit('backgroundTasks', this.background);
         } else if (o.subtype === 'task_notification') {
-          this.finishedTask = (this.background ?? []).find((b) => b.id === o.task_id)?.description ?? o.description ?? 'una tarea';
+          this.finishedTask = (this.background ?? []).find((b) => b.id === o.task_id)?.description ?? o.description ?? t('a task');
           // Done: off the list now (the CLI's own update can come after the turn it wakes up).
           if (o.task_id && (this.background ?? []).some((b) => b.id === o.task_id)) {
             this.background = this.background.filter((b) => b.id !== o.task_id);
             this.emit('backgroundTasks', this.background);
           }
-        } else if (o.subtype === 'api_retry') this.emit('status', 'Reintentando la llamada a la API…');
-        else if (o.subtype === 'compact_boundary') this.emit('notice', 'Claude ha compactado el contexto');
+        } else if (o.subtype === 'api_retry') this.emit('status', t('Retrying the API call…'));
+        else if (o.subtype === 'compact_boundary') this.emit('notice', t('{agent} compacted the context', { agent: 'Claude' }));
         break;
       case 'stream_event': {
         const ev = o.event;
@@ -272,7 +277,7 @@ export class ClaudeSession extends EventEmitter {
         this.turnActive = false;
         const failed = o.is_error || (o.subtype && o.subtype !== 'success');
         if (failed) {
-          const text = o.result || (o.errors ?? []).join('\n') || `La ejecución terminó con error (${o.subtype}).`;
+          const text = o.result || (o.errors ?? []).join('\n') || t('The run ended with an error ({subtype}).', { subtype: o.subtype });
           const failure = { kind: classify(text), message: text, resetsAt: null };
           if (this.pendingLimit && failure.kind !== 'auth') { failure.kind = 'limit'; failure.resetsAt = this.pendingLimit.resetsAt; }
           this.emit('failure', failure);
@@ -288,11 +293,11 @@ export class ClaudeSession extends EventEmitter {
         if (!info) break;
         const windows = Object.entries(info.unifiedWindows ?? {})
           .filter(([, w]) => typeof w?.utilization === 'number')
-          .map(([key, w]) => ({ id: key, label: WINDOW_LABELS[key] ?? key, percent: w.utilization * 100, resetsAt: toDate(w.resetsAt) }));
+          .map(([key, w]) => ({ id: key, label: WINDOW_LABELS[key] ? t(WINDOW_LABELS[key]) : key, percent: w.utilization * 100, resetsAt: toDate(w.resetsAt) }));
         if (windows.length) this.emit('usage', { windows, plan: null });
         if (info.status === 'rejected') {
-          const type = WINDOW_LABELS[info.rateLimitType] ?? 'uso';
-          this.pendingLimit = { kind: 'limit', message: `Has alcanzado el límite de ${type} de Claude.`, resetsAt: toDate(info.resetsAt) };
+          const type = WINDOW_LABELS[info.rateLimitType] ? t(WINDOW_LABELS[info.rateLimitType]) : tc('limit', 'usage');
+          this.pendingLimit = { kind: 'limit', message: t("You've reached Claude's {type} limit.", { type }), resetsAt: toDate(info.resetsAt) };
         }
         break;
       }
@@ -324,8 +329,8 @@ export class ClaudeSession extends EventEmitter {
         options: (q.options ?? []).map((x) => ({ label: x.label ?? '', description: x.description ?? null })),
       }));
       this.emit('approval', {
-        key, title: questions.length === 1 ? questions[0].question : `${questions.length} preguntas del agente`, detail: '',
-        options: [{ id: 'deny', label: 'Omitir', isAllow: false }], questions,
+        key, title: questions.length === 1 ? questions[0].question : t('{n} questions from the agent', { n: questions.length }), detail: '',
+        options: [{ id: 'deny', label: t('Skip'), isAllow: false }], questions,
         respond: (choice, answers) => {
           if (answers) this._respond(rid, { behavior: 'allow', updatedInput: { ...input, answers } });
           else this._respond(rid, { behavior: 'deny', message: 'El usuario ha preferido no responder a las preguntas.' });
@@ -334,7 +339,9 @@ export class ClaudeSession extends EventEmitter {
       return;
     }
     const suggestions = req.permission_suggestions ?? [];
-    const detail = [req.description, req.decision_reason, req.blocked_path && `Ruta: ${req.blocked_path}`].filter(Boolean).join('\n');
+    const detail = [req.description, req.decision_reason, req.blocked_path && t('Path: {path}', { path: req.blocked_path })].filter(Boolean).join('\n');
+    // These labels stay in Spanish: the iPhone app tells an allowed request by a resolution that starts with
+    // «Permitir» (TranscriptItemView.swift), and the resolution is the label of the option chosen.
     const options = [{ id: 'allow', label: 'Permitir', isAllow: true }];
     if (suggestions.length) options.push({ id: 'session', label: 'Permitir en esta sesión', isAllow: true });
     options.push({ id: 'deny', label: 'Denegar', isAllow: false });
@@ -371,10 +378,10 @@ export class ClaudeSession extends EventEmitter {
     const tail = (error ?? this.stderrTail ?? '').trim();
     this.proc = null;
     if (this.resumeId && (!this.gotOutput || /no conversation found/i.test(tail)) && code !== 0 && code !== null && code !== 143 && code !== -15) {
-      this.emit('failure', { kind: 'sessionLost', message: 'No se pudo reanudar la sesión de Claude.', resetsAt: null });
+      this.emit('failure', { kind: 'sessionLost', message: t("Couldn't resume Claude's session."), resetsAt: null });
       this.resumeId = null;
     } else if (this.turnActive) {
-      const message = tail || `Claude Code terminó inesperadamente (código ${code}).`;
+      const message = tail || t('{agent} exited unexpectedly (code {code}).', { agent: 'Claude Code', code });
       this.emit('failure', { kind: classify(message), message: message.slice(-1200), resetsAt: null });
     }
     for (const cb of this.pending.values()) cb(null, 'exited');
@@ -397,7 +404,7 @@ export async function probe({ bin, env, cwd }) {
   });
   if (auth) {
     status.email = auth.email ?? null;
-    if (auth.loggedIn === false) { status.loggedIn = false; status.error = 'Sin sesión: ejecuta «relevo-host login claude» en el host'; return status; }
+    if (auth.loggedIn === false) { status.loggedIn = false; status.error = t('Not signed in: run “relevo-host login {provider}” on the host', { provider: 'claude' }); return status; }
   }
   await new Promise((resolve) => {
     const p = spawnCLI(bin, ['-p', '--input-format', 'stream-json', '--output-format', 'stream-json', '--verbose'], { env, cwd, stdio: ['pipe', 'pipe', 'pipe'] });
@@ -427,7 +434,7 @@ export async function probe({ bin, env, cwd }) {
     for (const [id, subtype] of [['init', 'initialize'], ['usage', 'get_usage'], ['models', 'list_models']]) {
       p.stdin.write(JSON.stringify({ type: 'control_request', request_id: id, request: { subtype } }) + '\n');
     }
-    setTimeout(() => { if (!status.windows.length && !status.error) status.error = 'Tiempo de espera agotado'; done(); }, 30_000);
+    setTimeout(() => { if (!status.windows.length && !status.error) status.error = t('Timed out'); done(); }, 30_000);
   });
   return status;
 }
@@ -591,5 +598,5 @@ export class FakeSession extends EventEmitter {
 export function fakeProbe() {
   return { loggedIn: true, email: 'prueba@relevo', plan: 'Prueba', error: null,
     windows: [{ id: 'five_hour', label: '5 h', percent: 12, resetsAt: Date.now() / 1000 + 3600 }],
-    models: [{ id: 'default', name: 'Predeterminado', detail: null, efforts: null }, { id: 'haiku', name: 'Haiku', detail: null, efforts: null }] };
+    models: [{ id: 'default', name: t('Default'), detail: null, efforts: null }, { id: 'haiku', name: 'Haiku', detail: null, efforts: null }] };
 }

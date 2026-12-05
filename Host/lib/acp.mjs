@@ -5,6 +5,7 @@ import { EventEmitter } from 'node:events';
 import readline from 'node:readline';
 import { spawnCLI, killTree } from './platform.mjs';
 import { classify } from './claude.mjs';
+import { t } from './i18n.mjs';
 
 const MODE_KEYWORDS = {
   ask: ['default', 'ask every', 'manual', 'ask'],
@@ -34,7 +35,7 @@ class RPC extends EventEmitter {
     this.proc.stderr.on('data', (d) => { this.tail = (this.tail + d).slice(-4000); });
     this.proc.on('error', (e) => { this.tail = e.message; });
     this.proc.on('exit', (code) => {
-      for (const cb of this.pending.values()) cb({ message: this.tail.trim() || `terminó (código ${code})` }, null);
+      for (const cb of this.pending.values()) cb({ message: this.tail.trim() || t('exited (code {code})', { code }) }, null);
       this.pending.clear();
       this.emit('exit', code, this.tail.trim());
     });
@@ -61,7 +62,7 @@ class RPC extends EventEmitter {
 }
 
 export class ACPSession extends EventEmitter {
-  constructor({ bin, args = [], cwd, env, model, mode, resumeId, agentName = 'El agente', loginHint, guarded = false }) {
+  constructor({ bin, args = [], cwd, env, model, mode, resumeId, agentName = t('The agent'), loginHint, guarded = false }) {
     super();
     Object.assign(this, { bin, args, cwd, env, model: model === 'default' ? '' : model, mode, resumeId, agentName, loginHint, guarded });
     this.rpc = null;
@@ -89,13 +90,13 @@ export class ACPSession extends EventEmitter {
     rpc.on('notification', (method, params) => this._notification(method, params));
     rpc.on('request', (id, method, params) => this._request(id, method, params));
     rpc.on('exit', (code, tail) => { if (this.rpc === rpc) this._exited(code, tail); });
-    this.emit('status', `Conectando con ${this.agentName}…`);
+    this.emit('status', t('Connecting to {agent}…', { agent: this.agentName }));
     rpc.request('initialize', {
       protocolVersion: 1,
       clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false },
       clientInfo: { name: 'relevo', title: 'Relevo', version: '1.0' },
     }).then(({ error, result }) => {
-      if (error) { this._fail('other', `${this.agentName} no arrancó: ${error.message}`); return; }
+      if (error) { this._fail('other', t("{agent} didn't start: {error}", { agent: this.agentName, error: error.message })); return; }
       this.loadSupported = !!result?.agentCapabilities?.loadSession;
       this._openSession();
     });
@@ -111,16 +112,16 @@ export class ACPSession extends EventEmitter {
       this.loading = false;
       if (!error) { this._ready(this.resumeId, result); return; }
       if (this._isAuth(error)) { this._fail('auth', this.loginHint ?? error.message); return; }
-      this.emit('failure', { kind: 'sessionLost', message: `No se pudo reanudar la sesión: ${error.message}` });
+      this.emit('failure', { kind: 'sessionLost', message: t("Couldn't resume the session: {error}", { error: error.message }) });
       this.resumeId = null;
     } else if (this.resumeId) {
-      this.emit('failure', { kind: 'sessionLost', message: `${this.agentName} no permite reanudar sesiones.` });
+      this.emit('failure', { kind: 'sessionLost', message: t("{agent} can't resume sessions.", { agent: this.agentName }) });
       this.resumeId = null;
     }
     const { error, result } = await this.rpc.request('session/new', base);
     if (error || !result?.sessionId) {
       const auth = this._isAuth(error);
-      this._fail(auth ? 'auth' : classify(error?.message ?? ''), auth ? this.loginHint ?? error.message : error?.message ?? `Respuesta inesperada de ${this.agentName}`);
+      this._fail(auth ? 'auth' : classify(error?.message ?? ''), auth ? this.loginHint ?? error.message : error?.message ?? t('Unexpected response from {agent}', { agent: this.agentName }));
       return;
     }
     this._ready(result.sessionId, result);
@@ -138,7 +139,7 @@ export class ACPSession extends EventEmitter {
         models = (option.options ?? []).map((o) => ({ id: o.value ?? o.id, name: o.name ?? o.label ?? o.value ?? o.id, detail: o.description ?? null })).filter((m) => m.id);
       }
     }
-    if (models.length) this.emit('models', [{ id: 'default', name: 'Predeterminado' }, ...models]);
+    if (models.length) this.emit('models', [{ id: 'default', name: t('Default') }, ...models]);
     this.modes = (info?.modes?.availableModes ?? []).filter((m) => m.id).map((m) => ({ id: m.id, name: `${m.name ?? m.id} ${m.description ?? ''}`.toLowerCase() }));
     this._applyMode();
     this._applyModel();
@@ -166,7 +167,7 @@ export class ACPSession extends EventEmitter {
     if (!this.alive) this._start();
     this.turnActive = true;
     this.lastActive = Date.now();
-    this.emit('status', `${this.agentName} está trabajando…`);
+    this.emit('status', t('{agent} is working…', { agent: this.agentName }));
     if (this.ready) this._prompt(prompt); else this.queued.push(prompt);
   }
 
@@ -184,8 +185,8 @@ export class ACPSession extends EventEmitter {
         const tokens = u.totalTokens ?? ((u.inputTokens ?? 0) + (u.outputTokens ?? 0) + (u.thoughtTokens ?? 0));
         if (tokens) this.emit('tokens', { tokens, cacheShare: u.inputTokens ? (u.cachedReadTokens ?? 0) / u.inputTokens : null, cost: null });
       }
-      if (result?.stopReason === 'refusal') this.emit('notice', `${this.agentName} rechazó la petición`);
-      if (result?.stopReason === 'max_tokens') this.emit('notice', 'Se alcanzó el máximo de tokens');
+      if (result?.stopReason === 'refusal') this.emit('notice', t('{agent} refused the request', { agent: this.agentName }));
+      if (result?.stopReason === 'max_tokens') this.emit('notice', t('The token maximum was reached'));
     }
     this.turnActive = false;
     this.lastActive = Date.now();
@@ -230,7 +231,7 @@ export class ACPSession extends EventEmitter {
       case 'tool_call': {
         this.lastKind = 'tool';
         if (!u.toolCallId) break;
-        const title = u.title ?? 'Herramienta';
+        const title = u.title ?? t('Tool');
         this.emit('toolStarted', this._key(u.toolCallId), u.kind ?? title, title, u.rawInput ?? null);
         if (u.status === 'completed' || u.status === 'failed') this.emit('toolFinished', this._key(u.toolCallId), u.status !== 'failed', this._toolContent(u));
         break;
@@ -259,10 +260,10 @@ export class ACPSession extends EventEmitter {
     const options = (params.options ?? []).filter((o) => o.optionId).map((o) => ({ id: o.optionId, label: o.name ?? o.optionId, isAllow: String(o.kind ?? '').startsWith('allow') }));
     this.emit('approval', {
       key: tool.toolCallId ? this._key(tool.toolCallId) : `${Date.now()}`,
-      title: tool.title ?? `${this.agentName} quiere usar una herramienta`,
+      title: tool.title ?? t('{agent} wants to use a tool', { agent: this.agentName }),
       detail: tool.rawInput != null ? text(tool.rawInput).slice(0, 1500) : '',
       questions: null, toolName: tool.kind ?? 'acp', input: tool.rawInput && typeof tool.rawInput === 'object' ? tool.rawInput : null, text: [tool.title, typeof tool.rawInput === 'string' ? tool.rawInput : ''].filter(Boolean).join(' '),
-      options: options.length ? options : [{ id: 'cancel', label: 'Cancelar', isAllow: false }],
+      options: options.length ? options : [{ id: 'cancel', label: t('Cancel'), isAllow: false }],
       respond: (choice) => {
         const outcome = choice === 'cancel' || choice === 'deny' ? { outcome: 'cancelled' } : { outcome: 'selected', optionId: choice };
         this.rpc?.respond(id, { outcome });
@@ -275,7 +276,7 @@ export class ACPSession extends EventEmitter {
     this.rpc = null;
     this.ready = false;
     if (this.turnActive || (code !== 0 && code !== null)) {
-      const message = tail || `${this.agentName} terminó inesperadamente (código ${code}).`;
+      const message = tail || t('{agent} exited unexpectedly (code {code}).', { agent: this.agentName, code });
       this._fail(classify(message), message.slice(-1200));
     }
   }
@@ -283,5 +284,5 @@ export class ACPSession extends EventEmitter {
 
 /** ACP agents don't report quotas: signed in until a turn says otherwise. */
 export async function acpProbe() {
-  return { loggedIn: null, windows: [], note: 'Este agente no informa de su cuota', error: null };
+  return { loggedIn: null, windows: [], note: t("This agent doesn't report its quota"), error: null };
 }

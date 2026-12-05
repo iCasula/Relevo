@@ -7,12 +7,14 @@ import path from 'node:path';
 import { EventEmitter } from 'node:events';
 import { connectCompanion } from './transport.mjs';
 import { applyServerMessage, emptyHostData, parsePairingLink, Client, DEFAULT_PORT } from '../ui/state.mjs';
+import { t } from './i18n.mjs';
 
 const WELCOME_TIMEOUT_MS = 8000;
+// English here: translated where a connection fails (the language may be chosen after this module loads).
 const REASONS = {
-  key: 'Este host no reconoce el equipo: vuelve a vincularlo con un enlace nuevo',
-  refused: 'El host no acepta conexiones (¿está en marcha?)',
-  unreachable: 'No llego al host (¿apagado, dormido o fuera de la red o la VPN?)',
+  key: "This host doesn't recognise this computer: pair it again with a new link",
+  refused: "The host isn't accepting connections (is it running?)",
+  unreachable: "Can't reach the host (off, asleep, or off the network or the VPN?)",
 };
 
 const secretOf = (key) => Buffer.from(key.replaceAll('-', '+').replaceAll('_', '/'), 'base64');
@@ -26,7 +28,7 @@ export class RemoteHost extends EventEmitter {
     this.local = local;
     this.data = emptyHostData();
     this.state = 'offline';
-    this.reason = 'Sin conectar';
+    this.reason = t('Not connected');
     this.via = null;
     this.peer = null;
     this.subscribed = null;
@@ -119,13 +121,13 @@ export class RemoteHost extends EventEmitter {
     if (!result.peer) {
       const reasons = result.errors.map((e) => e.reason);
       const reason = ['key', 'refused', 'unreachable'].find((r) => reasons.includes(r)) ?? 'unreachable';
-      this._retry(REASONS[reason]);
+      this._retry(t(REASONS[reason]));
       return;
     }
     const { peer, via } = result;
     this.peer = peer;
-    this.via = this.local ? 'este equipo' : via;
-    const welcomeTimer = setTimeout(() => { if (this.peer === peer && this.state !== 'connected') this._lost(peer, 'El host no responde'); }, WELCOME_TIMEOUT_MS);
+    this.via = this.local ? t('this computer') : via;
+    const welcomeTimer = setTimeout(() => { if (this.peer === peer && this.state !== 'connected') this._lost(peer, t("The host isn't responding")); }, WELCOME_TIMEOUT_MS);
     peer.on('message', (data) => {
       let msg;
       try { msg = JSON.parse(data.toString('utf8')); } catch { return; }
@@ -138,7 +140,7 @@ export class RemoteHost extends EventEmitter {
       if (msg.addresses) this._learn(msg.addresses);
       this.emit('message', msg);
     });
-    peer.on('close', () => { clearTimeout(welcomeTimer); this._lost(peer, 'El host ha cerrado la conexión'); });
+    peer.on('close', () => { clearTimeout(welcomeTimer); this._lost(peer, t('The host closed the connection')); });
     peer.send(Client.hello(this.device));
     if (this.subscribed) peer.send(Client.subscribe(this.subscribed));
   }
@@ -253,14 +255,14 @@ export class Gateway {
         if (!h) return;
         const [name] = Object.keys(m.message ?? {});
         if (name === 'subscribe') { h.subscribe(m.message.subscribe.threadId ?? null); return; }
-        if (!h.send(m.message)) page.send({ type: 'toast', text: `Sin conexión con ${h.describe().name}` });
+        if (!h.send(m.message)) page.send({ type: 'toast', text: t('No connection to {host}', { host: h.describe().name }) });
         return;
       }
       case 'pair': {
         const info = parsePairingLink(m.link);
-        if (!info) { page.send({ type: 'toast', text: 'Ese enlace no es de vinculación de Relevo (relevocompanion://pair?…)' }); return; }
+        if (!info) { page.send({ type: 'toast', text: t("That isn't a Relevo pairing link (relevocompanion://pair?…)") }); return; }
         const existing = this.hosts.get(info.serverId);
-        if (existing?.local) { page.send({ type: 'toast', text: 'Ese es el host de este equipo: ya está' }); return; }
+        if (existing?.local) { page.send({ type: 'toast', text: t("That is this computer's host: it's already here") }); return; }
         if (existing) {
           existing.info = { ...existing.info, ...info };
           existing.reconnect();

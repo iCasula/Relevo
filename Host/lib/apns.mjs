@@ -3,6 +3,7 @@
 
 import http2 from 'node:http2';
 import crypto from 'node:crypto';
+import { t } from './i18n.mjs';
 
 const b64url = (buf) => Buffer.from(buf).toString('base64').replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
 
@@ -99,9 +100,9 @@ export class APNs {
 
   _post(deviceToken, environment, { topic, type, priority, collapseId = null }, body) {
     const config = this.getConfig();
-    if (!config) return Promise.resolve({ ok: false, reason: 'Falta la clave APNs' });
+    if (!config) return Promise.resolve({ ok: false, reason: t('The APNs key is missing') });
     let token;
-    try { token = this._token(config); } catch (e) { return Promise.resolve({ ok: false, reason: `Clave APNs no válida: ${e.message}` }); }
+    try { token = this._token(config); } catch (e) { return Promise.resolve({ ok: false, reason: t('Invalid APNs key: {error}', { error: e.message }) }); }
     const host = environment === 'production' ? 'api.push.apple.com' : 'api.sandbox.push.apple.com';
     const payload = JSON.stringify(body);
     return new Promise((resolve) => {
@@ -114,7 +115,7 @@ export class APNs {
         });
       } catch (e) { resolve({ ok: false, reason: e.message }); return; }
       let status = 0, data = '';
-      req.setTimeout(20_000, () => { req.close(); resolve({ ok: false, reason: 'APNs no responde' }); });
+      req.setTimeout(20_000, () => { req.close(); resolve({ ok: false, reason: t('APNs is not responding') }); });
       req.on('response', (h) => { status = h[':status']; });
       req.on('data', (d) => { data += d; });
       req.on('error', (e) => resolve({ ok: false, reason: e.message }));

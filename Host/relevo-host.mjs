@@ -42,6 +42,7 @@ import { isWindows, findCLI, spawnCLI, killTree, requestControl, watchControl, l
 import { Gateway } from './lib/remote.mjs';
 import { startUIServer, closeUIServer, uiToken, appURL } from './lib/ui-server.mjs';
 import { DEFAULT_REPO, checkForUpdate, installVersion, installedVersion, latestTag, restoreProgram, PENDING_MARKER } from './lib/updater.mjs';
+import { t } from './lib/i18n.mjs';
 
 const SCRIPT = fileURLToPath(import.meta.url);
 const APP_DIR = path.dirname(SCRIPT);
@@ -116,7 +117,7 @@ switch (command) {
     let gateway = null;
     if (cfg.uiPort) {
       // The desktop app: this host and every other paired one, on a page served to this machine only.
-      gateway = new Gateway({ dataDir: cfg.dataDir, localLink: host.pairing, device: `Escritorio (${os.hostname()})`, version: installedVersion(APP_DIR), log: (m) => host.log(m) });
+      gateway = new Gateway({ dataDir: cfg.dataDir, localLink: host.pairing, device: t('Desktop ({host})', { host: os.hostname() }), version: installedVersion(APP_DIR), log: (m) => host.log(m) });
       gateway.start();
       startUIServer({ port: cfg.uiPort, dataDir: cfg.dataDir, uiDir: cfg.uiDir, gateway, log: (m) => host.log(m) });
     }
@@ -150,7 +151,7 @@ switch (command) {
     const setUpdate = (u) => { host.setUpdate(u); gateway?.setUpdate(host.update); };
     const check = async () => {
       try { setUpdate({ ...(await checkForUpdate({ appDir: APP_DIR, repo })), error: null }); } catch (e) {
-        setUpdate({ checkedAt: Date.now() / 1000, error: `No he podido buscar actualizaciones: ${e.message}` });
+        setUpdate({ checkedAt: Date.now() / 1000, error: t("Couldn't check for updates: {error}", { error: e.message }) });
       }
     };
     const restartNow = () => { host.log('restarting now, as asked'); stop(RESTART_EXIT_CODE); };
@@ -164,7 +165,7 @@ switch (command) {
         setUpdate({ applying: false, available: false, pendingRestart: { version: r.version, busy: host.busyAgents() } });
         restartForUpdate(r.version);
       } catch (e) {
-        setUpdate({ applying: false, error: `La actualización ha fallado: ${e.message}` });
+        setUpdate({ applying: false, error: t('The update failed: {error}', { error: e.message }) });
       }
     };
     host.updater = { check, apply, restartNow };
@@ -197,7 +198,7 @@ switch (command) {
     break;
   }
   case 'login': {
-    // A subscription by provider (the first of that kind) or by its name, as listed in Ajustes › Suscripciones.
+    // A subscription by provider (the first of that kind) or by its name, as listed in Settings › Subscriptions.
     const host = new Host(cfg);
     const want = (process.argv[3] ?? '').toLowerCase();
     const loginable = host.accounts.filter((a) => a.loginArgs);
@@ -212,7 +213,7 @@ switch (command) {
       process.exit(2);
     }
     fs.mkdirSync(account.home, { recursive: true });
-    if (!account.bin) { console.error(`${account.name}: program not found (set its path in Ajustes › Suscripciones › Programa).`); process.exit(1); }
+    if (!account.bin) { console.error(t('{name}: program not found (set its path in Settings › Subscriptions › Program).', { name: account.name })); process.exit(1); }
     console.log(`${account.name} login for this host (${account.home}).`);
     if (account.loginInTerminal) console.log('Open the link it shows, sign in, and paste the code here if it asks for one. The sign-in happens between you and the provider: Relevo only starts its program.');
     const child = spawnCLI(account.bin, account.loginArgs, { env: account.env, stdio: 'inherit' });
@@ -291,7 +292,7 @@ switch (command) {
   }
   case 'desktop': {
     // The desktop app alone, for a machine that only manages hosts elsewhere (a Mac looking after a Windows
-    // PC, a laptop and a server…): the same window, connected to the hosts paired in Ajustes, no agents here.
+    // PC, a laptop and a server…): the same window, connected to the hosts paired in Settings, no agents here.
     // `desktop` opens the window (starting the background part if it isn't running); `--url` prints the link.
     const dataDir = path.resolve(process.env.RELEVO_DESKTOP_DATA ?? path.join(os.homedir(), '.relevo-desktop'));
     const port = Number(process.env.RELEVO_DESKTOP_PORT ?? 47822);
@@ -324,7 +325,7 @@ switch (command) {
 /** The background part of `desktop`: the window's page and its connections to the paired hosts, and updates. */
 function serveDesktop({ dataDir, port }) {
   const log = (m) => console.log(`[relevo-desktop] ${m}`);
-  const gateway = new Gateway({ dataDir, localLink: null, device: `Escritorio (${os.hostname()})`, version: installedVersion(APP_DIR), log });
+  const gateway = new Gateway({ dataDir, localLink: null, device: t('Desktop ({host})', { host: os.hostname() }), version: installedVersion(APP_DIR), log });
   gateway.start();
   const server = startUIServer({ port, dataDir, uiDir: path.join(APP_DIR, 'ui'), gateway, log });
   // Right after an update the process this one replaces may still hold the port for a moment: try again.
@@ -344,7 +345,7 @@ function serveDesktop({ dataDir, port }) {
   const repo = process.env.RELEVO_REPO ?? DEFAULT_REPO;
   const check = async () => {
     try { gateway.setUpdate(await checkForUpdate({ appDir: APP_DIR, repo })); } catch (e) {
-      gateway.setUpdate({ ...gateway.update, checkedAt: Date.now() / 1000, error: `No he podido buscar actualizaciones: ${e.message}` });
+      gateway.setUpdate({ ...gateway.update, checkedAt: Date.now() / 1000, error: t("Couldn't check for updates: {error}", { error: e.message }) });
     }
   };
   gateway.onCheckUpdate = check;
@@ -359,7 +360,7 @@ function serveDesktop({ dataDir, port }) {
       gateway.setUpdate({ ...gateway.update, applying: false, available: false, pendingRestart: { version: r.version, busy: 0 } });
       setTimeout(restart, 500);
     } catch (e) {
-      gateway.setUpdate({ ...gateway.update, applying: false, error: `La actualización ha fallado: ${e.message}` });
+      gateway.setUpdate({ ...gateway.update, applying: false, error: t('The update failed: {error}', { error: e.message }) });
     }
   };
   setTimeout(check, 5000).unref();

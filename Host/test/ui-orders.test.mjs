@@ -10,6 +10,8 @@ import { fileURLToPath } from 'node:url';
 import { esc, markdown } from '../ui/markdown.mjs';
 import { icon } from '../ui/icons.mjs';
 import { orderRefLines } from '../ui/state.mjs';
+import { t, tn, tc } from '../ui/i18n.mjs';
+import '../ui/i18n-es.mjs';
 
 const src = fs.readFileSync(path.join(path.dirname(path.dirname(fileURLToPath(import.meta.url))), 'ui', 'app.mjs'), 'utf8');
 const from = src.indexOf('// MARK: - Orders between agents, folded');
@@ -22,8 +24,8 @@ const team = {
   board: { open: [{ id: 1958, owner: 'Ejecutor 2', text: 'Recompila la base del 133' }], closed: [] },
 };
 const app = { expandedItems: new Set() };
-const { replyHTML } = new Function('esc', 'markdown', 'icon', 'app', 'current', 'teamOf', 'orderRefLines',
-  `${src.slice(from, to)}\nreturn { replyHTML };`)(esc, markdown, icon, app, () => ({ summary: { team: { id: 'T' } } }), () => team, orderRefLines);
+const { replyHTML } = new Function('esc', 'markdown', 'icon', 'app', 'current', 'teamOf', 'orderRefLines', 't', 'tn', 'tc',
+  `${src.slice(from, to)}\nreturn { replyHTML };`)(esc, markdown, icon, app, () => ({ summary: { team: { id: 'T' } } }), () => team, orderRefLines, t, tn, tc);
 const text = (html) => html.replace(/<svg[\s\S]*?<\/svg>/g, '').replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
 
 test('«soltar 659» and «fijar 795» show the rule they are about, also the one already retired', () => {

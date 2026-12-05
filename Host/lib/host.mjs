@@ -25,6 +25,8 @@ import { APNs, validKey } from './apns.mjs';
 import { ActivityPusher } from './liveactivity.mjs';
 import { readableStatus } from './statusline.mjs';
 import { diffSnapshot } from '../ui/state.mjs';
+// `t` is a thread throughout this file: the translation functions are used as i18n.t(), i18n.tn(), i18n.tc().
+import * as i18n from './i18n.mjs';
 
 const PROTOCOL_VERSION = 1;
 const MAX_STORED_ITEMS = 1500;
@@ -83,7 +85,7 @@ export function modelScore(m, tier) {
  */
 export const IDLE_RENEW = { after: 210, until: 290, share: 0.5, minContext: 60_000 };
 /**
- * What reaches you as a notification (your iPhone, the desktop), by the «Avisos» switches of each host. On unless
+ * What reaches you as a notification (your iPhone, the desktop), by the «Notifications» switches of each host. On unless
  * you turn it off: what asks you for something, and a team stopped for good. The rest is news for when you come in.
  */
 export const NOTIFY_DEFAULTS = { pedir: true, permiso: true, parado: true, hito: false, auditoria: false, corte: false };
@@ -114,11 +116,11 @@ const IMAGE_UPLOAD = /\.(png|jpe?g|gif|webp)$/i;
 export const PROVIDERS = {
   claude: {
     kind: 'claude', name: 'Claude', agentName: 'Claude Code', symbol: 'asterisk', tint: '#D97857', Session: ClaudeSession, probe,
-    models: [{ id: 'default', name: 'Predeterminado' }, { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }],
+    models: [{ id: 'default', name: 'Default' }, { id: 'opus', name: 'Opus' }, { id: 'sonnet', name: 'Sonnet' }, { id: 'haiku', name: 'Haiku' }],
   },
   codex: {
     kind: 'codex', name: 'Codex', agentName: 'Codex', symbol: 'hexagon', tint: '#12A380', Session: CodexSession, probe: codexProbe,
-    models: [{ id: 'default', name: 'Predeterminado' }],
+    models: [{ id: 'default', name: 'Default' }],
   },  antigravity: { name: 'Gemini' },
 };
 
@@ -132,7 +134,10 @@ const uuidFrom = (s) => {
  * Why a second subscription of a provider is refused. A plan's limits are meant for one person's ordinary use,
  * so Relevo runs one subscription per provider; pay-per-use API keys are a different thing and can be added.
  */
-const oneSubscription = (existing) => `Relevo admite una sola suscripción por proveedor, y ya tienes «${existing}». Los límites de un plan son para el uso normal de una persona: no se reparte trabajo entre dos suscripciones del mismo proveedor. Si necesitas más capacidad, añade una API key de pago por uso.`;
+const oneSubscription = (existing) => i18n.t("Relevo runs one subscription per provider, and you already have “{name}”. A plan's limits are meant for one person's ordinary use: work isn't spread over two subscriptions of the same provider. If you need more capacity, add a pay-per-use API key.", { name: existing });
+
+/** The title of a thread nobody has written in yet, in any language a host has used. */
+export const isUntitled = (title) => title === 'New thread' || title === 'Nuevo hilo';
 
 /** Drops null/undefined fields so optionals are simply absent, as Swift encodes them. */
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== null && v !== undefined));
@@ -148,8 +153,8 @@ export function windowsFor(a, model) {
   return mine.length ? mine : all;
 }
 
-/** «18:40», or «mar 18:40» when it's not within the next day. */
-const clock = (sec) => new Date(sec * 1000).toLocaleString('es-ES', sec - Date.now() / 1000 > 20 * 3600 ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
+/** «18:40», or «Tue 18:40» when it's not within the next day. */
+const clock = (sec) => new Date(sec * 1000).toLocaleString(i18n.locale(), sec - Date.now() / 1000 > 20 * 3600 ? { weekday: 'short', hour: '2-digit', minute: '2-digit' } : { hour: '2-digit', minute: '2-digit' });
 
 const remoteWindow = (w) => clean({ id: w.id, label: w.label, percent: w.percent, resetsAt: w.resetsAt, detail: w.detail });
 
@@ -272,7 +277,7 @@ export class Host {
       // A turn can't still be running after a restart: settle what was left open.
       for (const item of stored.items) {
         if (item.kind === 'tool' && item.toolState === 'running') item.toolState = 'failed';
-        if (item.kind === 'approval' && !item.resolution) item.resolution = 'Sin respuesta (el host se reinició)';
+        if (item.kind === 'approval' && !item.resolution) item.resolution = i18n.t('No answer (the host restarted)');
       }
       const t = { ...meta, items: stored.items, totalItems: stored.totalItems ?? stored.items.length, queued: meta.queued ?? [] };
       if (!this.accountsById.has(t.accountId)) t.accountId = this.accounts[0]?.id;
@@ -396,8 +401,8 @@ export class Host {
       if (this._rt(t).isRunning) continue;
       if (this.interrupted.has(t.id)) {
         this.interrupted.delete(t.id);
-        this._append(t, { id: uuid(), kind: 'notice', text: 'Relevo se ha reiniciado a mitad de este turno: el agente sigue donde lo dejó' });
-        this._startTurn(t, 'Relevo se ha reiniciado y el turno anterior se cortó a medias. Sigue donde lo dejaste.', false, {
+        this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('Relevo restarted in the middle of this turn: the agent carries on where it left off') });
+        this._startTurn(t, i18n.t('Relevo restarted and the previous turn was cut halfway. Carry on where you left off.'), false, {
           from: { name: 'Relevo', role: 'relevo', label: 'reinicio' },
           prompt: '(Relevo se ha reiniciado y tu turno anterior se cortó a medias: los comandos que estuvieran en marcha se pararon.) Comprueba en qué estado quedó lo que estabas haciendo (ficheros, compilaciones, procesos) y sigue con la tarea donde la dejaste; no repitas lo que ya esté hecho.',
         });
@@ -436,20 +441,20 @@ export class Host {
    */
   hostUpdate(action) {
     const u = this.updater;
-    if (!u) throw new Error('Este host no se puede actualizar desde aquí: no corre como servicio');
+    if (!u) throw new Error(i18n.t("This host can't be updated from here: it isn't running as a service"));
     if (action === 'check') return Promise.resolve(u.check()).then(() => ({ update: this.update ?? null }));
     if (action === 'apply') {
-      if (this.update?.applying) throw new Error('Ya se está instalando');
-      if (!this.update?.latest || !this.update.available) throw new Error('No hay una versión nueva que instalar: busca actualizaciones primero');
+      if (this.update?.applying) throw new Error(i18n.t("It's already being installed"));
+      if (!this.update?.latest || !this.update.available) throw new Error(i18n.t('There is no new version to install: check for updates first'));
       Promise.resolve(u.apply()).catch((e) => this.log(`update: ${e?.message ?? e}`));
       return { started: true, version: this.update.latest };
     }
     if (action === 'restartNow') {
-      if (!this.pendingRestart) throw new Error('No hay ninguna actualización esperando un reinicio');
+      if (!this.pendingRestart) throw new Error(i18n.t('No update is waiting for a restart'));
       u.restartNow();
       return {};
     }
-    throw new Error(`Acción desconocida: ${action}`);
+    throw new Error(i18n.t('Unknown action: {action}', { action }));
   }
 
   restartWhenIdle(version, onIdle) {
@@ -517,7 +522,7 @@ export class Host {
           const text = a.ask != null && t.team ? this.teams.answerAsk(t, a.ask, a.text) : a.text;
           if (name === 'send') this.send(t, text); else this.sendNow(t, text);
         }
-        if (a.id) peer.send({ reply: { requestId: a.id, ok: !!t, ...(t ? {} : { error: 'Ese hilo ya no existe en el host' }) } });
+        if (a.id) peer.send({ reply: { requestId: a.id, ok: !!t, ...(t ? {} : { error: i18n.t('That thread no longer exists on the host') }) } });
         break;
       }
       case 'dequeue': if (t) { t.queued = t.queued.filter((q) => q.id !== String(a.messageId).toUpperCase()); this._changed(t); } break;
@@ -553,13 +558,13 @@ export class Host {
       }
       case 'refreshUsage': this.refreshUsage(); break;
       case 'fetchImage': {
-        if (!t) { peer.send({ image: { requestId: a.requestId, error: 'Hilo desconocido' } }); break; }
+        if (!t) { peer.send({ image: { requestId: a.requestId, error: i18n.t('Unknown thread') } }); break; }
         try { peer.send({ image: { requestId: a.requestId, data: readThreadImage(t, a.path).toString('base64') } }); } catch (e) {
           peer.send({ image: { requestId: a.requestId, error: e.message } });
         }
         break;
       }
-      case 'openOnMac': peer.send({ toast: { _0: `«Abrir» no está disponible en ${this.config.name}` } }); break;
+      case 'openOnMac': peer.send({ toast: { _0: i18n.t("“Open” isn't available on {host}", { host: this.config.name }) } }); break;
       case 'setLimitPlan': if (t) { t.limitPlan = a.plan ? this._validPlan(a.plan) : null; this._changed(t); } break;
       case 'limitAction': if (t) this._limitAction(t, a.action); break;
       default: this._handleExtra(peer, name, a, t); break; // setDraft, suggestion, registerLiveActivity: Mac only
@@ -598,13 +603,13 @@ export class Host {
       case 'gitCommit': if (t) run(async () => {
         const r = await gitops.commit(t.projectPath, { message: a.message, push: !!a.push });
         if (!r.ok) throw new Error(r.output);
-        this._append(t, { id: uuid(), kind: 'notice', text: `${a.push ? 'Commit y push' : 'Commit'}: ${String(a.message).split('\n')[0]}` });
+        this._append(t, { id: uuid(), kind: 'notice', text: `${a.push ? i18n.t('Commit and push') : 'Commit'}: ${String(a.message).split('\n')[0]}` });
         this._changed(t);
         return { output: r.output };
       }); break;
       case 'gitMessage': if (t) run(async () => {
         const changes = gitops.diff(t.projectPath).slice(0, 30_000);
-        if (!changes.trim()) throw new Error('No hay cambios sin commit');
+        if (!changes.trim()) throw new Error(i18n.t('There are no uncommitted changes'));
         const text = await this._quick(`Escribe el mensaje de commit (en el idioma de los commits que veas; si no, en español) para estos cambios: una primera línea imperativa de menos de 70 caracteres y, si hace falta, un párrafo breve. Solo el mensaje.\n\n${changes}`);
         return { message: text.replace(/^```\w*\n?|```$/g, '').trim() };
       }); break;
@@ -612,7 +617,7 @@ export class Host {
       case 'addAccount': run(() => this.addAccount(a.account ?? {})); break;
       case 'turnChanges': if (t) run(() => {
         const it = this._item(t, a.itemId);
-        if (!it?.turnBefore) throw new Error('Este turno no tiene instantánea (el proyecto no es git, o es anterior a esta versión)');
+        if (!it?.turnBefore) throw new Error(i18n.t("This turn has no snapshot (the project isn't git, or it's from before this version)"));
         return { changes: gitops.changesBetween(t.projectPath, it.turnBefore, it.turnAfter ?? null), finished: !!it.turnAfter };
       }); break;
       case 'restoreTurn': if (t) run(() => this.restoreTurn(t, a.itemId)); break;
@@ -628,7 +633,7 @@ export class Host {
       case 'teamAsk': run(() => this.teams.closeAsk(String(a.teamId).toUpperCase(), Number(a.id), a.action === 'descartar' ? 'descartada' : 'hecha')); break;
       case 'setRenewAt': if (t) run(() => {
         const at = a.at == null ? null : Number(a.at);
-        if (at != null && !RENEW_CHOICES.includes(at)) throw new Error('Umbral de renovación no válido');
+        if (at != null && !RENEW_CHOICES.includes(at)) throw new Error(i18n.t('Invalid renewal threshold'));
         t.renewAt = at; // null: as in the host's settings
         this._changed(t); this._saveThread(t); return {};
       }); break;
@@ -648,7 +653,7 @@ export class Host {
       case 'pullRequest': if (t) run(async () => ({ pr: await gitops.pullRequest(t.projectPath) })); break;
       case 'createPullRequest': if (t) run(async () => {
         const url = await gitops.createPullRequest(t.projectPath);
-        this._append(t, { id: uuid(), kind: 'notice', text: `PR creada: ${url}` });
+        this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('Pull request created: {url}', { url }) });
         this._changed(t);
         return { url };
       }); break;
@@ -662,8 +667,8 @@ export class Host {
       case 'loginWithKey': run(() => this.loginWithKey(String(a.accountId).toUpperCase(), a.key)); break;
       case 'login': {
         const account = this.accountsById.get(String(a.accountId).toUpperCase());
-        if (!account) { fail(new Error('Suscripción desconocida')); break; }
-        if (!account.loginArgs) { fail(new Error(account.usesAPIKey ? 'Esta suscripción usa una API key: cámbiala en sus ajustes' : `${account.name} no inicia sesión desde Relevo: ábrelo una vez en una terminal del host`)); break; }
+        if (!account) { fail(new Error(i18n.t('Unknown subscription'))); break; }
+        if (!account.loginArgs) { fail(new Error(account.usesAPIKey ? i18n.t('This subscription uses an API key: change it in its settings') : i18n.t("{name} doesn't sign in from Relevo: open it once in a terminal on the host", { name: account.name }))); break; }
         const second = this._secondSubscription(account);
         if (second) { fail(new Error(oneSubscription(second.name))); break; }
         this._startLogin(peer, a.requestId, account);
@@ -688,7 +693,7 @@ export class Host {
 
   addProject(dir) {
     const p = path.resolve(String(dir ?? ''));
-    if (!fs.statSync(p).isDirectory()) throw new Error('No es una carpeta');
+    if (!fs.statSync(p).isDirectory()) throw new Error(i18n.t('Not a folder'));
     const s = this.state;
     s.hiddenProjects = s.hiddenProjects.filter((x) => x !== p);
     if (path.dirname(p) !== this._projectsRoot() && !s.extraProjects.includes(p)) s.extraProjects.push(p);
@@ -698,9 +703,9 @@ export class Host {
 
   createProject(name, git, location) {
     const clean = String(name ?? '').trim();
-    if (!clean || /[\\/:*?"<>|]/.test(clean) || clean.startsWith('.')) throw new Error('Nombre de carpeta no válido');
+    if (!clean || /[\\/:*?"<>|]/.test(clean) || clean.startsWith('.')) throw new Error(i18n.t('Invalid folder name'));
     const p = path.join(location ? path.resolve(String(location)) : this._projectsRoot(), clean);
-    if (fs.existsSync(p)) throw new Error(`Ya existe ${p}`);
+    if (fs.existsSync(p)) throw new Error(i18n.t('{path} already exists', { path: p }));
     fs.mkdirSync(p, { recursive: true });
     if (git) gitops.initRepo(p);
     return this.addProject(p);
@@ -708,7 +713,7 @@ export class Host {
 
   removeProject(projectId, deleteThreads) {
     const project = this.projects().find((x) => x.id === projectId);
-    if (!project) throw new Error('Proyecto desconocido');
+    if (!project) throw new Error(i18n.t('Unknown project'));
     const s = this.state;
     s.extraProjects = s.extraProjects.filter((x) => x !== project.path);
     if (path.dirname(project.path) === this._projectsRoot() && !s.hiddenProjects.includes(project.path)) s.hiddenProjects.push(project.path);
@@ -752,7 +757,7 @@ export class Host {
         if (!['claude', 'codex', 'antigravity', 'gemini'].includes(k)) continue;
         const p = String(v ?? '').trim().replace(/^"(.*)"$/, '$1');
         if (!p) { delete paths[k]; continue; }
-        if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) throw new Error(`No existe el programa ${p}`);
+        if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) throw new Error(i18n.t("The program {path} doesn't exist", { path: p }));
         paths[k] = p;
       }
       next.cliPaths = paths;
@@ -794,13 +799,13 @@ export class Host {
   // MARK: - Turns, worktrees, quick actions and attachments
 
   restoreTurn(t, itemId) {
-    if (this._rt(t).isRunning) throw new Error('Detén el agente antes de restaurar');
+    if (this._rt(t).isRunning) throw new Error(i18n.t('Stop the agent before restoring'));
     const it = this._item(t, itemId);
-    if (!it?.turnBefore) throw new Error('Este turno no tiene instantánea');
+    if (!it?.turnBefore) throw new Error(i18n.t('This turn has no snapshot'));
     const redo = gitops.snapshot(t.projectPath);
     gitops.restore(t.projectPath, it.turnBefore);
     const quoted = it.text.split('\n')[0].slice(0, 80);
-    this._append(t, { id: uuid(), kind: 'notice', text: `Ficheros restaurados a antes de «${quoted}»`, redoTree: redo });
+    this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('Files restored to before “{message}”', { message: quoted }), redoTree: redo });
     // The agent's session still remembers what it did: tell it with the next message.
     t.restoreNote = `(Nota de Relevo: el usuario ha restaurado los ficheros del proyecto al estado de antes de su mensaje «${quoted}». Lo que hiciste desde entonces ya no está en disco.)`;
     this._changed(t);
@@ -808,10 +813,10 @@ export class Host {
   }
 
   restoreTree(t, tree) {
-    if (this._rt(t).isRunning) throw new Error('Detén el agente antes de restaurar');
-    if (!t.items.some((i) => i.redoTree === tree)) throw new Error('Instantánea desconocida');
+    if (this._rt(t).isRunning) throw new Error(i18n.t('Stop the agent before restoring'));
+    if (!t.items.some((i) => i.redoTree === tree)) throw new Error(i18n.t('Unknown snapshot'));
     gitops.restore(t.projectPath, tree);
-    this._append(t, { id: uuid(), kind: 'notice', text: 'Restauración deshecha: los ficheros vuelven a como estaban' });
+    this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('Restore undone: the files are back as they were') });
     t.restoreNote = '(Nota de Relevo: el usuario ha deshecho la restauración; los ficheros vuelven a estar como los dejaste.)';
     this._changed(t);
     return {};
@@ -820,7 +825,7 @@ export class Host {
   /** A thread in its own git worktree and branch, so its agent doesn't step on the main folder (as on the Mac). */
   createWorktreeThread(projectId, ready = null) {
     const project = this.projects().find((p) => p.id === projectId);
-    if (!project) throw new Error('Proyecto desconocido');
+    if (!project) throw new Error(i18n.t('Unknown project'));
     const short = crypto.randomBytes(3).toString('hex');
     const branch = `relevo/${short}`;
     const dir = path.join(this.config.dataDir, 'worktrees', `${path.basename(project.path)}-${short}`);
@@ -828,7 +833,7 @@ export class Host {
     const t = this.createThread(projectId);
     t.projectPath = wt.path;
     t.worktree = wt;
-    this._append(t, { id: uuid(), kind: 'notice', text: `Worktree en la rama ${branch} (desde ${wt.base ?? 'HEAD'}): los cambios no tocan la carpeta del proyecto hasta que fusiones` });
+    this._append(t, { id: uuid(), kind: 'notice', text: i18n.t("Worktree on the branch {branch} (from {base}): changes don't touch the project folder until you merge", { branch, base: wt.base ?? 'HEAD' }) });
     this._changed(t);
     return t;
   }
@@ -836,24 +841,24 @@ export class Host {
   /** A worktree for a thread to come, made without blocking the host (see gitops.addWorktreeAsync). */
   prepareWorktree(projectId) {
     const project = this.projects().find((p) => p.id === projectId);
-    if (!project) throw new Error('Proyecto desconocido');
+    if (!project) throw new Error(i18n.t('Unknown project'));
     const short = crypto.randomBytes(3).toString('hex');
     return gitops.addWorktreeAsync(project.path, path.join(this.config.dataDir, 'worktrees', `${path.basename(project.path)}-${short}`), `relevo/${short}`);
   }
 
   async mergeWorktree(t, message, remove) {
-    if (!t.worktree) throw new Error('Este hilo no está en un worktree');
-    if (this._rt(t).isRunning) throw new Error('Detén el agente antes de fusionar');
+    if (!t.worktree) throw new Error(i18n.t("This thread isn't in a worktree"));
+    if (this._rt(t).isRunning) throw new Error(i18n.t('Stop the agent before merging'));
     const out = await gitops.mergeWorktree(t.worktree, message);
     const { branch, base } = t.worktree;
     if (remove) this.removeWorktree(t, true, false);
-    this._append(t, { id: uuid(), kind: 'notice', text: `Rama ${branch} fusionada en ${base}${remove ? '; worktree eliminado' : ''}` });
+    this._append(t, { id: uuid(), kind: 'notice', text: remove ? i18n.t('Branch {branch} merged into {base}; worktree removed', { branch, base }) : i18n.t('Branch {branch} merged into {base}', { branch, base }) });
     this._changed(t);
     return { output: out };
   }
 
   removeWorktree(t, deleteBranch, notice = true) {
-    if (!t.worktree) throw new Error('Este hilo no está en un worktree');
+    if (!t.worktree) throw new Error(i18n.t("This thread isn't in a worktree"));
     this.agents.get(t.id)?.close();
     this.agents.delete(t.id);
     gitops.removeWorktree(t.worktree, deleteBranch);
@@ -862,14 +867,14 @@ export class Host {
     t.worktree = null;
     t.sessionId = null;
     t.handoffPending = t.items.some((i) => i.kind === 'user');
-    if (notice) this._append(t, { id: uuid(), kind: 'notice', text: `Worktree eliminado${deleteBranch ? ` y rama ${branch} borrada` : ''}: el hilo sigue en la carpeta del proyecto` });
+    if (notice) this._append(t, { id: uuid(), kind: 'notice', text: deleteBranch ? i18n.t('Worktree removed and branch {branch} deleted: the thread carries on in the project folder', { branch }) : i18n.t('Worktree removed: the thread carries on in the project folder') });
     this._changed(t);
     return {};
   }
 
   setQuickActions(projectId, actions) {
     const project = this.projects().find((p) => p.id === projectId);
-    if (!project) throw new Error('Proyecto desconocido');
+    if (!project) throw new Error(i18n.t('Unknown project'));
     const list = actions.map((x) => ({ id: x.id || uuid(), name: String(x.name ?? '').trim().slice(0, 40), command: String(x.command ?? '').trim() }))
       .filter((x) => x.name && x.command).slice(0, 20);
     if (list.length) this.state.quickActions[project.path] = list; else delete this.state.quickActions[project.path];
@@ -881,7 +886,7 @@ export class Host {
   runQuickAction(t, projectId, actionId) {
     const project = this.projects().find((p) => p.id === (t?.projectId ?? projectId));
     const action = project && (this.state.quickActions[project.path] ?? []).find((x) => x.id === actionId);
-    if (!action) throw new Error('Acción desconocida');
+    if (!action) throw new Error(i18n.t('Unknown action'));
     const cwd = t?.projectPath ?? project.path;
     return new Promise((resolve) => {
       const shell = process.platform === 'win32'
@@ -900,10 +905,10 @@ export class Host {
 
   /** An image pasted in the composer, kept in the data folder; the message names its path for the agent. */
   saveUpload(t, name, data) {
-    const safe = path.basename(String(name || 'imagen.png')).replace(/[^\w.-]+/g, '_').slice(-60);
-    if (!IMAGE_UPLOAD.test(safe)) throw new Error('Solo imágenes PNG, JPEG, GIF o WebP');
+    const safe = path.basename(String(name || i18n.t('image.png'))).replace(/[^\w.-]+/g, '_').slice(-60);
+    if (!IMAGE_UPLOAD.test(safe)) throw new Error(i18n.t('Only PNG, JPEG, GIF or WebP images'));
     const buf = Buffer.from(String(data ?? ''), 'base64');
-    if (!buf.length || buf.length > 10 << 20) throw new Error('La imagen está vacía o pasa de 10 MB');
+    if (!buf.length || buf.length > 10 << 20) throw new Error(i18n.t('The image is empty or over 10 MB'));
     const dir = path.join(this.config.dataDir, 'uploads', t.id);
     fs.mkdirSync(dir, { recursive: true });
     const file = path.join(dir, `${Date.now()}-${safe}`);
@@ -927,14 +932,14 @@ export class Host {
     return c?.text ?? null;
   }
 
-  /** The Mac's «Traza»: what another agent would get — the request in progress, the files touched and git. */
+  /** The Mac's «Trace»: what another agent would get — the request in progress, the files touched and git. */
   workStateMarkdown(t) {
     const users = t.items.filter((i) => i.kind === 'user');
     const last = users.at(-1);
     const parts = [];
-    if (last) parts.push(`## Petición en curso\n\n${last.text.trim()}`);
+    if (last) parts.push(`## ${i18n.t('Request in progress')}\n\n${last.text.trim()}`);
     const lastAssistant = [...t.items].reverse().find((i) => i.kind === 'assistant' && i.text?.trim());
-    if (lastAssistant) parts.push(`## Dónde se quedó\n\n${lastAssistant.text.trim().slice(0, 1500)}`);
+    if (lastAssistant) parts.push(`## ${i18n.t('Where it stopped')}\n\n${lastAssistant.text.trim().slice(0, 1500)}`);
     const touched = new Map();
     for (const u of users) {
       if (!u.turnBefore || !u.turnAfter) continue;
@@ -944,23 +949,23 @@ export class Host {
         touched.set(f.path, e);
       }
     }
-    if (touched.size) parts.push(`## Ficheros modificados en este hilo\n\n${[...touched].map(([p, e]) => `- \`${p}\` (+${e.added} −${e.removed})`).join('\n')}`);
+    if (touched.size) parts.push(`## ${i18n.t('Files changed in this thread')}\n\n${[...touched].map(([p, e]) => `- \`${p}\` (+${e.added} −${e.removed})`).join('\n')}`);
     const ws = gitops.workState(t.projectPath);
-    if (ws) parts.push(`## Repositorio (git, ahora mismo)\n\n${ws}`);
+    if (ws) parts.push(`## ${i18n.t('Repository (git, right now)')}\n\n${ws}`);
     return parts.join('\n\n');
   }
 
   /** AGENTS.md shared by every agent, with CLAUDE.md and GEMINI.md importing it (as on the Mac). */
   setupSharedMemory(projectId) {
     const project = this.projects().find((p) => p.id === projectId);
-    if (!project) throw new Error('Proyecto desconocido');
+    if (!project) throw new Error(i18n.t('Unknown project'));
     const file = (n) => path.join(project.path, n);
-    if (!fs.existsSync(file('AGENTS.md'))) fs.writeFileSync(file('AGENTS.md'), `# ${project.name}\n\nInstrucciones y contexto compartidos por todos los agentes que trabajan en este proyecto.\n`);
+    if (!fs.existsSync(file('AGENTS.md'))) fs.writeFileSync(file('AGENTS.md'), `# ${project.name}\n\n${i18n.t('Instructions and context shared by every agent working on this project.')}\n`);
     for (const n of ['CLAUDE.md', 'GEMINI.md']) if (!fs.existsSync(file(n))) fs.writeFileSync(file(n), '@AGENTS.md\n');
     return {};
   }
 
-  // MARK: - Relevo sugiere
+  // MARK: - Relevo suggests
 
   _suggestSoon(t, text) {
     const r = this._rt(t);
@@ -970,7 +975,7 @@ export class Host {
   }
 
   /**
-   * Which subscription and model suit the request being typed (a smaller «Relevo sugiere»): the size of the
+   * Which subscription and model suit the request being typed (a smaller «Relevo suggests»): the size of the
    * task from the text, and the quota left. Only shown when it differs from the selection.
    */
   _suggest(t, text) {
@@ -993,8 +998,8 @@ export class Host {
         const pick = tier.map((k) => target.models.find((m) => m.id !== 'default' && m.id.toLowerCase().includes(k) && !this._exhausted(target, m.id))?.id).find(Boolean);
         const model = pick ?? (target.id === t.accountId ? t.model : 'default');
         if (target.id !== t.accountId || model !== t.model) {
-          const reasons = [{ light: 'tarea sencilla: basta un modelo rápido', normal: 'tarea normal', heavy: 'tarea compleja: mejor el modelo más capaz' }[level]];
-          if (target.id !== t.accountId) reasons.push(current && !usable.includes(current) ? `${current.name} sin cuota` : `${target.name} tiene más cuota libre`);
+          const reasons = [{ light: i18n.t('simple task: a fast model is enough'), normal: i18n.t('ordinary task'), heavy: i18n.t('complex task: the most capable model is better') }[level]];
+          if (target.id !== t.accountId) reasons.push(current && !usable.includes(current) ? i18n.t('{account} is out of quota', { account: current.name }) : i18n.t('{account} has more quota left', { account: target.name }));
           r.suggestion = { accountId: target.id, model, reasons, autoApplied: false, byAI: false };
           if (this.settings.suggestMode === 'auto') {
             r.suggestionUndo = { accountId: t.accountId, model: t.model };
@@ -1071,19 +1076,19 @@ export class Host {
 
   addAccount(changes) {
     const type = String(changes.type);
-    if (!TYPES.includes(type)) throw new Error('Tipo de suscripción desconocido');
+    if (!TYPES.includes(type)) throw new Error(i18n.t('Unknown subscription type'));
     const presets = type === 'api' ? API_PRESETS : type === 'acp' ? ACP_PRESETS : null;
     const preset = presets ? (presets[changes.preset] ? changes.preset : 'custom') : undefined;
     const count = this.state.accountList.filter((d) => d.type === type && d.preset === preset).length;
-    const baseName = presets ? presets[preset].name : PROVIDERS[type].name;
+    const baseName = i18n.t(presets ? presets[preset].name : PROVIDERS[type].name);
     // A Codex account that will sign in with an OpenAI API key next (pay per use) isn't a second subscription.
     const keyLogin = type === 'codex' && !!changes.keyLogin;
     const first = SUBSCRIPTION_TYPES.has(type) && !keyLogin ? this._subscriptionOf(type) : null;
     if (first) throw new Error(oneSubscription(first.name));
     const def = this._defFrom(changes, { id: uuid(), type, preset, name: count ? `${baseName} ${count + 1}` : baseName });
     if (keyLogin) def.keyLogin = true;
-    if (type === 'api' && preset === 'custom' && !def.baseURL) throw new Error('Falta la URL de la API');
-    if (type === 'acp' && preset === 'custom' && !def.command) throw new Error('Falta el comando del agente');
+    if (type === 'api' && preset === 'custom' && !def.baseURL) throw new Error(i18n.t('The API URL is missing'));
+    if (type === 'acp' && preset === 'custom' && !def.command) throw new Error(i18n.t("The agent's command is missing"));
     this.state.accountList.push(def);
     this._accountsChanged();
     this._refreshAccount(this.accountsById.get(def.id));
@@ -1092,7 +1097,7 @@ export class Host {
 
   updateAccount(id, changes) {
     const i = this.state.accountList.findIndex((d) => d.id === id);
-    if (i < 0) throw new Error('Suscripción desconocida');
+    if (i < 0) throw new Error(i18n.t('Unknown subscription'));
     this.state.accountList[i] = this._defFrom(changes, this.state.accountList[i]);
     this._closeAgentsOf(id); // they started with the old settings
     this._accountsChanged();
@@ -1107,10 +1112,10 @@ export class Host {
   async loginWithKey(id, key) {
     const i = this.state.accountList.findIndex((d) => d.id === id);
     const account = this.accountsById.get(id);
-    if (i < 0 || !account) throw new Error('Suscripción desconocida');
-    if (account.provider !== 'codex') throw new Error('Solo las suscripciones de Codex inician sesión con una API key de OpenAI');
+    if (i < 0 || !account) throw new Error(i18n.t('Unknown subscription'));
+    if (account.provider !== 'codex') throw new Error(i18n.t('Only Codex subscriptions sign in with an OpenAI API key'));
     const k = String(key ?? '').trim();
-    if (!/^sk-[A-Za-z0-9_-]{20,}$/.test(k)) throw new Error('Eso no parece una API key de OpenAI (empieza por sk-)');
+    if (!/^sk-[A-Za-z0-9_-]{20,}$/.test(k)) throw new Error(i18n.t("That doesn't look like an OpenAI API key (it starts with sk-)"));
     if (!account.bin) throw new Error(this._missingCLI(account));
     fs.mkdirSync(account.home, { recursive: true });
     await new Promise((resolve, reject) => {
@@ -1119,12 +1124,12 @@ export class Host {
       let out = '';
       p.stdout.on('data', (d) => { out += d; });
       p.stderr.on('data', (d) => { out += d; });
-      const timer = setTimeout(() => { try { p.kill(); } catch {} reject(new Error('codex no ha respondido')); }, 30_000);
+      const timer = setTimeout(() => { try { p.kill(); } catch {} reject(new Error(i18n.t("codex didn't answer"))); }, 30_000);
       p.on('error', (e) => { clearTimeout(timer); reject(e); });
       p.on('close', (code) => {
         clearTimeout(timer);
         if (code === 0) resolve();
-        else reject(new Error(`codex no ha aceptado la clave: ${out.replaceAll(k, 'sk-…').trim().split('\n').filter(Boolean).at(-1) ?? `código ${code}`}`));
+        else reject(new Error(i18n.t("codex didn't accept the key: {error}", { error: out.replaceAll(k, 'sk-…').trim().split('\n').filter(Boolean).at(-1) ?? i18n.t('code {code}', { code }) })));
       });
       p.stdin.on('error', () => {});
       p.stdin.end(`${k}\n`);
@@ -1137,7 +1142,7 @@ export class Host {
   }
 
   removeAccount(id) {
-    if (!this.state.accountList.some((d) => d.id === id)) throw new Error('Suscripción desconocida');
+    if (!this.state.accountList.some((d) => d.id === id)) throw new Error(i18n.t('Unknown subscription'));
     this._closeAgentsOf(id);
     this.state.accountList = this.state.accountList.filter((d) => d.id !== id);
     if (this.state.settings.defaultAccountId === id) this.state.settings.defaultAccountId = null;
@@ -1217,9 +1222,9 @@ export class Host {
       return status?.loggedIn === true && status.updatedAt * 1000 > since;
     };
     const poll = setInterval(() => { if (signedIn()) finish(true, null); }, 1500);
-    const timer = setTimeout(() => finish(false, 'Se ha agotado el tiempo'), 30 * 60_000);
-    this.logins.set(requestId, { cancel: () => finish(false, 'Cancelado') });
-    peer.once('close', () => finish(false, 'Cancelado'));
+    const timer = setTimeout(() => finish(false, i18n.t('Time ran out')), 30 * 60_000);
+    this.logins.set(requestId, { cancel: () => finish(false, i18n.t('Cancelled')) });
+    peer.once('close', () => finish(false, i18n.t('Cancelled')));
     send({ terminal: command, text: '' });
   }
 
@@ -1252,12 +1257,12 @@ export class Host {
 
   /** Your message waiting in the queue, rewritten before it goes (it keeps its place). */
   editQueued(t, messageId, text) {
-    if (!t) throw new Error('Ese hilo ya no existe en el host');
+    if (!t) throw new Error(i18n.t('That thread no longer exists on the host'));
     const q = t.queued.find((x) => x.id === messageId);
-    if (!q) throw new Error('Ese mensaje ya no está en la cola: se ha enviado o lo has quitado');
-    if (q.from) throw new Error('Es un mensaje de otro agente: puedes enviarlo ya o quitarlo, no editarlo');
+    if (!q) throw new Error(i18n.t('That message is no longer in the queue: it was sent or you removed it'));
+    if (q.from) throw new Error(i18n.t("It's a message from another agent: you can send it now or remove it, not edit it"));
     const next = String(text ?? '').trim();
-    if (!next) throw new Error('El mensaje no puede quedar vacío: quítalo de la cola');
+    if (!next) throw new Error(i18n.t("The message can't be left empty: remove it from the queue"));
     q.text = next;
     this._changed(t);
     return {};
@@ -1294,10 +1299,10 @@ export class Host {
     this.state.push ??= { devices: {} };
     if (clear) { delete this.state.push.apns; this._saveState(); this._broadcastSnapshot(); return {}; }
     const team = String(teamId ?? '').trim().toUpperCase(), kid = String(keyId ?? '').trim().toUpperCase();
-    if (!/^[A-Z0-9]{10}$/.test(team)) throw new Error('El Team ID tiene 10 letras y números (developer.apple.com › Membership)');
-    if (!/^[A-Z0-9]{10}$/.test(kid)) throw new Error('El Key ID tiene 10 letras y números (lo ves junto a la clave en Certificates › Keys)');
+    if (!/^[A-Z0-9]{10}$/.test(team)) throw new Error(i18n.t('The Team ID has 10 letters and numbers (developer.apple.com › Membership)'));
+    if (!/^[A-Z0-9]{10}$/.test(kid)) throw new Error(i18n.t('The Key ID has 10 letters and numbers (you see it next to the key in Certificates › Keys)'));
     const pem = key ? String(key).trim() : this.state.push.apns?.key;
-    if (!pem || !validKey(pem)) throw new Error('La clave no es un .p8 de APNs válido');
+    if (!pem || !validKey(pem)) throw new Error(i18n.t("The key isn't a valid APNs .p8"));
     this.state.push.apns = { teamId: team, keyId: kid, key: pem };
     this._saveState();
     this._broadcastSnapshot();
@@ -1306,16 +1311,16 @@ export class Host {
 
   async testPush() {
     const devices = Object.entries(this.state.push?.devices ?? {});
-    if (!this._apnsConfig()) throw new Error('Configura antes la clave APNs');
-    if (!devices.length) throw new Error('Ningún iPhone ha registrado todavía sus notificaciones: abre la app en el iPhone conectada a este host');
+    if (!this._apnsConfig()) throw new Error(i18n.t('Set up the APNs key first'));
+    if (!devices.length) throw new Error(i18n.t('No iPhone has registered its notifications yet: open the app on the iPhone connected to this host'));
     const results = [];
     for (const [id, d] of devices) {
-      const r = await this.apns.send(d, { title: `Relevo · ${this.config.name}`, body: 'Notificación de prueba: así te avisaré cuando un agente te necesite.', kind: 'prueba', serverId: this.state.serverId });
+      const r = await this.apns.send(d, { title: `Relevo · ${this.config.name}`, body: i18n.t("Test notification: this is how I'll tell you when an agent needs you."), kind: 'prueba', serverId: this.state.serverId });
       if (r.gone) delete this.state.push.devices[id];
-      results.push(`${d.name}: ${r.ok ? 'enviada' : `APNs dice ${r.status || ''} ${r.reason ?? ''}`.trim()}`);
+      results.push(`${d.name}: ${r.ok ? i18n.tc('notification', 'sent') : i18n.t('APNs says {status} {reason}', { status: r.status || '', reason: r.reason ?? '' }).trim()}`);
     }
     const activity = this.activityPush.deliver(undefined, { force: true });
-    if (activity.length) results.push(`Live Activity: ${activity.length === 1 ? 'enviada' : `enviada a ${activity.length} iPhone`} la situación actual`);
+    if (activity.length) results.push(i18n.tn(activity.length, 'Live Activity: sent the current state', 'Live Activity: sent the current state to {n} iPhones'));
     this._saveState();
     return { results };
   }
@@ -1330,12 +1335,12 @@ export class Host {
     if (r.stopRequested || r.limitHit) return;
     try {
       this.teams.onAuditFinished(t, { messages: turn.filter((i) => i.kind === 'assistant' && i.text).map((i) => i.text), errors: turn.filter((i) => i.kind === 'error').map((i) => i.text) });
-    } catch (e) { this.log(`auditoría: ${e.message}`); }
+    } catch (e) { this.log(i18n.t('audit: {error}', { error: e.message })); }
   }
 
   /**
    * Something in a thread needs you: a push to every iPhone that isn't looking at this host right now, if its
-   * switch in «Avisos» is on. The same thread and kind notify at most once a minute.
+   * switch in «Notifications» is on. The same thread and kind notify at most once a minute.
    */
   _push(t, title, body, kind) {
     const group = notifyGroup(kind);
@@ -1351,7 +1356,7 @@ export class Host {
       if (open.has(id)) continue;
       this.apns.send(d, { title, body, threadId: t?.id ?? null, serverId: this.state.serverId, kind }).then((r) => {
         if (r.gone) { delete this.state.push.devices[id]; this._saveState(); }
-        else if (!r.ok) this.log(`push a ${d.name}: ${r.status ?? ''} ${r.reason ?? ''}`);
+        else if (!r.ok) this.log(i18n.t('push to {device}: {status} {reason}', { device: d.name, status: r.status ?? '', reason: r.reason ?? '' }));
       });
     }
   }
@@ -1377,8 +1382,9 @@ export class Host {
   _account(t) { return this.accountsById.get(t.accountId) ?? this.accounts[0]; }
 
   _modelName(account, id) {
-    const name = account?.models.find((m) => m.id === id)?.name ?? (!id || id === 'default' ? 'Predeterminado' : id);
-    return /^Predeterminado \((.+)\)$/.exec(name)?.[1] ?? name;
+    const name = account?.models.find((m) => m.id === id)?.name ?? (!id || id === 'default' ? i18n.t('Default') : id);
+    // «Default (Opus)», in the language the account's models were read in: only the model's name is said.
+    return /^(?:Default|Predeterminado) \((.+)\)$/.exec(name)?.[1] ?? name;
   }
 
   /** The account a new thread starts on: the first signed in with quota left, in the configured order. */
@@ -1401,8 +1407,10 @@ export class Host {
     const project = this.projects().find((p) => p.id === projectId);
     if (!project) return null;
     const account = this._defaultAccount();
+    // A thread nobody has written in yet is titled «New thread» in the host's language; the apps and _startTurn
+    // tell it by isUntitled(), which also knows the Spanish title of threads stored before.
     const t = {
-      id: uuid(), projectId, projectPath: project.path, title: 'Nuevo hilo', createdAt: now(), updatedAt: now(),
+      id: uuid(), projectId, projectPath: project.path, title: i18n.t('New thread'), createdAt: now(), updatedAt: now(),
       accountId: account?.id, model: 'default', effort: null, mode: this.settings.defaultMode, sessionId: null, handoffPending: false,
       items: [], totalItems: 0, queued: [], queuePaused: false,
     };
@@ -1448,9 +1456,9 @@ export class Host {
     it.loopCut = { type: first.type, n: first.n };
     it.text = it.text.slice(0, first.at).trimEnd();
     const r = this._rt(t);
-    r.statusLine = 'Relevo corta un mensaje en bucle…';
-    this.log(`«${t.title}» repetía <relevo:${first.type}> en bucle (${first.n}): mensaje cortado`);
-    this._append(t, { id: uuid(), kind: 'notice', text: `Relevo cortó este mensaje: repetía «${first.type}» en bucle (${first.n} veces). Lo anterior sí cuenta.` });
+    r.statusLine = i18n.t('Relevo is cutting a message stuck in a loop…');
+    this.log(i18n.t('“{thread}” was repeating <relevo:{type}> in a loop ({n}): message cut', { thread: t.title, type: first.type, n: first.n }));
+    this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('Relevo cut this message: it was repeating “{type}” in a loop ({n} times). What came before still counts.', { type: first.type, n: first.n }) });
     this.agents.get(t.id)?.interrupt();
   }
 
@@ -1474,7 +1482,7 @@ export class Host {
     const cut = () => {
       r.sendNow = text;
       r.sendNowMeta = meta;
-      r.statusLine = meta?.from ? `Interrumpido por ${meta.from.name}…` : 'Interrumpiendo para enviar tu mensaje…';
+      r.statusLine = meta?.from ? i18n.t('Interrupted by {name}…', { name: meta.from.name }) : i18n.t('Interrupting to send your message…');
       this.agents.get(t.id)?.interrupt();
       this._changed(t);
     };
@@ -1487,7 +1495,7 @@ export class Host {
       if (!r.isRunning) { this._startTurn(t, text, false, meta ?? {}); return; }
       if (!ok) { cut(); return; }
       this._append(t, { id: uuid(), kind: 'user', text, from: meta?.from, started: true, steered: true });
-      r.statusLine = meta?.from ? `${meta.from.name} le ha redirigido sin cortar el turno` : 'Mensaje entregado sin cortar el turno';
+      r.statusLine = meta?.from ? i18n.t('{name} redirected it without cutting the turn', { name: meta.from.name }) : i18n.t('Message delivered without cutting the turn');
       this._changed(t);
     };
     Promise.resolve().then(() => agent.steer(meta?.prompt ?? text)).then((ok) => settle(!!ok), () => settle(false));
@@ -1517,7 +1525,7 @@ export class Host {
     if (!r.isRunning) return;
     t.queuePaused = t.queued.length > 0;
     r.stopRequested = true;
-    r.statusLine = 'Deteniendo…';
+    r.statusLine = i18n.t('Stopping…');
     this.agents.get(t.id)?.interrupt();
     this._changed(t);
     // An agent that ignores the interrupt (or hasn't started its turn yet) is stopped by force.
@@ -1532,7 +1540,7 @@ export class Host {
         r.approvals.clear();
         const stopped = r.turnUserItem && this._item(t, r.turnUserItem);
         if (stopped) stopped.done = true; // stopped by you: not to be resumed after a restart
-        this._append(t, { id: uuid(), kind: 'notice', text: 'Detenido' });
+        this._append(t, { id: uuid(), kind: 'notice', text: i18n.tc('thread', 'Stopped') });
         this._changed(t);
       }, 2000);
     }, 8000);
@@ -1546,7 +1554,7 @@ export class Host {
   cutStalled(t) {
     const r = this._rt(t);
     if (!r.isRunning) return false;
-    r.statusLine = 'Relevo corta un turno parado…';
+    r.statusLine = i18n.t('Relevo is cutting a stalled turn…');
     this.agents.get(t.id)?.interrupt();
     this._changed(t);
     clearTimeout(r.stallTimer);
@@ -1570,7 +1578,7 @@ export class Host {
     clearTimeout(r.switchTimer);
     if (!r.pendingSwitch) return;
     const target = this.accountsById.get(r.pendingSwitch.accountId);
-    r.statusLine = `Cambiará a ${target?.name ?? 'otro modelo'} en cuanto esté libre del todo`;
+    r.statusLine = i18n.t('It will switch to {account} as soon as it is completely free', { account: target?.name ?? i18n.t('another model') });
     this._changed(t);
     r.switchTimer = setTimeout(() => {
       r.switchTimer = null;
@@ -1578,7 +1586,7 @@ export class Host {
       if (r.backgroundTasks?.length && (r.pendingSwitch.auto || !this._outOfQuota(t))) return;
       const last = t.items[t.items.length - 1];
       if ((last?.date ?? 0) > now() - wait + 0.5) { this._switchWhenIdle(t, wait); return; }
-      if (t.team) { try { this.teams.flushUnreported(t); } catch (e) { this.log(`equipo: ${e.message}`); } }
+      if (t.team) { try { this.teams.flushUnreported(t); } catch (e) { this.log(i18n.t('team: {error}', { error: e.message })); } }
       const { accountId, model, carryOn, auto, effort } = r.pendingSwitch;
       r.pendingSwitch = null;
       r.statusLine = null;
@@ -1619,7 +1627,7 @@ export class Host {
       this.agents.get(t.id)?.setModel(t.model);
       const effortChanged = effort !== undefined && (effort || null) !== (t.effort ?? null);
       if (effortChanged) { t.effort = effort || null; this.agents.get(t.id)?.setEffort(t.effort); }
-      if ((before !== t.model || effortChanged) && t.items.length) this._append(t, { id: uuid(), kind: 'notice', text: `Modelo cambiado a ${this._modelName(target, t.model)}${t.effort ? ` · esfuerzo ${t.effort}` : ''}` });
+      if ((before !== t.model || effortChanged) && t.items.length) this._append(t, { id: uuid(), kind: 'notice', text: `${i18n.t('Model changed to {model}', { model: this._modelName(target, t.model) })}${t.effort ? ` · ${i18n.t('effort {effort}', { effort: t.effort })}` : ''}` });
       this._changed(t);
       if (carryOn && !r.isRunning) this._startTurn(t, 'Sigue con la tarea donde lo dejaste.');
       return;
@@ -1630,14 +1638,14 @@ export class Host {
     const cut = !auto && !r.isRunning && r.backgroundTasks?.length && this._outOfQuota(t) ? r.backgroundTasks : null;
     if (r.isRunning || (r.backgroundTasks?.length && !cut)) {
       r.pendingSwitch = { accountId: target.id, model, carryOn, auto, effort };
-      r.statusLine = r.isRunning ? `Cambiará a ${target.name} al terminar este turno` : `Cambiará a ${target.name} cuando termine lo que corre en segundo plano`;
-      if (!r.isRunning) this._append(t, { id: uuid(), kind: 'notice', text: `El cambio a ${target.name} · ${this._modelName(target, model || 'default')} espera a que termine lo que corre en segundo plano (cambiar ahora lo cortaría)` });
+      r.statusLine = r.isRunning ? i18n.t('It will switch to {account} when this turn ends', { account: target.name }) : i18n.t('It will switch to {account} when what runs in the background ends', { account: target.name });
+      if (!r.isRunning) this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('The switch to {account} · {model} waits for what runs in the background to end (switching now would cut it)', { account: target.name, model: this._modelName(target, model || 'default') }) });
       this._changed(t);
       return;
     }
     if (cut) {
-      const what = cut.map((b) => `«${String(b.description ?? 'tarea').split('\n')[0].slice(0, 80)}»`).join(', ');
-      this._append(t, { id: uuid(), kind: 'notice', text: `Cambio sin esperar a lo que corría en segundo plano (${what}): ${this._account(t)?.name ?? 'el agente'} está sin cuota y no podría recoger su resultado. Se ha cortado; el nuevo agente lo sabe por la traza.` });
+      const what = cut.map((b) => i18n.t('“{text}”', { text: String(b.description ?? i18n.t('task')).split('\n')[0].slice(0, 80) })).join(', ');
+      this._append(t, { id: uuid(), kind: 'notice', text: i18n.t("Switched without waiting for what was running in the background ({tasks}): {account} is out of quota and couldn't pick up its result. It was cut; the new agent knows from the trace.", { tasks: what, account: this._account(t)?.name ?? i18n.t('the agent') }) });
       r.backgroundTasks = [];
     }
     this.agents.get(t.id)?.close();
@@ -1665,9 +1673,11 @@ export class Host {
     r.limit = null;
     r.sessionTokens = 0;
     r.context = null;
+    // This notice and the two automatic ones start with «Relevo» in every language: the desktop page shows the
+    // new account's badge on a notice that starts so.
     this._append(t, {
       id: uuid(), kind: 'notice', accountId: target.id,
-      text: `Relevo: ${from.name} · ${this._modelName(from, fromModel)} → ${target.name} · ${this._modelName(target, t.model)}${t.effort ? ` (esfuerzo ${t.effort})` : ''}${resumed ? ' · retoma su sesión anterior y recibe solo lo nuevo' : t.handoffPending ? ' · contexto y traza traspasados' : ''}`,
+      text: `Relevo: ${from.name} · ${this._modelName(from, fromModel)} → ${target.name} · ${this._modelName(target, t.model)}${t.effort ? ` (${i18n.t('effort {effort}', { effort: t.effort })})` : ''}${resumed ? ` · ${i18n.t('it resumes its earlier session and gets only what is new')}` : t.handoffPending ? ` · ${i18n.t('context and trace handed over')}` : ''}`,
     });
     this._changed(t);
     if (carryOn && (t.handoffPending || t.catchUpFrom != null)) this._startTurn(t, 'Sigue con la tarea donde lo dejó el agente anterior.', true);
@@ -1676,8 +1686,8 @@ export class Host {
   _diskProblem(t) {
     const gb = (n) => (n / 1e9).toFixed(1);
     const data = freeBytes(this.config.dataDir), proj = freeBytes(t.projectPath ?? this.config.projectsRoot);
-    if (data < this.config.minFreeDataBytes) return `Queda poco espacio para los datos del host (${gb(data)} GB libres en ${this.config.dataDir}).`;
-    if (proj < this.config.minFreeProjectsBytes) return `Queda poco espacio en el disco de proyectos (${gb(proj)} GB libres).`;
+    if (data < this.config.minFreeDataBytes) return i18n.t("There is little space left for the host's data ({free} GB free in {folder}).", { free: gb(data), folder: this.config.dataDir });
+    if (proj < this.config.minFreeProjectsBytes) return i18n.t('There is little space left on the projects disk ({free} GB free).', { free: gb(proj) });
     return null;
   }
 
@@ -1699,34 +1709,34 @@ export class Host {
     const account = this._account(t);
     const problem = this._diskProblem(t);
     if (problem) {
-      this._append(t, { id: uuid(), kind: 'error', text: `${problem} No arranco el agente para no llenar el disco.` });
+      this._append(t, { id: uuid(), kind: 'error', text: `${problem} ${i18n.t('Not starting the agent, so as not to fill the disk.')}` });
       this._changed(t);
       return;
     }
     if (!fs.existsSync(t.projectPath)) {
-      this._append(t, { id: uuid(), kind: 'error', text: `La carpeta del proyecto ya no existe: ${t.projectPath}` });
+      this._append(t, { id: uuid(), kind: 'error', text: i18n.t('The project folder no longer exists: {path}', { path: t.projectPath }) });
       this._changed(t);
       return;
     }
     if (!account) {
-      this._append(t, { id: uuid(), kind: 'error', text: `No hay ningún agente configurado en ${this.config.name}.` });
+      this._append(t, { id: uuid(), kind: 'error', text: i18n.t('No agent is set up on {host}.', { host: this.config.name }) });
       this._changed(t);
       return;
     }
     if (!this.config.fakeAgent && !account.bin && (this._rescanCLIs(true), !this._account(t)?.bin)) {
-      this._append(t, { id: uuid(), kind: 'error', text: `No puedo arrancar ${account.agentName}: ${this._missingCLI(account)}` });
+      this._append(t, { id: uuid(), kind: 'error', text: i18n.t("Can't start {agent}: {why}", { agent: account.agentName, why: this._missingCLI(account) }) });
       this._changed(t);
       return;
     }
     const duplicated = this._extraSubscription(account);
     if (duplicated) {
-      this._append(t, { id: uuid(), kind: 'error', text: `«${account.name}» no se usa: ${oneSubscription(duplicated.name)} Quítala en Ajustes › Suscripciones y pasa este hilo a otra.` });
+      this._append(t, { id: uuid(), kind: 'error', text: i18n.t("“{name}” isn't used: {why} Remove it in Settings › Subscriptions and move this thread to another.", { name: account.name, why: oneSubscription(duplicated.name) }) });
       this._changed(t);
       return;
     }
     if (this.pendingRestart) {
       t.queued.unshift({ id: uuid(), text, prompt: meta.prompt, from: meta.from, team: !!meta.from });
-      if (!t.resumeAfterRestart) this._append(t, { id: uuid(), kind: 'notice', text: `Relevo se está actualizando a ${this.pendingRestart.version}: lo que está en cola sale en cuanto se reinicie` });
+      if (!t.resumeAfterRestart) this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('Relevo is updating to {version}: what is in the queue goes out as soon as it restarts', { version: this.pendingRestart.version }) });
       t.resumeAfterRestart = true;
       this._changed(t);
       this._saveState();
@@ -1734,11 +1744,11 @@ export class Host {
     }
     if (!this._agentSlot(t)) {
       t.queued.unshift({ id: uuid(), text, prompt: meta.prompt, from: meta.from, team: !!meta.from });
-      r.statusLine = `Esperando: ya hay ${this.settings.maxAgents} agentes trabajando en ${this.config.name}`;
+      r.statusLine = i18n.t('Waiting: {n} agents are already working on {host}', { n: this.settings.maxAgents, host: this.config.name });
       this._changed(t);
       return;
     }
-    if (t.title === 'Nuevo hilo') {
+    if (isUntitled(t.title)) {
       const first = text.trim().split('\n')[0];
       t.title = first.length > 60 ? `${first.slice(0, 57)}…` : first;
     }
@@ -1791,7 +1801,7 @@ export class Host {
     r.turnStartedAt = now();
     r.limit = null;
     r.turnItems = [];
-    r.statusLine = t.items.filter((i) => i.kind === 'user').length > 1 ? 'Pensando…' : `Iniciando ${account.agentName}…`;
+    r.statusLine = t.items.filter((i) => i.kind === 'user').length > 1 ? i18n.t('Thinking…') : i18n.t('Starting {agent}…', { agent: account.agentName });
     r.carry = carry.handoffPending || carry.catchUpFrom != null || carry.unprimed ? carry : null;
     t.updatedAt = now();
     this._agent(t).send(prompt);
@@ -1856,7 +1866,7 @@ export class Host {
     s.on('textDelta', (key, text) => { read(); r.lastOutputAt = now(); r.waitingTimer = false; const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text += text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false); });
     s.on('textFinal', (key, text) => {
       read(); r.lastOutputAt = now(); const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text = text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false);
-      if (t.team && !it.loopCut) { try { this.teams.onAssistantText(t, it); } catch (e) { this.log(`equipo: ${e.message}`); } }
+      if (t.team && !it.loopCut) { try { this.teams.onAssistantText(t, it); } catch (e) { this.log(i18n.t('team: {error}', { error: e.message })); } }
     });
     s.on('reasoningDelta', (key, text) => {
       read();
@@ -1886,12 +1896,12 @@ export class Host {
     });
     s.on('toolOutput', (key, text) => {
       r.lastOutputAt = now();
-      const it = item(`t:${key}`, () => ({ id: uuid(), kind: 'tool', text: 'Comando', toolState: 'running' }));
+      const it = item(`t:${key}`, () => ({ id: uuid(), kind: 'tool', text: i18n.t('Command'), toolState: 'running' }));
       it.output = ((it.output ?? '') + text).slice(-4000); this._touch(t, it); this._changed(t, false);
     });
     s.on('toolFinished', (key, ok, output) => {
       r.lastOutputAt = now();
-      const it = item(`t:${key}`, () => ({ id: uuid(), kind: 'tool', text: 'Herramienta', toolState: 'running' }));
+      const it = item(`t:${key}`, () => ({ id: uuid(), kind: 'tool', text: i18n.t('Tool'), toolState: 'running' }));
       it.toolState = ok ? 'done' : 'failed';
       if (output) it.output = output;
       this._touch(t, it); this._changed(t, false);
@@ -1906,7 +1916,7 @@ export class Host {
       if (held?.mailbox && t.team) {
         const deny = (req.options ?? []).find((o) => !o.isAllow)?.id ?? 'deny';
         req.respond(deny, null, 'La carpeta .relevo/al-orquestador es el buzón del usuario y de su auditor externo: no escribas en ella. Para hablar con el orquestador, termina tu turno con tu informe o con <relevo:pregunta>.');
-        this._append(t, { id: uuid(), kind: 'notice', text: 'Relevo ha impedido que escriba en tu buzón al orquestador (.relevo/al-orquestador)' });
+        this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('Relevo stopped it from writing in your mailbox to the orchestrator (.relevo/al-orquestador)') });
         this._changed(t);
         return;
       }
@@ -1915,19 +1925,19 @@ export class Host {
         if (allow) { req.respond(allow.id); return; }
       }
       const it = this._append(t, {
-        id: uuid(), kind: 'approval', text: req.title, title: held ? `Relevo lo ha detenido: ${held.reason}` : req.title,
+        id: uuid(), kind: 'approval', text: req.title, title: held ? i18n.t('Relevo stopped it: {reason}', { reason: held.reason }) : req.title,
         output: held ? [req.title, req.command && req.command !== req.title ? req.command : null, req.detail].filter(Boolean).join('\n') : req.detail || null,
         options: req.options, questions: req.questions || null, guard: held ? held.reason : undefined,
       });
       r.approvals.set(it.id, req.respond);
-      r.statusLine = it.questions?.length ? 'Esperando tu respuesta…' : held ? 'Relevo ha detenido una acción: espera tu permiso' : 'Esperando tu aprobación…';
+      r.statusLine = it.questions?.length ? i18n.t('Waiting for your answer…') : held ? i18n.t('Relevo stopped an action: it waits for your permission') : i18n.t('Waiting for your approval…');
       // In a team, the orchestrator decides first, deletions included (what's clearly disposable it allows; else it
       // sends the agent to another way or to note it for later). Disks are always yours, and so is a forced push
       // unless you gave those to the team's orchestrator.
       if (held && (!held.userOnly || this.teams.leadDecidesPush(t, held)) && this.teams.onApproval(t, it, req, held)) { this._changed(t); return; }
       if (held) {
         t.attention = { kind: 'guard', text: `${held.reason}: ${String(req.command ?? req.title ?? '').slice(0, 160)}`, at: now() };
-        this._push(t, `Relevo ha detenido una acción · ${t.team?.name ?? t.title}`, `${held.reason}. Decide tú si se hace${t.team ? ' (si no respondes en 2 min, se deniega y busca otra forma)' : ''}.`, 'guard');
+        this._push(t, i18n.t('Relevo stopped an action · {thread}', { thread: t.team?.name ?? t.title }), t.team ? i18n.t("{reason}. You decide whether it goes ahead (if you don't answer in 2 min, it is denied and the agent looks for another way).", { reason: held.reason }) : i18n.t('{reason}. You decide whether it goes ahead.', { reason: held.reason }), 'guard');
         this._changed(t);
         this._broadcastSnapshot();
         return;
@@ -1936,7 +1946,7 @@ export class Host {
       // You have to answer it (a member's question goes to the orchestrator first; a permission needs you).
       if (!(t.team && t.team.role !== 'orchestrator' && it.questions?.length)) {
         const who = t.team?.name ?? t.title;
-        this._push(t, it.questions?.length ? `${who} te pregunta` : `${who} necesita tu permiso`, String(it.questions?.[0]?.question ?? it.title ?? '').slice(0, 300), 'approval');
+        this._push(t, it.questions?.length ? i18n.t('{name} has a question for you', { name: who }) : i18n.t('{name} needs your permission', { name: who }), String(it.questions?.[0]?.question ?? it.title ?? '').slice(0, 300), 'approval');
       }
       this._changed(t);
     });
@@ -1960,8 +1970,8 @@ export class Host {
     s.on('failure', (f) => {
       this._append(t, { id: uuid(), kind: 'error', text: f.message, accountId: account.id });
       if (f.kind === 'auth') {
-        account.status = { ...(account.status ?? {}), loggedIn: false, error: 'Sin sesión: Ajustes › Suscripciones › Iniciar sesión' };
-        this._append(t, { id: uuid(), kind: 'notice', text: `Inicia sesión en ${account.name} en ${this.config.name}: Ajustes › Suscripciones (o «relevo-host login» en el host).` });
+        account.status = { ...(account.status ?? {}), loggedIn: false, error: i18n.t('Not signed in: Settings › Subscriptions › Sign in') };
+        this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('Sign in to {account} on {host}: Settings › Subscriptions (or “relevo-host login” on the host).', { account: account.name, host: this.config.name }) });
       }
       if (f.kind === 'limit' || f.kind === 'unavailable') {
         r.limit = { accountId: account.id, message: f.message, resetsAt: f.resetsAt ?? null, isCapacity: f.kind === 'unavailable', isNoPlan: false };
@@ -1993,7 +2003,7 @@ export class Host {
       r.isRunning = true;
       r.turnStartedAt = now();
       r.turnItems = [];
-      r.statusLine = `${account.name} retoma por su cuenta…`;
+      r.statusLine = i18n.t('{account} resumes on its own…', { account: account.name });
       if (reason) this._append(t, { id: uuid(), kind: 'notice', text: reason });
       this._changed(t);
     });
@@ -2005,8 +2015,8 @@ export class Host {
         if (c.handoffPending) { t.handoffPending = true; t.freshSession ||= c.freshSession; t.handoffNote ??= c.handoffNote; }
         if (c.catchUpFrom != null && t.catchUpFrom == null && !t.handoffPending) t.catchUpFrom = c.catchUpFrom;
         if (c.unprimed) t.teamPrimed = false;
-        const what = c.handoffPending ? 'No le ha llegado el traspaso' : c.catchUpFrom != null ? 'No le ha llegado lo que pasó mientras no estaba' : 'No le han llegado las instrucciones del equipo';
-        this._append(t, { id: uuid(), kind: 'notice', text: `${what}: el siguiente mensaje se lo vuelve a mandar` });
+        const what = c.handoffPending ? i18n.t("The handoff didn't reach it: the next message sends it again") : c.catchUpFrom != null ? i18n.t("What happened while it was away didn't reach it: the next message sends it again") : i18n.t("The team's instructions didn't reach it: the next message sends them again");
+        this._append(t, { id: uuid(), kind: 'notice', text: what });
       }
       // A turn that ran means the account is signed in, whatever the last probe said.
       if (account.status?.loggedIn === false && !r.limit) this._refreshAccount(account);
@@ -2016,7 +2026,7 @@ export class Host {
       const userItem = r.turnUserItem && this._item(t, r.turnUserItem);
       if (userItem) userItem.done = true;
       if (userItem && r.turnBefore) {
-        // «3 ficheros · +40 −12» under the reply: what this turn changed (in the background, as at its start).
+        // «3 files · +40 −12» under the reply: what this turn changed (in the background, as at its start).
         const before = r.turnBefore;
         r.turnBefore = null;
         before.then(async (tree) => {
@@ -2033,7 +2043,7 @@ export class Host {
       this._workState(t.projectPath, true);
       for (const [id] of r.approvals) {
         const it = this._item(t, id);
-        if (it && !it.resolution) { it.resolution = 'Sin respuesta'; this._touch(t, it); }
+        if (it && !it.resolution) { it.resolution = i18n.t('No answer'); this._touch(t, it); }
       }
       r.approvals.clear();
       r.keys.clear();
@@ -2044,7 +2054,7 @@ export class Host {
       const start = Math.max(userItem ? t.items.indexOf(userItem) + 1 : 0, r.reportedUpTo?.get(userItem?.id) ?? 0);
       const turn = t.items.slice(start);
       // Out of quota only if this turn really ended on an error: a stale flag must never swallow a report.
-      if (r.limitHit && !turn.some((i) => i.kind === 'error')) { this.log(`equipo: «${t.title}» tenía marcado un límite sin error en este turno; se informa igualmente`); r.limitHit = false; }
+      if (r.limitHit && !turn.some((i) => i.kind === 'error')) { this.log(i18n.t('team: “{thread}” had a limit marked with no error in this turn; it is reported all the same', { thread: t.title })); r.limitHit = false; }
       if (t.auditFor && !t.team) this._auditTurnEnded(t, r, turn);
       const member = t.team ? this.teams.memberOf(t) : null;
       // Relevo closing a handoff note's turn that had nothing left to give (Teams._closeNoteTurn), even if it had
@@ -2052,7 +2062,7 @@ export class Host {
       const noteCut = !!member?.noteRequested && r.stallCutFor != null && r.stallCutFor === r.turnStartedAt && !r.limitHit && !r.sendNow;
       const skip = !t.team || noteCut ? null : r.limitHit ? 'límite de cuota' : r.sendNow ? 'mensaje urgente' : r.stopRequested ? 'detenido' : null;
       if (t.team && skip) {
-        this.log(`equipo: el turno de «${t.title}» no se informa (${skip})`);
+        this.log(i18n.t("team: the turn of “{thread}” isn't reported ({why})", { thread: t.title, why: skip }));
         // Its handoff note was cut short: no renewal now (the next long turn asks again), and never «renewing» for good.
         if (member?.noteRequested) member.noteRequested = false;
         // Stopped by you or out of quota: deliberately not reported (nor its orders sent). The others carry on.
@@ -2079,7 +2089,7 @@ export class Host {
           });
           t.teamReportedUpTo = t.items.length;
         } catch (e) {
-          this.log(`equipo: fallo al informar del turno de «${t.title}»: ${e?.stack ?? e}`);
+          this.log(i18n.t('team: failed to report the turn of “{thread}”: {error}', { thread: t.title, error: e?.stack ?? e }));
         }
       }
       // A switch you asked for waits until the agent is fully idle (no turn, no job, nothing said for a moment);
@@ -2122,14 +2132,14 @@ export class Host {
     r.approvals.delete(itemId);
     if (answers) {
       it.answers = answers;
-      it.resolution = 'Respondido';
+      it.resolution = i18n.tc('approval', 'Answered');
       respond('answer', answers);
     } else {
       const option = (it.options ?? []).find((o) => o.id === optionId);
       it.resolution = option?.label ?? optionId;
       respond(optionId, null, note);
     }
-    r.statusLine = 'Pensando…';
+    r.statusLine = i18n.t('Thinking…');
     // The action Relevo stopped (or the orchestrator passed on to you) has been decided: the thread no longer waits.
     if (t.attention?.kind === 'guard' && ![...r.approvals.keys()].some((id) => { const x = this._item(t, id); return x?.guard || x?.escalated; })) { delete t.attention; this._broadcastSnapshot(); }
     this._touch(t, it);
@@ -2140,14 +2150,14 @@ export class Host {
 
   _planSummary(plan) {
     switch (plan?.mode) {
-      case 'mostQuota': return 'pasar a la de más cuota';
-      case 'wait': return 'esperar a que se reinicie y seguir';
-      case 'smart': return plan.tier === 'light' ? 'automático: un modelo ligero con cuota' : 'automático: el modelo más potente con cuota';
+      case 'mostQuota': return i18n.t('move to the one with most quota');
+      case 'wait': return i18n.t('wait for the reset and carry on');
+      case 'smart': return plan.tier === 'light' ? i18n.t('automatic: a light model with quota') : i18n.t('automatic: the most powerful model with quota');
       case 'chain': return plan.targets.map((x) => {
         const a = this.accountsById.get(x.accountId);
         return `${a?.name ?? '?'} · ${a?.models.find((m) => m.id === x.model)?.name ?? x.model}`;
-      }).join(', luego ');
-      default: return 'avisarme';
+      }).join(i18n.t(', then '));
+      default: return i18n.t('tell me');
     }
   }
 
@@ -2201,8 +2211,8 @@ export class Host {
     if (!asked && !idle && used <= this._renewLimit(r, t)) return false;
     t.renewWanted = false;
     t.noteRequested = true;
-    this._append(t, { id: uuid(), kind: 'notice', text: idle ? `Lleva unos minutos en reposo con ${Math.round(used / 1000)} k tokens de contexto: se renueva ahora, mientras releerlo aún es barato; antes, el agente escribe su nota de traspaso` : asked ? `Has pedido renovar la sesión${used ? ` (va por ${Math.round(used / 1000)} k tokens de contexto)` : ''}: antes, el agente escribe su nota de traspaso` : `La sesión va por ${Math.round(used / 1000)} k tokens de contexto: antes de renovarla, el agente escribe su nota de traspaso` });
-    this._startTurn(t, 'Relevo va a renovar tu sesión: escribe tu nota de traspaso.', false, {
+    this._append(t, { id: uuid(), kind: 'notice', text: idle ? i18n.t('It has been idle for a few minutes with {k} k tokens of context: it is renewed now, while rereading it is still cheap; first, the agent writes its handoff note', { k: Math.round(used / 1000) }) : asked ? (used ? i18n.t('You asked to renew the session (it is at {k} k tokens of context): first, the agent writes its handoff note', { k: Math.round(used / 1000) }) : i18n.t('You asked to renew the session: first, the agent writes its handoff note')) : i18n.t('The session is at {k} k tokens of context: before renewing it, the agent writes its handoff note', { k: Math.round(used / 1000) }) });
+    this._startTurn(t, i18n.t('Relevo is going to renew your session: write your handoff note.'), false, {
       from: { name: 'Relevo', role: 'relevo', label: 'traspaso' },
       prompt: `(Relevo va a renovar tu sesión ${asked ? 'porque el usuario lo ha pedido' : idle ? 'porque llevas unos minutos sin trabajar y tu contexto es grande: hacerlo ahora cuesta poco y tu próximo turno empezará ligero' : 'porque se ha hecho muy larga y cada turno relee todo el contexto'}. Tu siguiente sesión NO recordará esta conversación: recibirá un resumen, la traza entera en un fichero, los últimos mensajes del usuario y ESTA nota.)\nEscribe ahora tu nota de traspaso: solo texto, sin usar herramientas, en menos de 40 líneas:\n1) Qué está ya comprobado y no hay que repetir (con fecha, commit o fichero).\n2) Qué estás esperando y de quién.\n3) Qué tienes a medias y cuál es tu siguiente paso.\n4) Avisos: trampas, rutas, comandos o acuerdos con el usuario que no se vean en el código.`,
     });
@@ -2244,8 +2254,8 @@ export class Host {
    */
   renewNow(t, on = true) {
     if (!on) { t.renewWanted = false; this._changed(t); return { started: false }; }
-    if (t.noteRequested || this.teams.memberOf(t)?.noteRequested) throw new Error('Este agente ya está renovando su sesión');
-    if (!t.sessionId) throw new Error('Este agente aún no tiene una sesión que renovar');
+    if (t.noteRequested || this.teams.memberOf(t)?.noteRequested) throw new Error(i18n.t('This agent is already renewing its session'));
+    if (!t.sessionId) throw new Error(i18n.t("This agent doesn't have a session to renew yet"));
     t.renewWanted = true;
     const started = t.team ? this.teams.renewNow(t) : this._maybeRenewSolo(t);
     this._changed(t);
@@ -2268,7 +2278,7 @@ export class Host {
     t.freshSession = true;
     r.sessionTokens = 0;
     r.context = null;
-    this._append(t, { id: uuid(), kind: 'notice', text: `Sesión renovada${used ? ` (iba por ${Math.round(used / 1000)} k tokens de contexto)` : ''}: el siguiente mensaje lleva ${note ? 'su nota de traspaso, ' : ''}un resumen y la traza` });
+    this._append(t, { id: uuid(), kind: 'notice', text: `${i18n.t('Session renewed')}${used ? ` (${i18n.t('it was at {k} k tokens of context', { k: Math.round(used / 1000) })})` : ''}: ${note ? i18n.t('the next message carries its handoff note, a summary and the trace') : i18n.t('the next message carries a summary and the trace')}` });
     this._changed(t);
   }
 
@@ -2386,7 +2396,7 @@ export class Host {
     const target = plan.mode === 'wait' ? null : this._planTarget(t, plan);
     if (!target) {
       // Waiting by choice, or nowhere else with quota: the same agent carries on when its quota comes back.
-      if (plan.mode !== 'wait') this._append(t, { id: uuid(), kind: 'notice', text: 'Ningún otro modelo del plan tiene cuota: sigue el mismo agente cuando vuelva a tenerla' });
+      if (plan.mode !== 'wait') this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('No other model in the plan has quota: the same agent carries on when it has quota again') });
       this._waitForQuota(t);
       return;
     }
@@ -2444,7 +2454,7 @@ export class Host {
     // Where it was: it goes back there when that quota comes back.
     t.home ??= { accountId: t.accountId, model: t.model, ...(t.effort ? { effort: t.effort } : {}) };
     const home = this.accountsById.get(t.home.accountId);
-    this._append(t, { id: uuid(), kind: 'notice', accountId: target.accountId, text: `Relevo automático a ${to?.name ?? '?'} · ${this._modelName(to, target.model)}${home ? `: volverá a ${home.name} · ${this._modelName(home, t.home.model)} en cuanto recupere la cuota` : ''}` });
+    this._append(t, { id: uuid(), kind: 'notice', accountId: target.accountId, text: `${i18n.t('Relevo handed over automatically to {account} · {model}', { account: to?.name ?? '?', model: this._modelName(to, target.model) })}${home ? `: ${i18n.t('it will go back to {account} · {model} as soon as its quota is back', { account: home.name, model: this._modelName(home, t.home.model) })}` : ''}` });
     this.select(t, target.accountId, target.model, true, true, target.effort);
   }
 
@@ -2462,7 +2472,7 @@ export class Host {
       else if (plan.mode !== 'ask' && this._usableTarget(h.accountId, h.model, 95)) {
         const a = this.accountsById.get(h.accountId);
         t.home = null;
-        this._append(t, { id: uuid(), kind: 'notice', accountId: h.accountId, text: `Vuelve a ${a.name} · ${this._modelName(a, h.model)}: ya tiene cuota otra vez` });
+        this._append(t, { id: uuid(), kind: 'notice', accountId: h.accountId, text: i18n.t('Back to {account} · {model}: it has quota again', { account: a.name, model: this._modelName(a, h.model) }) });
         this.select(t, h.accountId, h.model, false, true, h.effort ?? null);
         return;
       }
@@ -2477,7 +2487,7 @@ export class Host {
     if (!target) return;
     t.home ??= { accountId: a.id, model: t.model, ...(t.effort ? { effort: t.effort } : {}) };
     const to = this.accountsById.get(target.accountId);
-    this._append(t, { id: uuid(), kind: 'notice', accountId: target.accountId, text: `Relevo preventivo a ${to.name} · ${this._modelName(to, target.model)}: ${a.name} está ${used >= 97 ? `al ${Math.round(used)} %` : `sin cuota (le saltó el límite; hasta las ${clock(limited)})`} y el turno se cortaría a medias` });
+    this._append(t, { id: uuid(), kind: 'notice', accountId: target.accountId, text: used >= 97 ? i18n.t('Relevo handed over early to {account} · {model}: {from} is at {percent} % and the turn would be cut halfway', { account: to.name, model: this._modelName(to, target.model), from: a.name, percent: Math.round(used) }) : i18n.t('Relevo handed over early to {account} · {model}: {from} is out of quota (it hit its limit; until {time}) and the turn would be cut halfway', { account: to.name, model: this._modelName(to, target.model), from: a.name, time: clock(limited) }) });
     this.select(t, target.accountId, target.model, false, true, target.effort);
   }
 
@@ -2506,7 +2516,7 @@ export class Host {
   }
 
   /**
-   * The agents' programs: a path set from the apps (Ajustes › Suscripciones) wins; the others are looked for
+   * The agents' programs: a path set from the apps (Settings › Subscriptions) wins; the others are looked for
    * again while any is missing, so a CLI installed after the host started works without restarting it.
    */
   _rescanCLIs(force = false) {
@@ -2536,7 +2546,7 @@ export class Host {
 
   _missingCLI(a) {
     const name = { claude: 'claude', api: 'claude', codex: 'codex', antigravity: 'agy' }[a.def?.type] ?? a.def?.command ?? a.agentName;
-    return `no encuentro «${name}» en ${this.config.name}. Instálalo o indica dónde está en Ajustes › Suscripciones › ${a.name} › Programa.`;
+    return i18n.t("can't find “{program}” on {host}. Install it or say where it is in Settings › Subscriptions › {account} › Program.", { program: name, host: this.config.name, account: a.name });
   }
 
   async _refreshAccount(a) {
@@ -2550,10 +2560,10 @@ export class Host {
       if (!this.config.fakeAgent && !a.bin) throw new Error(this._missingCLI(a));
       result = this.config.fakeAgent ? fakeProbe() : await a.probe({ bin: a.bin, env: a.env, cwd: this.config.dataDir, home: a.home });
     } catch (e) {
-      result = { loggedIn: a.status?.loggedIn ?? null, windows: a.status?.windows ?? [], error: `No he podido consultar la cuenta: ${e.message}` };
+      result = { loggedIn: a.status?.loggedIn ?? null, windows: a.status?.windows ?? [], error: i18n.t("Couldn't check the account: {error}", { error: e.message }) };
     }
     // The subscription may have been rebuilt while it was asked (a change to it, a new sign-in): the answer goes
-    // to the one in use now, which otherwise would stay «comprobando» for good.
+    // to the one in use now, which otherwise would stay «checking» for good.
     const cur = this.accountsById.get(a.id) ?? a;
     const again = a.refreshAgain || cur.refreshAgain;
     for (const x of new Set([a, cur])) { x.refreshing = false; x.refreshAgain = false; }
@@ -2649,8 +2659,8 @@ export class Host {
       hostPush: { configured: !!this._apnsConfig(), teamId: this.state.push?.apns?.teamId ?? null, keyId: this.state.push?.apns?.keyId ?? null,
         devices: Object.entries(this.state.push?.devices ?? {}).map(([id, d]) => { const la = this.state.push?.activities?.[id]; return { id, name: d.name, environment: d.environment, at: d.at, liveActivity: !!(la?.activityToken || la?.pushToStartToken) }; }) },
       hostProviders: {
-        api: Object.entries(API_PRESETS).map(([id, p]) => ({ id, name: p.name, keyURL: p.keyURL ?? null })),
-        acp: Object.entries(ACP_PRESETS).map(([id, p]) => ({ id, name: p.name, login: !!p.login })),
+        api: Object.entries(API_PRESETS).map(([id, p]) => ({ id, name: i18n.t(p.name), keyURL: p.keyURL ?? null })),
+        acp: Object.entries(ACP_PRESETS).map(([id, p]) => ({ id, name: i18n.t(p.name), login: !!p.login })),
       },
     };
   }
@@ -2685,7 +2695,7 @@ export class Host {
       isRunning: r.isRunning, statusLine: r.statusLine, limit: r.limit ? clean(r.limit) : null, mode: t.mode, guard: this._guarded(t),
       selectedAccountId: account?.id, selectedModel: t.model, selectedEffort: t.effort, relayCandidates: candidates,
       queued: t.queued.map((q) => clean({ id: q.id, text: q.text, agent: q.from ? true : undefined })), queuePaused: t.queuePaused,
-      parked: (() => { const p = t.team && this.teams.memberOf(t)?.parked; return p ? { text: p.text, from: p.from?.name ?? 'Orquestador', at: p.at } : null; })(),
+      parked: (() => { const p = t.team && this.teams.memberOf(t)?.parked; return p ? { text: p.text, from: p.from?.name ?? i18n.t('Orchestrator'), at: p.at } : null; })(),
       usage: windowsFor(account, t.model).map(remoteWindow), backgroundTasks: (r.backgroundTasks ?? []).map((b) => ({ id: b.id, description: b.description, startedAt: b.startedAt })),
       limitPlan: t.limitPlan ? { ...t.limitPlan, summary: this._planSummary(t.limitPlan) } : null,
       defaultLimitPlan: { ...this.settings.limitPlan, summary: this._planSummary(this.settings.limitPlan) },
@@ -2744,22 +2754,22 @@ export class Host {
       let headline;
       if (asking) {
         const ask = asks(asking.t)[0];
-        headline = ask?.questions?.length ? `${asking.m.name} te pregunta` : ask ? `${asking.m.name} necesita tu permiso` : `${asking.m.name}: ${plain(asking.t.attention?.text, 140)}`;
+        headline = ask?.questions?.length ? i18n.t('{name} has a question for you', { name: asking.m.name }) : ask ? i18n.t('{name} needs your permission', { name: asking.m.name }) : `${asking.m.name}: ${plain(asking.t.attention?.text, 140)}`;
       } else if (phase === 'working') {
         const r = this._rt(focus);
         const who = team.members.find((m) => m.threadId === focus.id)?.name;
-        const doing = r.isRunning ? plain(readableStatus(r.statusLine, r.statusLine === r.statusCommand), 140) : r.backgroundTasks?.length ? `esperando ${plain(r.backgroundTasks[0].description, 100) ?? 'un trabajo en segundo plano'}`
-          : `esperando que ${lead.m.name} decida un permiso`;
-        headline = `${who}: ${doing || 'trabajando'}`;
+        const doing = r.isRunning ? plain(readableStatus(r.statusLine, r.statusLine === r.statusCommand), 140) : r.backgroundTasks?.length ? i18n.t('waiting for {what}', { what: plain(r.backgroundTasks[0].description, 100) ?? i18n.t('a background job') })
+          : i18n.t('waiting for {name} to decide on a permission', { name: lead.m.name });
+        headline = `${who}: ${doing || i18n.tc('activity', 'working')}`;
       } else if (talking) headline = plain(talking.text, 160);
-      else if (phase === 'limit') headline = 'Sin cuota: sigue solo en cuanto vuelva';
+      else if (phase === 'limit') headline = i18n.t('Out of quota: it carries on by itself as soon as the quota is back');
       else headline = plain(lastSaid(lead.t)?.text, 160);
       const done = (team.milestones ?? []).filter((x) => x.done).length;
       const project = this.projects().find((p) => p.id === team.projectId)?.name;
       units.push({
         phase, focus, lead: lead.t, headline, team,
-        title: `Equipo${project ? ` · ${project}` : ''}`,
-        detail: [team.status === 'paused' ? 'En pausa' : null, team.milestones?.length ? `Hitos ${done}/${team.milestones.length}` : null, plain(team.goal?.split('\n')[0], 60)].filter(Boolean).join(' · '),
+        title: `${i18n.t('Team')}${project ? ` · ${project}` : ''}`,
+        detail: [team.status === 'paused' ? i18n.tc('activity', 'Paused') : null, team.milestones?.length ? i18n.t('Milestones {done}/{total}', { done, total: team.milestones.length }) : null, plain(team.goal?.split('\n')[0], 60)].filter(Boolean).join(' · '),
         agents: states.map((x) => ({ name: x.m.name, role: x.m.role, state: x.state })),
         at: Math.max(...members.map((x) => x.t.updatedAt ?? 0)),
       });
@@ -2771,7 +2781,7 @@ export class Host {
         : state === 'limit' ? 'limit' : recent(t) ? 'finished' : 'idle';
       if (phase === 'idle') continue;
       const r = this._rt(t);
-      const headline = phase === 'working' ? (r.isRunning ? plain(readableStatus(r.statusLine, r.statusLine === r.statusCommand), 140) : `Esperando ${plain(r.backgroundTasks?.[0]?.description, 100) ?? 'un trabajo en segundo plano'}`)
+      const headline = phase === 'working' ? (r.isRunning ? plain(readableStatus(r.statusLine, r.statusLine === r.statusCommand), 140) : i18n.t('Waiting for {what}', { what: plain(r.backgroundTasks?.[0]?.description, 100) ?? i18n.t('a background job') }))
         : phase === 'finished' ? plain(lastSaid(t)?.text, 160) : plain(r.statusLine, 140);
       units.push({ phase, focus: t, lead: t, headline, title: t.title, at: t.updatedAt ?? 0 });
     }

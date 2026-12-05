@@ -1,6 +1,6 @@
 // The guard: what an agent may do on its own and what waits for you, whatever its permission mode.
 //
-// With «Acceso total» the agents never ask. The guard keeps that speed for ordinary work (building, editing
+// With «Full access» the agents never ask. The guard keeps that speed for ordinary work (building, editing
 // and running things inside the project) and stops what can't be undone:
 // - recursive or mass deletions (rm -r, find -delete, del /s, Remove-Item -Recurse, rmdir /s, rimraf…), except
 //   inside a temp folder (/tmp, this machine's own), named in full;
@@ -15,6 +15,7 @@
 
 import os from 'node:os';
 import path from 'node:path';
+import { t } from './i18n.mjs';
 
 // Commands are split on these so each part is judged alone ("cd x && rm -rf y").
 const SPLIT = /\s*(?:&&|\|\||;|\||\r?\n)\s*/;
@@ -56,25 +57,26 @@ function pushes(part) {
 /** A push that rewrites the remote: --force (and --force-with-lease, --force-if-includes), -f, or a «+ref». */
 const forced = (args) => args.some((a) => a.startsWith('--force') || /^-[a-zA-Z]*f[a-zA-Z]*$/.test(a) || /^\+\S/.test(a));
 
+// The reasons are English here: translated where a command is held (the language may be chosen after this module loads).
 const DESTRUCTIVE = [
-  [/(?:^|[\s(])(?:sudo\s+)?rm\s+(?:[^\s]*\s+)*?(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b/, 'borrado recursivo (rm -r)'],
-  [/(?:^|[\s(])find\b.*\s-delete\b/, 'borrado con find -delete'],
-  [/(?:^|[\s(])find\b.*-exec\s+rm\b/, 'borrado con find -exec rm'],
-  [/(?:^|[\s(])xargs\s+(?:-\S+\s+)*rm\b/, 'borrado masivo con xargs rm'],
-  [/(?:^|[\s(])(?:Remove-Item|ri|rm|rmdir|del|erase|rd)\b[^\n]*\s-(?:Recurse|r)\b/i, 'borrado recursivo (Remove-Item -Recurse)'],
-  [/(?:^|[\s(&])(?:del|erase)\b[^\n]*\s\/[sS]\b/, 'borrado masivo (del /s)'],
-  [/(?:^|[\s(&])(?:rd|rmdir)\b[^\n]*\s\/[sS]\b/, 'borrado de carpetas (rmdir /s)'],
-  [/(?:^|[\s(])git\s+clean\b[^\n]*\s-[a-zA-Z]*f/, 'git clean -f (borra lo no versionado)'],
-  [/(?:^|[\s(])git\s+reset\b[^\n]*--hard\b/, 'git reset --hard (descarta cambios)'],
-  [/(?:^|[\s(])git\s+(?:checkout|restore)\b(?:\s+--?\S+)*\s+(?:--\s+)?\.(?:\s|$)/, 'git checkout/restore . (descarta cambios)'],
+  [/(?:^|[\s(])(?:sudo\s+)?rm\s+(?:[^\s]*\s+)*?(?:-[a-zA-Z]*[rR][a-zA-Z]*|--recursive)\b/, 'recursive deletion (rm -r)'],
+  [/(?:^|[\s(])find\b.*\s-delete\b/, 'deletion with find -delete'],
+  [/(?:^|[\s(])find\b.*-exec\s+rm\b/, 'deletion with find -exec rm'],
+  [/(?:^|[\s(])xargs\s+(?:-\S+\s+)*rm\b/, 'mass deletion with xargs rm'],
+  [/(?:^|[\s(])(?:Remove-Item|ri|rm|rmdir|del|erase|rd)\b[^\n]*\s-(?:Recurse|r)\b/i, 'recursive deletion (Remove-Item -Recurse)'],
+  [/(?:^|[\s(&])(?:del|erase)\b[^\n]*\s\/[sS]\b/, 'mass deletion (del /s)'],
+  [/(?:^|[\s(&])(?:rd|rmdir)\b[^\n]*\s\/[sS]\b/, 'folder deletion (rmdir /s)'],
+  [/(?:^|[\s(])git\s+clean\b[^\n]*\s-[a-zA-Z]*f/, 'git clean -f (deletes untracked files)'],
+  [/(?:^|[\s(])git\s+reset\b[^\n]*--hard\b/, 'git reset --hard (discards changes)'],
+  [/(?:^|[\s(])git\s+(?:checkout|restore)\b(?:\s+--?\S+)*\s+(?:--\s+)?\.(?:\s|$)/, 'git checkout/restore . (discards changes)'],
   [/(?:^|[\s(])git\s+stash\s+(?:drop|clear)\b/, 'git stash drop/clear'],
   [/(?:^|[\s(])git\s+branch\s+(?:-\S+\s+)*-D\b/, 'git branch -D'],
   // A push is judged by its own arguments, up to where the command ends: the «-f» of a later statement on the
   // same line (PowerShell's format operator: «git push origin x; … '{0}' -f $y») isn't the push's.
   [{ test: (part) => pushes(part).some(forced) }, 'git push --force'],
-  [/(?:^|[\s(])(?:format(?:\.com)?\s+[a-zA-Z]:|(?:mkfs\S*|diskpart|Format-Volume|Clear-Disk|Initialize-Disk)\b)/i, 'formateo de disco'],
-  [/(?:^|[\s(])robocopy\b[^\n]*\s\/(?:MIR|PURGE)\b/i, 'robocopy /MIR o /PURGE (borra en el destino)'],
-  [/shutil\.rmtree|\brimraf\b|fs\.rm(?:Sync)?\([^)]*recursive|Directory\.Delete\([^)]*true/, 'borrado recursivo desde código'],
+  [/(?:^|[\s(])(?:format(?:\.com)?\s+[a-zA-Z]:|(?:mkfs\S*|diskpart|Format-Volume|Clear-Disk|Initialize-Disk)\b)/i, 'disk formatting'],
+  [/(?:^|[\s(])robocopy\b[^\n]*\s\/(?:MIR|PURGE)\b/i, 'robocopy /MIR or /PURGE (deletes at the destination)'],
+  [/shutil\.rmtree|\brimraf\b|fs\.rm(?:Sync)?\([^)]*recursive|Directory\.Delete\([^)]*true/, 'recursive deletion from code'],
 ];
 
 // A PowerShell literal here-string («@'…'@») handed to Python on stdin, or written to a file that isn't a script,
@@ -117,7 +119,7 @@ function quietMentions(cmd) {
 }
 
 /** What only you decide, even in a team: it reaches beyond the project (a whole disk, a shared remote). */
-const USER_ONLY = new Set(['formateo de disco', 'git push --force']);
+const USER_ONLY = new Set(['disk formatting', 'git push --force']);
 
 // Verbs that delete, move or write files: their path arguments must stay inside the allowed folders.
 const DELETE_VERB = /^(?:sudo\s+)?(?:rm|rmdir|del|erase|rd|Remove-Item|ri|unlink|shred|truncate)\b/i;
@@ -349,11 +351,11 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
   });
   for (const m of whole.matchAll(/@(['"])[ \t]*\r?\n([\s\S]*?)\r?\n\1@/g)) formats ||= codeFormats(m[2]);
   for (const m of whole.matchAll(ONE_LINER)) formats ||= codeFormats(m[1]);
-  if (formats) return { reason: 'formateo de disco', critical: true, userOnly: true };
-  if (rootInCode) return { reason: 'borrado recursivo desde código sobre la raíz de un disco', critical: true, userOnly: true };
+  if (formats) return { reason: t('disk formatting'), critical: true, userOnly: true };
+  if (rootInCode) return { reason: t("recursive deletion from code on a disk's root"), critical: true, userOnly: true };
   // Deleting from code goes to the orchestrator, but not before the rest of the command is read: what comes after
   // it on the line («; git push --force», «rm -rf /mnt/v») may be only yours.
-  let fromCode = deletes ? { reason: 'borrado recursivo desde código', critical: true } : null;
+  let fromCode = deletes ? { reason: t('recursive deletion from code'), critical: true } : null;
   // A command the code hands to a shell that writes outside the project («subprocess.run('… > C:/x', shell=True)»)
   // waits too, if nothing weightier does.
   let launchedHold = null;
@@ -384,18 +386,18 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
     if (moved !== undefined) { if (inner) innerHere = moved; else here = moved; continue; }
     // Rewriting a work branch of its own (after an amend) with --force-with-lease: the orchestrator decides it,
     // like a deletion. A plain --force, main or the integration branch still wait for you.
-    if (leasePush(part)) return { reason: 'git push --force-with-lease a una rama de trabajo', critical: true };
+    if (leasePush(part)) return { reason: t('git push --force-with-lease to a work branch'), critical: true };
     for (const [re, why] of DESTRUCTIVE) {
       if (!re.test(part)) continue;
       const paths = absolutePaths(part);
       const root = paths.find((p) => isRoot(p, platform));
-      if (root) return { reason: `${why} sobre la raíz de un disco (${root})`, critical: true, userOnly: true };
+      if (root) return { reason: t("{what} on a disk's root ({path})", { what: t(why), path: root }), critical: true, userOnly: true };
       // The project or a whole work folder (or what holds them): only you.
       const whole = paths.find((p) => roots.some((r) => inside(r, [p], platform)));
-      if (whole) return { reason: `${why} de una carpeta de trabajo entera (${whole})`, critical: true, userOnly: true };
+      if (whole) return { reason: t('{what} of a whole work folder ({path})', { what: t(why), path: whole }), critical: true, userOnly: true };
       // Inside a temp folder, named in full: allowed (what's there is disposable by definition).
       if (deletesOnlyTemp(part, platform)) break;
-      return { reason: why, critical: true, userOnly: USER_ONLY.has(why) || undefined };
+      return { reason: t(why), critical: true, userOnly: USER_ONLY.has(why) || undefined };
     }
     const deletes = DELETE_VERB.test(part);
     const verb = deletes || WRITE_VERB.test(part);
@@ -405,7 +407,7 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
     const redirects = [...unquoted.matchAll(/(?:^|[^>&\d])\d?>{1,2}[ \t]*("[^"]+"|'[^']+'|[^\s;&|<>]+)/g)].map((m) => m[1].replace(/^["']|["']$/g, ''))
       .filter((p) => /^(?:[A-Za-z]:[\\/]|\/|~)/.test(p) && !/^\/(?:dev\/(?:null|std)|tmp\b)/.test(p));
     if (!verb && !redirects.length) continue;
-    if (deletes && /\$\{?\w+|%\w+%|\$\(/.test(part.replace(DELETE_VERB, ''))) return { reason: 'borrado con una ruta en una variable (no se puede comprobar antes)', critical: true };
+    if (deletes && /\$\{?\w+|%\w+%|\$\(/.test(part.replace(DELETE_VERB, ''))) return { reason: t("deletion through a path in a variable (it can't be checked beforehand)"), critical: true };
     // Only a redirect writes («objdump … > /tmp/x»): the program and the files it reads aren't written.
     let checked = verb ? absolutePaths(part) : redirects;
     // A copy only writes its destination (its last argument, or -Destination; robocopy's second); a move also
@@ -417,14 +419,14 @@ export function checkCommand(command, { roots = [], cwd = null, platform = proce
       checked = [...(dest && /^(?:[A-Za-z]:[\\/]|\\\\|~|\/)/.test(dest) ? [dest] : []), ...redirects];
     }
     for (const p of checked) {
-      if (isRoot(p, platform)) return { reason: `opera sobre la raíz de un disco (${p})`, critical: true, userOnly: true };
-      if (!inside(p, roots, platform)) return { reason: `${deletes ? 'borra' : /^(?:mv|move|Move-Item|mi)\b/i.test(part) ? 'mueve' : 'escribe'} fuera de la carpeta del proyecto (${p})`, critical: deletes };
+      if (isRoot(p, platform)) return { reason: t("operates on a disk's root ({path})", { path: p }), critical: true, userOnly: true };
+      if (!inside(p, roots, platform)) return { reason: deletes ? t('deletes outside the project folder ({path})', { path: p }) : /^(?:mv|move|Move-Item|mi)\b/i.test(part) ? t('moves outside the project folder ({path})', { path: p }) : t('writes outside the project folder ({path})', { path: p }), critical: deletes };
     }
     // ..\..\ out of the project from where it runs.
     if (from && /(?:^|[\s"'])\.\.[\\/]/.test(part)) {
       for (const m of part.matchAll(/(?:^|[\s"'])((?:\.\.[\\/])+[^\s"'|;&<>]*)/g)) {
         const abs = resolveFrom(from, m[1]);
-        if (!inside(abs, roots, platform)) return { reason: `${deletes ? 'borra' : 'escribe'} fuera de la carpeta del proyecto (${m[1]})`, critical: deletes };
+        if (!inside(abs, roots, platform)) return { reason: deletes ? t('deletes outside the project folder ({path})', { path: m[1] }) : t('writes outside the project folder ({path})', { path: m[1] }), critical: deletes };
       }
     }
   }
@@ -448,14 +450,14 @@ export function checkRequest(req, { roots, cwd, platform = process.platform } = 
   const MAILBOX = /\.relevo[\\/]+al-orquestador/i;
   if ((file && MAILBOX.test(String(file)) && (FILE_TOOLS.has(req.toolName) || req.toolName === 'fileChange'))
     || (command && MAILBOX.test(command) && /(^|[^-<>=!])>{1,2}|\b(tee|cp|mv|copy|move|Set-Content|Out-File|Add-Content|Copy-Item|Move-Item|New-Item|rename|ren)\b/i.test(command))) {
-    return { reason: 'escribe en el buzón del usuario (.relevo/al-orquestador)', mailbox: true };
+    return { reason: t("writes in the user's mailbox (.relevo/al-orquestador)"), mailbox: true };
   }
   if (command) { const v = checkCommand(command, { roots, cwd, platform }); if (v) return v; }
   if (file && (FILE_TOOLS.has(req.toolName) || req.toolName === 'fileChange' || !command)) {
     const abs = /^(?:[A-Za-z]:[\\/]|\/|~)/.test(file) ? file : cwd ? resolveFrom(cwd, file) : file;
-    if (!inside(abs, roots, platform)) return { reason: `${READ_TOOLS.has(req.toolName) ? 'lee' : 'escribe'} fuera de la carpeta del proyecto (${file})` };
+    if (!inside(abs, roots, platform)) return { reason: READ_TOOLS.has(req.toolName) ? t('reads outside the project folder ({path})', { path: file }) : t('writes outside the project folder ({path})', { path: file }) };
   }
-  if (req.grantRoot && !inside(req.grantRoot, roots, platform)) return { reason: `quiere escribir fuera de la carpeta del proyecto (${req.grantRoot})` };
+  if (req.grantRoot && !inside(req.grantRoot, roots, platform)) return { reason: t('wants to write outside the project folder ({path})', { path: req.grantRoot }) };
   // Agents that only describe what they want (Antigravity, some ACP ones): the text is checked as a command.
   if (!command && !file && req.text) { const v = checkCommand(req.text, { roots, cwd, platform }); if (v) return v; }
   return null;

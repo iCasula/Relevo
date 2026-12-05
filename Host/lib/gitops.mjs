@@ -5,6 +5,7 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import { spawn, spawnSync } from 'node:child_process';
+import { t, tn, tc } from './i18n.mjs';
 
 const MAX_DIFF = 400_000;
 
@@ -129,14 +130,14 @@ export async function workStateAsync(cwd) {
     files.push({ path: e.slice(3), kind: code === '??' ? 'new' : code.includes('D') ? 'deleted' : 'modified' });
   }
   files.sort((a, b) => a.path.localeCompare(b.path));
-  const lines = [`- Rama: ${branch.out.trim() || '?'}${upstream.ok ? ` (${upstream.out.trim()}${ahead ? `, ${ahead} commits sin subir` : ''})` : ''}`];
+  const lines = [`- ${t('Branch: {branch}', { branch: branch.out.trim() || '?' })}${upstream.ok ? ` (${upstream.out.trim()}${ahead ? `, ${tn(ahead, '{n} commit not pushed', '{n} commits not pushed')}` : ''})` : ''}`];
   if (files.length) {
-    lines.push(`- Cambios sin commit (${files.length}):`);
-    for (const f of files.slice(0, 40)) lines.push(`  - ${f.kind === 'new' ? 'nuevo' : f.kind === 'deleted' ? 'borrado' : 'modificado'}: ${f.path}`);
-    if (files.length > 40) lines.push(`  - … y ${files.length - 40} más`);
-  } else lines.push('- Sin cambios sin commit.');
+    lines.push(`- ${t('Uncommitted changes ({n}):', { n: files.length })}`);
+    for (const f of files.slice(0, 40)) lines.push(`  - ${f.kind === 'new' ? tc('file', 'new') : f.kind === 'deleted' ? tc('file', 'deleted') : tc('file', 'modified')}: ${f.path}`);
+    if (files.length > 40) lines.push(`  - ${t('… and {n} more', { n: files.length - 40 })}`);
+  } else lines.push(`- ${t('No uncommitted changes.')}`);
   const l = log.out.trim();
-  if (l) lines.push(`- Últimos commits:\n${l.split('\n').map((x) => `  - ${x}`).join('\n')}`);
+  if (l) lines.push(`- ${t('Latest commits:')}\n${l.split('\n').map((x) => `  - ${x}`).join('\n')}`);
   return lines.join('\n');
 }
 
@@ -208,15 +209,15 @@ export function diff(cwd, file) {
     } catch { continue; }
     const lines = text === null ? [] : text.replace(/\n$/, '').split('\n');
     out += `diff --git a/${f} b/${f}\nnew file\n--- /dev/null\n+++ b/${f}\n`;
-    out += text === null ? 'Fichero binario\n' : `@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l}`).join('\n')}\n`;
+    out += text === null ? `${t('Binary file')}\n` : `@@ -0,0 +1,${lines.length} @@\n${lines.map((l) => `+${l}`).join('\n')}\n`;
   }
-  return out.length > MAX_DIFF ? `${out.slice(0, MAX_DIFF)}\n… (diff recortado)` : out;
+  return out.length > MAX_DIFF ? `${out.slice(0, MAX_DIFF)}\n… (${t('diff truncated')})` : out;
 }
 
 /** Stages everything, commits, and with `push` pushes the branch (setting its upstream the first time). */
 export async function commit(cwd, { message, push }) {
-  if (!isRepo(cwd)) return { ok: false, output: 'Esta carpeta no es un repositorio git.' };
-  if (!message?.trim()) return { ok: false, output: 'Falta el mensaje del commit.' };
+  if (!isRepo(cwd)) return { ok: false, output: t("This folder isn't a git repository.") };
+  if (!message?.trim()) return { ok: false, output: t('The commit message is missing.') };
   const add = git(cwd, ['add', '-A']);
   if (!add.ok) return { ok: false, output: add.err };
   const c = await gitAsync(cwd, ['commit', '-m', message.trim()]);
@@ -226,7 +227,7 @@ export async function commit(cwd, { message, push }) {
     const hasUpstream = git(cwd, ['rev-parse', '--abbrev-ref', '@{u}']).ok;
     const p = await gitAsync(cwd, hasUpstream ? ['push'] : ['push', '-u', 'origin', 'HEAD']);
     output += `\n${p.out}`;
-    if (!p.ok) return { ok: false, committed: true, output: `${output}\n\nEl commit está hecho, pero el push ha fallado.` };
+    if (!p.ok) return { ok: false, committed: true, output: `${output}\n\n${t('The commit is done, but the push failed.')}` };
   }
   return { ok: true, output: output.trim() };
 }
@@ -235,14 +236,14 @@ export async function commit(cwd, { message, push }) {
 export function workState(cwd) {
   if (!cwd || !isRepo(cwd)) return null;
   const s = status(cwd);
-  const lines = [`- Rama: ${s.branch ?? '?'}${s.upstream ? ` (${s.upstream}${s.ahead ? `, ${s.ahead} commits sin subir` : ''})` : ''}`];
+  const lines = [`- ${t('Branch: {branch}', { branch: s.branch ?? '?' })}${s.upstream ? ` (${s.upstream}${s.ahead ? `, ${tn(s.ahead, '{n} commit not pushed', '{n} commits not pushed')}` : ''})` : ''}`];
   if (s.files.length) {
-    lines.push(`- Cambios sin commit (${s.files.length}):`);
-    for (const f of s.files.slice(0, 40)) lines.push(`  - ${f.kind === 'new' ? 'nuevo' : f.kind === 'deleted' ? 'borrado' : 'modificado'}: ${f.path} (+${f.added} −${f.removed})`);
-    if (s.files.length > 40) lines.push(`  - … y ${s.files.length - 40} más`);
-  } else lines.push('- Sin cambios sin commit.');
+    lines.push(`- ${t('Uncommitted changes ({n}):', { n: s.files.length })}`);
+    for (const f of s.files.slice(0, 40)) lines.push(`  - ${f.kind === 'new' ? tc('file', 'new') : f.kind === 'deleted' ? tc('file', 'deleted') : tc('file', 'modified')}: ${f.path} (+${f.added} −${f.removed})`);
+    if (s.files.length > 40) lines.push(`  - ${t('… and {n} more', { n: s.files.length - 40 })}`);
+  } else lines.push(`- ${t('No uncommitted changes.')}`);
   const log = git(cwd, ['log', '--oneline', '-n', '5']).out.trim();
-  if (log) lines.push(`- Últimos commits:\n${log.split('\n').map((l) => `  - ${l}`).join('\n')}`);
+  if (log) lines.push(`- ${t('Latest commits:')}\n${log.split('\n').map((l) => `  - ${l}`).join('\n')}`);
   return lines.join('\n');
 }
 
@@ -265,7 +266,7 @@ export function initRepo(cwd) {
   return git(cwd, ['init']).ok;
 }
 
-// MARK: - Turn snapshots (the Mac's «Restaurar a antes de este turno»)
+// MARK: - Turn snapshots (the Mac's «Restore to before this turn»)
 
 function gitEnv(cwd, args, env, timeout = 60_000) {
   const r = spawnSync('git', args, { cwd, encoding: 'utf8', timeout, maxBuffer: 64 << 20, windowsHide: true, env: { ...process.env, ...env } });
@@ -299,8 +300,8 @@ export function snapshot(cwd) {
 
 /** Puts the working tree back as it was in `tree`: files changed since are rewritten, new ones removed. */
 export function restore(cwd, tree) {
-  if (!isRepo(cwd)) throw new Error('Esta carpeta no es un repositorio git');
-  if (!git(cwd, ['cat-file', '-t', tree]).ok) throw new Error('La instantánea ya no existe en el repositorio');
+  if (!isRepo(cwd)) throw new Error(t("This folder isn't a git repository"));
+  if (!git(cwd, ['cat-file', '-t', tree]).ok) throw new Error(t('The snapshot no longer exists in the repository'));
   const now = new Set(git(cwd, ['ls-files', '-co', '--exclude-standard', '-z']).out.split('\0').filter(Boolean));
   const then = new Set(git(cwd, ['ls-tree', '-r', '-z', '--name-only', tree]).out.split('\0').filter(Boolean));
   for (const f of now) if (!then.has(f)) fs.rmSync(path.join(cwd, f), { force: true });
@@ -323,7 +324,7 @@ export function changesBetween(cwd, before, after) {
     if (m) files.push({ path: m[3], added: m[1] === '-' ? 0 : Number(m[1]), removed: m[2] === '-' ? 0 : Number(m[2]), binary: m[1] === '-' });
   }
   let out = git(cwd, ['diff', '--no-color', before, target]).out;
-  if (out.length > MAX_DIFF) out = `${out.slice(0, MAX_DIFF)}\n… (diff recortado)`;
+  if (out.length > MAX_DIFF) out = `${out.slice(0, MAX_DIFF)}\n… (${t('diff truncated')})`;
   return { files, diff: out };
 }
 
@@ -331,15 +332,15 @@ export function changesBetween(cwd, before, after) {
 
 export const currentBranch = (cwd) => git(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']).out.trim() || null;
 
-/** A new worktree on its own branch from the repository's current commit (the Mac's «hilo en un worktree»). */
+/** A new worktree on its own branch from the repository's current commit (the Mac's «thread in a worktree»). */
 /** A repository with at least one commit (what a worktree needs). */
 export function hasCommits(cwd) {
   return isRepo(cwd) && git(cwd, ['rev-parse', '--verify', 'HEAD']).ok;
 }
 
 export function addWorktree(repo, dir, branch) {
-  if (!isRepo(repo)) throw new Error('El proyecto no es un repositorio git');
-  if (!git(repo, ['rev-parse', '--verify', 'HEAD']).ok) throw new Error('El repositorio aún no tiene ningún commit');
+  if (!isRepo(repo)) throw new Error(t("The project isn't a git repository"));
+  if (!git(repo, ['rev-parse', '--verify', 'HEAD']).ok) throw new Error(t('The repository has no commits yet'));
   const base = currentBranch(repo);
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   const r = git(repo, ['worktree', 'add', '-b', branch, dir, 'HEAD']);
@@ -352,8 +353,8 @@ export function addWorktree(repo, dir, branch) {
  * or cut checkout left (its folder, its new branch) is taken away again: only what this call made.
  */
 export async function addWorktreeAsync(repo, dir, branch, timeout = 20 * 60_000) {
-  if (!isRepo(repo)) throw new Error('El proyecto no es un repositorio git');
-  if (!git(repo, ['rev-parse', '--verify', 'HEAD']).ok) throw new Error('El repositorio aún no tiene ningún commit');
+  if (!isRepo(repo)) throw new Error(t("The project isn't a git repository"));
+  if (!git(repo, ['rev-parse', '--verify', 'HEAD']).ok) throw new Error(t('The repository has no commits yet'));
   const base = currentBranch(repo);
   fs.mkdirSync(path.dirname(dir), { recursive: true });
   const r = await gitAsync(repo, ['worktree', 'add', '-b', branch, dir, 'HEAD'], timeout);
@@ -361,7 +362,7 @@ export async function addWorktreeAsync(repo, dir, branch, timeout = 20 * 60_000)
     await gitAsync(repo, ['worktree', 'remove', '--force', dir], 5 * 60_000);
     await gitAsync(repo, ['worktree', 'prune']);
     await gitAsync(repo, ['branch', '-D', branch]);
-    throw new Error(`No se ha podido crear el worktree: ${r.out.split('\n').filter(Boolean).at(-1) ?? `git no respondió en ${Math.round(timeout / 60_000)} min`}`);
+    throw new Error(t("Couldn't create the worktree: {error}", { error: r.out.split('\n').filter(Boolean).at(-1) ?? t("git didn't answer in {n} min", { n: Math.round(timeout / 60_000) }) }));
   }
   return { path: dir, branch, base, repo };
 }
@@ -369,15 +370,15 @@ export async function addWorktreeAsync(repo, dir, branch, timeout = 20 * 60_000)
 /** Commits what the worktree has and merges its branch into the base branch of the main folder. */
 export async function mergeWorktree(wt, message) {
   if (status(wt.path).files.length) {
-    const c = await commit(wt.path, { message: message || `Cambios de ${wt.branch}`, push: false });
+    const c = await commit(wt.path, { message: message || t('Changes from {branch}', { branch: wt.branch }), push: false });
     if (!c.ok) throw new Error(c.output);
   }
   const head = currentBranch(wt.repo);
-  if (head !== wt.base) throw new Error(`La carpeta principal está en «${head}», no en «${wt.base}»: cámbiala de rama antes de fusionar`);
+  if (head !== wt.base) throw new Error(t('The main folder is on “{head}”, not on “{base}”: switch its branch before merging', { head, base: wt.base }));
   const m = await gitAsync(wt.repo, ['merge', '--no-ff', '--no-edit', wt.branch]);
   if (!m.ok) {
     git(wt.repo, ['merge', '--abort']);
-    throw new Error(`No se ha podido fusionar (conflictos o cambios sin commit en la carpeta principal):\n${m.out}`);
+    throw new Error(`${t("Couldn't merge (conflicts or uncommitted changes in the main folder):")}\n${m.out}`);
   }
   return m.out;
 }
@@ -398,7 +399,7 @@ function gh(cwd, args, timeout = 60_000) {
     p.stdout.on('data', (d) => { out += d; });
     p.stderr.on('data', (d) => { err += d; });
     const timer = setTimeout(() => p.kill(), timeout);
-    p.on('error', () => { clearTimeout(timer); resolve({ ok: false, out: '', err: 'No encuentro GitHub CLI (gh) en el host' }); });
+    p.on('error', () => { clearTimeout(timer); resolve({ ok: false, out: '', err: t("Can't find GitHub CLI (gh) on the host") }); });
     p.on('close', (code) => { clearTimeout(timer); resolve({ ok: code === 0, out: out.trim(), err: err.trim() }); });
   });
 }
@@ -408,7 +409,7 @@ export async function pullRequest(cwd) {
   const r = await gh(cwd, ['pr', 'view', '--json', 'number,title,state,url,isDraft,reviewDecision,statusCheckRollup']);
   if (!r.ok) {
     if (/no pull requests found|no open pull requests/i.test(r.err)) return null;
-    throw new Error(r.err || 'gh no ha respondido');
+    throw new Error(r.err || t("gh didn't answer"));
   }
   const pr = JSON.parse(r.out);
   const checks = { passed: 0, failed: 0, pending: 0 };
@@ -573,7 +574,7 @@ export async function removeTaskRef(repo, { path: dir, branch, into }, { force =
   if (dir) {
     // Never the main checkout, a disk's root or a relative path: only a worktree git listed elsewhere.
     const abs = path.resolve(dir);
-    if (!path.isAbsolute(dir) || abs === path.parse(abs).root || abs === path.resolve(repo) || /^\/(mnt\/[a-z]|home|Users)\/?$/i.test(abs)) return { ok: false, done, out: `No retiro ${dir}: no es un worktree` };
+    if (!path.isAbsolute(dir) || abs === path.parse(abs).root || abs === path.resolve(repo) || /^\/(mnt\/[a-z]|home|Users)\/?$/i.test(abs)) return { ok: false, done, out: t("Not removing {path}: it isn't a worktree", { path: dir }) };
     const r = await gitAsync(repo, ['worktree', 'remove', ...(force ? ['--force'] : []), dir], 10 * 60_000);
     if (!r.ok && fs.existsSync(dir)) return { ok: false, done, out: r.out };
     await gitAsync(repo, ['worktree', 'prune']);
@@ -582,7 +583,7 @@ export async function removeTaskRef(repo, { path: dir, branch, into }, { force =
   if (branch) {
     const r = await gitAsync(repo, ['branch', force || merged ? '-D' : '-d', branch]);
     if (!r.ok) return { ok: false, done, out: r.out };
-    done.push(`rama ${branch}`);
+    done.push(t('branch {branch}', { branch }));
   }
   return { ok: true, done };
 }
@@ -590,11 +591,11 @@ export async function removeTaskRef(repo, { path: dir, branch, into }, { force =
 /** Merges a branch into the base branch of the main checkout (which must be on it), without fast-forward. */
 export async function mergeBranch(repo, base, branch, message) {
   const head = currentBranch(repo);
-  if (head !== base) throw new Error(`La carpeta principal está en «${head}», no en «${base}»: cámbiala de rama antes de integrar`);
-  const m = await gitAsync(repo, ['merge', '--no-ff', '-m', message || `Integra ${branch}`, branch]);
+  if (head !== base) throw new Error(t('The main folder is on “{head}”, not on “{base}”: switch its branch before integrating', { head, base }));
+  const m = await gitAsync(repo, ['merge', '--no-ff', '-m', message || t('Integrate {branch}', { branch }), branch]);
   if (!m.ok) {
     git(repo, ['merge', '--abort']);
-    throw new Error(`No se ha podido fusionar (conflictos o cambios sin commit en la carpeta principal):\n${m.out}`);
+    throw new Error(`${t("Couldn't merge (conflicts or uncommitted changes in the main folder):")}\n${m.out}`);
   }
   return m.out;
 }

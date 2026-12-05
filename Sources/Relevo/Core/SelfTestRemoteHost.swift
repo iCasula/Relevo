@@ -116,7 +116,7 @@ extension SelfTest {
             check(t.items.contains { $0.kind == .assistant && !$0.text.isEmpty }, "assistant replied")
             check(!t.items.contains { $0.kind == .error }, "no errors in the thread")
         }
-        check(snapshot?.threads.contains { $0.id == threadId && $0.title != "Nuevo hilo" } == true, "thread titled in the snapshot")
+        check(snapshot?.threads.contains { $0.id == threadId && !["New thread", "Nuevo hilo"].contains($0.title) } == true, "thread titled in the snapshot")
         check(decodeFailures == 0, "every message decoded")
         channel.cancel()
     }

@@ -2,6 +2,8 @@
 // itself, as the Mac app does. The app hands over two tokens when it connects: its current activity's
 // (to update or end it) and its push-to-start one (to open a new activity when you're needed).
 
+import { t } from './i18n.mjs';
+
 /** Changes within something you should know (another permission, a new line from the orchestrator) at most this often. */
 export const ACTIVITY_GAP = 10_000;
 /** Push-to-start only to an iPhone that used this host lately (it may have moved to another one since). */
@@ -119,7 +121,7 @@ export class ActivityPusher {
       if (push.event === 'end' && reg.activityToken === push.token) { reg.activityToken = null; this.save(); }
       return;
     }
-    this.log(`Live Activity a ${reg.name} (${push.event}): ${r.status ?? ''} ${r.reason ?? ''}`.trim());
+    this.log(t('Live Activity to {device} ({event}): {status} {reason}', { device: reg.name, event: push.event, status: r.status ?? '', reason: r.reason ?? '' }).trim());
     if (r.gone) {
       if (push.event === 'start') reg.pushToStartToken = null;
       else if (reg.activityToken === push.token) reg.activityToken = null;

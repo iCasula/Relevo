@@ -5,6 +5,7 @@ import { spawnCLI, killTree } from './platform.mjs';
 import { EventEmitter } from 'node:events';
 import readline from 'node:readline';
 import { classify } from './claude.mjs';
+import { t, tn, tc } from './i18n.mjs';
 
 // «guarded»: full access under Relevo's guard. Codex asks for every command and Relevo answers at once,
 // except what the guard holds for you.
@@ -93,7 +94,7 @@ function toDate(v) {
 }
 
 function windowLabel(minutes) {
-  if (minutes >= 10_000 && minutes <= 10_100) return 'Semana';
+  if (minutes >= 10_000 && minutes <= 10_100) return t('Week');
   if (minutes % 1440 === 0) return `${minutes / 1440} d`;
   if (minutes % 60 === 0) return `${minutes / 60} h`;
   return `${minutes} min`;
@@ -123,7 +124,7 @@ class RPC extends EventEmitter {
     this.proc.stderr.on('data', (d) => { this.tail = (this.tail + d).slice(-4000); });
     this.proc.on('error', (e) => { this.tail = e.message; });
     this.proc.on('exit', (code) => {
-      for (const cb of this.pending.values()) cb({ message: this.tail.trim() || `codex terminó (código ${code})` }, null);
+      for (const cb of this.pending.values()) cb({ message: this.tail.trim() || t('codex exited (code {code})', { code }) }, null);
       this.pending.clear();
       this.emit('exit', code, this.tail.trim());
     });
@@ -179,9 +180,9 @@ export class CodexSession extends EventEmitter {
     rpc.on('notification', (m, p) => { if (this.rpc === rpc) this._notification(m, p); });
     rpc.on('request', (id, m, p) => { if (this.rpc === rpc) this._request(id, m, p); });
     rpc.on('exit', (code, tail) => { if (this.rpc === rpc) this._exit(code, tail); });
-    this.emit('status', 'Conectando con Codex…');
+    this.emit('status', t('Connecting to {agent}…', { agent: 'Codex' }));
     const init = await rpc.request('initialize', CLIENT_INFO);
-    if (init.error) { this._fail(`Codex no arrancó: ${init.error.message}`); return; }
+    if (init.error) { this._fail(t("{agent} didn't start: {error}", { agent: 'Codex', error: init.error.message })); return; }
     rpc.notify('initialized');
     const params = { cwd: this.cwd, approvalPolicy: APPROVAL[this._policy()], sandbox: SANDBOX[this._policy()] };
     if (this.model) params.model = this.model;
@@ -190,12 +191,12 @@ export class CodexSession extends EventEmitter {
     if (r.error || !r.result?.thread?.id) {
       if (resuming) {
         this.resumeId = null;
-        this.emit('failure', { kind: 'sessionLost', message: `No se pudo reanudar el hilo de Codex: ${r.error?.message ?? 'respuesta inesperada'}`, resetsAt: null });
+        this.emit('failure', { kind: 'sessionLost', message: t("Couldn't resume the Codex thread: {error}", { error: r.error?.message ?? t('unexpected response') }), resetsAt: null });
         if (this.turnActive) { this.turnActive = false; this.emit('turnFinished'); }
         this.queued = [];
         return;
       }
-      this._fail(r.error?.message ?? 'Respuesta inesperada de Codex al crear el hilo.');
+      this._fail(r.error?.message ?? t('Unexpected response from Codex when creating the thread.'));
       return;
     }
     this.threadId = this.resumeId = r.result.thread.id;
@@ -210,7 +211,7 @@ export class CodexSession extends EventEmitter {
     this.turnActive = true;
     this.reported = false;
     this.lastActive = Date.now();
-    this.emit('status', 'Codex está trabajando…');
+    this.emit('status', t('{agent} is working…', { agent: 'Codex' }));
     if (this.ready && this.alive) this._turn(text);
     else {
       this.queued.push(text);
@@ -308,9 +309,9 @@ export class CodexSession extends EventEmitter {
       case 'error':
         if (p.willRetry) {
           const why = String(p.error?.message ?? '').trim();
-          this.emit('status', `Codex reintenta: ${why}`);
+          this.emit('status', t('Codex is retrying: {why}', { why }));
           // In the thread too, once per turn: a turn that hangs on a model that doesn't answer leaves a trace.
-          if (this.retryNoted !== this.turnId) { this.retryNoted = this.turnId; this.emit('notice', `Codex reintenta la conexión con el modelo${why ? `: ${why.slice(0, 200)}` : ''}`); }
+          if (this.retryNoted !== this.turnId) { this.retryNoted = this.turnId; this.emit('notice', `${t('Codex is retrying the connection to the model')}${why ? `: ${why.slice(0, 200)}` : ''}`); }
         }
         else this._turnError(p.error);
         break;
@@ -319,15 +320,15 @@ export class CodexSession extends EventEmitter {
         if (windows.length) this.emit('usage', { windows, plan: planName(p.rateLimits?.planType) });
         break;
       }
-      case 'thread/compacted': this.emit('notice', 'Codex ha compactado el contexto'); break;
-      case 'model/rerouted': if (p.toModel ?? p.model) this.emit('notice', `Codex cambió al modelo ${p.toModel ?? p.model}`); break;
+      case 'thread/compacted': this.emit('notice', t('{agent} compacted the context', { agent: 'Codex' })); break;
+      case 'model/rerouted': if (p.toModel ?? p.model) this.emit('notice', t('Codex switched to the model {model}', { model: p.toModel ?? p.model })); break;
     }
   }
 
   _turnError(err) {
     if (this.reported) return;
     this.reported = true;
-    const message = err?.message ?? 'Codex devolvió un error.';
+    const message = err?.message ?? t('{agent} returned an error.', { agent: 'Codex' });
     let kind = classify(message);
     const info = err?.codexErrorInfo;
     if (['usageLimitExceeded', 'rateLimitExceeded', 'sessionBudgetExceeded'].includes(info)) kind = 'limit';
@@ -336,18 +337,20 @@ export class CodexSession extends EventEmitter {
     this.emit('failure', { kind, message, resetsAt: null });
   }
 
+  // The titles «Editar …» stay in Spanish: a handoff's summary of a turn finds the files a turn changed by that
+  // word (EDIT in handoff.mjs).
   _itemStarted(item) {
     if (!item.id) return;
     switch (item.type) {
-      case 'commandExecution': this.emit('toolStarted', item.id, 'Shell', shellCommand(item.command) ?? 'comando', { command: item.command }); break;
+      case 'commandExecution': this.emit('toolStarted', item.id, 'Shell', shellCommand(item.command) ?? t('command'), { command: item.command }); break;
       case 'fileChange': {
         const paths = (item.changes ?? []).map((c) => c.path).filter(Boolean).map((p) => p.split('/').pop());
-        this.emit('toolStarted', item.id, 'Edición', paths.length ? `Editar ${paths.join(', ')}` : 'Editar ficheros');
+        this.emit('toolStarted', item.id, tc('tool', 'Edit'), paths.length ? `Editar ${paths.join(', ')}` : 'Editar ficheros');
         break;
       }
       case 'mcpToolCall': this.emit('toolStarted', item.id, 'MCP', `${item.server ?? 'mcp'}.${item.tool ?? 'tool'}`); break;
-      case 'dynamicToolCall': this.emit('toolStarted', item.id, item.tool ?? 'Herramienta', item.tool ?? 'Herramienta'); break;
-      case 'webSearch': this.emit('toolStarted', item.id, 'Web', `Buscar «${item.query ?? ''}»`); break;
+      case 'dynamicToolCall': this.emit('toolStarted', item.id, item.tool ?? t('Tool'), item.tool ?? t('Tool')); break;
+      case 'webSearch': this.emit('toolStarted', item.id, 'Web', t('Search “{query}”', { query: item.query ?? '' })); break;
     }
   }
 
@@ -364,7 +367,7 @@ export class CodexSession extends EventEmitter {
         const exit = item.exitCode;
         const failed = item.status === 'failed' || item.status === 'declined' || (exit ?? 0) !== 0;
         let out = item.aggregatedOutput ?? '';
-        if (exit != null && exit !== 0) out += `\n(código de salida ${exit})`;
+        if (exit != null && exit !== 0) out += `\n(${t('exit code {code}', { code: exit })})`;
         this.emit('toolFinished', item.id, !failed, cap(out));
         break;
       }
@@ -376,11 +379,13 @@ export class CodexSession extends EventEmitter {
       case 'mcpToolCall': this.emit('toolFinished', item.id, !item.error, cap(JSON.stringify(item.error ?? item.result?.content ?? ''))); break;
       case 'dynamicToolCall': this.emit('toolFinished', item.id, item.success !== false, ''); break;
       case 'webSearch': this.emit('toolFinished', item.id, true, ''); break;
-      case 'contextCompaction': this.emit('notice', 'Codex ha compactado el contexto'); break;
+      case 'contextCompaction': this.emit('notice', t('{agent} compacted the context', { agent: 'Codex' })); break;
     }
   }
 
   _request(id, method, p) {
+    // These labels stay in Spanish: the iPhone app tells an allowed request by a resolution that starts with
+    // «Permitir» (TranscriptItemView.swift), and the resolution is the label of the option chosen.
     const options = [
       { id: 'accept', label: 'Permitir', isAllow: true },
       { id: 'acceptForSession', label: 'Permitir en esta sesión', isAllow: true },
@@ -392,11 +397,11 @@ export class CodexSession extends EventEmitter {
     if (this.mode === 'full' && !this.guarded && /requestApproval$/.test(method)) { respond('accept'); return; }
     if (this.mode === 'autoEdit' && method === 'item/fileChange/requestApproval') { respond('accept'); return; }
     if (method === 'item/commandExecution/requestApproval') {
-      const detail = [p.reason, p.cwd && `En ${p.cwd}`].filter(Boolean).join('\n');
-      this.emit('approval', { key: p.approvalId ?? p.itemId ?? String(id), title: `Ejecutar: ${shellCommand(p.command) ?? 'comando'}`, detail, options, questions: null, respond, toolName: 'commandExecution', command: shellCommand(p.command) ?? '', cwd: p.cwd ?? null });
+      const detail = [p.reason, p.cwd && t('In {folder}', { folder: p.cwd })].filter(Boolean).join('\n');
+      this.emit('approval', { key: p.approvalId ?? p.itemId ?? String(id), title: t('Run: {command}', { command: shellCommand(p.command) ?? t('command') }), detail, options, questions: null, respond, toolName: 'commandExecution', command: shellCommand(p.command) ?? '', cwd: p.cwd ?? null });
     } else if (method === 'item/fileChange/requestApproval') {
-      const detail = [p.reason, p.grantRoot && `Permitir escritura en ${p.grantRoot}`].filter(Boolean).join('\n');
-      this.emit('approval', { key: p.itemId ?? String(id), title: 'Aplicar cambios en ficheros', detail, options, questions: null, respond, toolName: 'fileChange', grantRoot: p.grantRoot ?? null });
+      const detail = [p.reason, p.grantRoot && t('Allow writing in {folder}', { folder: p.grantRoot })].filter(Boolean).join('\n');
+      this.emit('approval', { key: p.itemId ?? String(id), title: t('Apply changes to files'), detail, options, questions: null, respond, toolName: 'fileChange', grantRoot: p.grantRoot ?? null });
     } else if (method === 'execCommandApproval' || method === 'applyPatchApproval') {
       this.rpc?.respond(id, { decision: 'denied' });
     } else {
@@ -418,7 +423,7 @@ export class CodexSession extends EventEmitter {
     this.ready = false;
     if (this.closed) return;
     if (this.turnActive || code !== 0) {
-      if (this.turnActive || (code !== null && code !== 143 && code !== -15)) this._fail(tail || `Codex terminó inesperadamente (código ${code}).`);
+      if (this.turnActive || (code !== null && code !== 143 && code !== -15)) this._fail(tail || t('{agent} exited unexpectedly (code {code}).', { agent: 'Codex', code }));
     }
     this.emit('exit', code);
   }
@@ -445,13 +450,13 @@ export async function codexProbe({ bin, env, cwd }) {
     if (acc.result?.account) {
       status.loggedIn = true;
       status.email = acc.result.account.email ?? null;
-      status.plan = keyed ? 'API de OpenAI · pago por uso' : planName(acc.result.account.planType);
+      status.plan = keyed ? t('OpenAI API · pay-per-use') : planName(acc.result.account.planType);
       if (keyed) status.payPerUse = true;
-      // OpenAI doesn't tell an API key its balance: what it spent is in Uso (estimated from the tokens).
-      if (keyed) status.note = 'Sin límites de 5 h ni semanales: cada token se cobra. OpenAI no da el saldo a una API key; el gasto estimado está en Uso y en esta ficha.';
+      // OpenAI doesn't tell an API key its balance: what it spent is in Usage (estimated from the tokens).
+      if (keyed) status.note = t("No 5 h or weekly limits: every token is charged. OpenAI doesn't tell an API key its balance; the estimated spend is in Usage and on this card.");
     } else {
       status.loggedIn = false;
-      status.error = 'Sin sesión: ejecuta «relevo-host login codex» en el host';
+      status.error = t('Not signed in: run “relevo-host login {provider}” on the host', { provider: 'codex' });
     }
     if (status.loggedIn && !keyed) {
       const rl = await rpc.request('account/rateLimits/read');
@@ -460,7 +465,7 @@ export async function codexProbe({ bin, env, cwd }) {
         status.plan ??= planName(rl.result.rateLimits.planType);
       }
       const credits = rl.result?.rateLimitResetCredits?.availableCount;
-      if (credits > 0) status.note = credits === 1 ? '1 reinicio de límites disponible' : `${credits} reinicios de límites disponibles`;
+      if (credits > 0) status.note = tn(credits, '{n} limit reset available', '{n} limit resets available');
     }
     const models = await rpc.request('model/list', {});
     const list = (models.result?.data ?? []).filter((m) => !m.hidden).map((m) => ({

@@ -19,14 +19,24 @@ import { elideCode, clip, threadBrief } from './handoff.mjs';
 import { isReadOnlyCommand, writesSomething, shellCommand } from './codex.mjs';
 import { workDir } from './guard.mjs';
 import { openLedger, OPEN_STATES } from './ledger.mjs';
+// `t` is a thread all through this file, so the text functions go by their module's name (i18n.t, i18n.tn, i18n.tc).
+import * as i18n from './i18n.mjs';
 
 const clean = (o) => Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined && v !== null));
 
+// English, like every table made when the module loads: translated where a name or a label is made from them
+// (the host's language is set later). A member's name is made once, in that language, and stored with its team.
 export const ROLES = {
-  orchestrator: { label: 'Orquestador', short: 'Orq.' },
-  executor: { label: 'Ejecutor', short: 'Ej.' },
-  researcher: { label: 'Investigador', short: 'Inv.' },
+  orchestrator: { label: 'Orchestrator', short: 'Orch.' },
+  executor: { label: 'Executor', short: 'Ex.' },
+  researcher: { label: 'Researcher', short: 'Res.' },
+  auditor: { label: 'Auditor' },
 };
+/**
+ * The role words of every language a team may have been made in, as norm() leaves them, the code's own first: a
+ * team keeps the names it was made with, and an agent may write the word in either language.
+ */
+const ROLE_WORDS = { orchestrator: ['orchestrator', 'orquestador'], executor: ['executor', 'ejecutor'], researcher: ['researcher', 'investigador'] };
 
 /** Bumped when the agents' instructions change: teams made before get them again. */
 const RULES_VERSION = 15;
@@ -55,11 +65,17 @@ export function chorePeriod(text) {
   const sec = n * (unit.startsWith('m') ? 60 : unit.startsWith('d') ? 86400 : 3600);
   return sec > 0 ? Math.round(Math.max(CHORE_MIN, Math.min(CHORE_MAX, sec))) : null;
 }
-/** «cada 4 h», «cada 30 min», «cada 2 días». */
+/** «cada 4 h», «cada 30 min», «cada 2 días»: as the orchestrator reads it. */
 export function choreEvery(sec) {
   if (sec % 86400 === 0) return `cada ${sec / 86400 === 1 ? 'día' : `${sec / 86400} días`}`;
   if (sec % 3600 === 0) return `cada ${sec / 3600} h`;
   return `cada ${Math.round(sec / 60)} min`;
+}
+/** The same as you read it, in the host's language: «every 4 h», «every 30 min», «every 2 days». */
+function choreEveryShown(sec) {
+  if (sec % 86400 === 0) return i18n.tn(sec / 86400, 'every day', 'every {n} days');
+  if (sec % 3600 === 0) return i18n.t('every {n} h', { n: sec / 3600 });
+  return i18n.t('every {n} min', { n: Math.round(sec / 60) });
 }
 export const taskOfRef = (name) => Number(/(?:^|[\/_.-])t(?:area)?[-_]?(\d{1,5})(?=$|[\/_.-])/i.exec(String(name ?? ''))?.[1]) || null;
 /** The orchestrator gets a fresh session (with a brief of its own thread) past any of these. */
@@ -188,8 +204,24 @@ export function looksLikeRecord(text) {
   if (/\busuario\b/i.test(s)) return false;
   return /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b/i.test(s) || /\bSHA-?256\b|\bFTP\b|\bdespleg|\brecuper[ao]/i.test(s);
 }
-/** What became of a message, as the orchestrator and you read it. */
+/** What became of a message, as the orchestrator reads it: its instructions name these words, so they stay as they are. */
 const RESULT = { sent: 'entregada', queued: 'en cola (la lee al terminar su turno)', bounced: 'no entregada: estaba a mitad de un turno', parked: 'pendiente: se la doy cuando termine su turno', held: 'retenida (equipo en pausa)', gone: 'no entregada: su hilo no existe', stashed: 'guardada para su próxima tarea', answered: 'respondida en su pregunta', approved: 'permitido', denied: 'denegado', escalated: 'pasado al usuario', nothing: 'no tenía ningún permiso esperando (ya estaba decidido)', replaced: 'sustituida por otra más reciente', dropped: 'descartada: le diste otra orden' };
+/** The same as you read it (the «Deliveries» notice in the chat, the board): English, translated where it is shown. */
+const DELIVERY = { sent: 'delivered', queued: 'queued (it reads it when its turn ends)', bounced: 'not delivered: it was in the middle of a turn', parked: 'pending: it gets it when its turn ends', held: 'held (team paused)', gone: 'not delivered: its thread does not exist', stashed: 'kept for its next task', answered: 'answered in its question', approved: 'allowed', denied: 'denied', escalated: 'passed on to the user', nothing: 'it had no permission waiting (it was already decided)', replaced: 'replaced by a more recent one', dropped: 'discarded: it was given another order' };
+/** An order's type as the person reads it in the deliveries notice. */
+const ORDER_TYPES = { tarea: 'task', urgente: 'urgent order', investigar: 'research', respuesta: 'answer', auditor: 'auditor' };
+const orderType = (type) => (ORDER_TYPES[type] ? i18n.tc('order', ORDER_TYPES[type]) : type);
+const delivery = (result) => (DELIVERY[result] ? i18n.tc('delivery', DELIVERY[result]) : result);
+/**
+ * The states stored for a task, for a member's own work and for a request, as you read them in a notice or an
+ * error. The stored values are protocol and stay as they are.
+ */
+const TASK_STATE = { pendiente: 'pending', 'en curso': 'in progress', bloqueada: 'blocked', hecha: 'done', pausada: 'paused', verificada: 'verified', descartada: 'discarded' };
+const MEMBER_STATE = { 'en curso': 'in progress', bloqueado: 'blocked', esperando: 'waiting', 'esperando un trabajo en segundo plano': 'waiting for a background job', hecha: 'done' };
+const ASK_STATE = { hecha: 'done', descartada: 'discarded', respondida: 'answered', retirada: 'withdrawn' };
+const stateShown = (table, context, value) => (table[value] ? i18n.tc(context, table[value]) : value);
+/** Who did something, as you read it: «usuario» is the value stored for you. */
+const shownBy = (by) => (by === 'usuario' ? i18n.tc('by', 'user') : by);
 
 /** The orders in a reply, outside code blocks: [{ type, to, body }]. */
 export function parseOrders(text) {
@@ -221,14 +253,21 @@ export function withoutOrders(text) {
 }
 
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');
+/** A normalised name with its role word in the code's language («ejecutor2» → «executor2»), to compare names made in different ones. */
+const roleWord = (n) => {
+  for (const [own, ...others] of Object.values(ROLE_WORDS)) for (const w of others) if (n.startsWith(w)) return own + n.slice(w.length);
+  return n;
+};
 
-/** The member an order names: «Ejecutor 1», «ejecutor1», «1», «investigador»… */
+/** The member an order names: «Executor 1», «ejecutor1», «1», «researcher», «investigador»… */
 export function findMember(team, name) {
   const n = norm(name);
   if (!n) return null;
   return team.members.find((m) => norm(m.name) === n)
     ?? team.members.find((m) => m.role === 'executor' && norm(m.name).endsWith(n) && /^\d+$/.test(n))
-    ?? team.members.find((m) => norm(ROLES[m.role].label) === n && team.members.filter((x) => x.role === m.role).length === 1)
+    // Its role word in the other language: «Ejecutor 2» for a team made in English, «Executor 2» for one made in Spanish.
+    ?? team.members.find((m) => roleWord(norm(m.name)) === roleWord(n))
+    ?? team.members.find((m) => (ROLE_WORDS[m.role] ?? []).includes(n) && team.members.filter((x) => x.role === m.role).length === 1)
     // A name it had before you renamed it (the orchestrator may still use it for a while).
     ?? team.members.find((m) => (m.formerNames ?? []).some((x) => norm(x) === n))
     ?? null;
@@ -238,7 +277,7 @@ export function findMember(team, name) {
 export function memberName(s) {
   return String(s ?? '').replace(/["“”'<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 32);
 }
-const RESERVED = new Set(['relevo', 'usuario', 'tu', 'yo', 'todos', 'equipo']);
+const RESERVED = new Set(['relevo', 'usuario', 'tu', 'yo', 'todos', 'equipo', 'user', 'you', 'me', 'all', 'everyone', 'team']);
 
 // MARK: - What each role is told
 
@@ -282,7 +321,7 @@ export function taskEffortFor(asked, cap, levels) {
 }
 
 /**
- * A member's fallback when its subscription runs out: '' (as in Ajustes), 'wait' (until it resets), or
+ * A member's fallback when its subscription runs out: '' (as in Settings), 'wait' (until it resets), or
  * '<accountId>|<model>' (relay to that one). As the thread's out-of-quota plan, and back.
  */
 export function planFromFallback(host, fallback, role = 'executor') {
@@ -538,7 +577,7 @@ export class Teams {
     // The loop guard is gone: a team it paused carries on (what it held stays for you to review).
     // Once the host is up (this runs while it starts).
     if (!host.config?.readOnly && this.list.some((x) => x.status === 'paused' && x.pausedBy === 'limit')) {
-      setTimeout(() => { for (const team of this.list) if (team.status === 'paused' && team.pausedBy === 'limit') { this._reactivate(team, 'Equipo reactivado: Relevo ya no pausa el equipo por llevar muchos mensajes sin ti'); this.host._saveState(); this.host._broadcastSnapshot(); } }, 0);
+      setTimeout(() => { for (const team of this.list) if (team.status === 'paused' && team.pausedBy === 'limit') { this._reactivate(team, i18n.t('Team reactivated: Relevo no longer pauses a team for going many messages without you')); this.host._saveState(); this.host._broadcastSnapshot(); } }, 0);
     }
     this._watch = setInterval(() => {
       try { this.watchBackground(); this._maybeSummary(); this.sweepUnreported(); this.watchIdle(); this.watchPermits(); this.watchStalled(); this.watchAudits(); this.watchInbox(); this.watchGit(); this.watchChores(); } catch (e) { host.log?.(`team watch: ${e.message}`); }
@@ -700,26 +739,26 @@ export class Teams {
   create(spec) {
     const h = this.host;
     const goal = String(spec.goal ?? '').trim();
-    if (!goal) throw new Error('Falta el objetivo del equipo');
+    if (!goal) throw new Error(i18n.t('The team needs a goal'));
     // A thread that already did work can join as the first executor, keeping its agent and its session.
     const existing = spec.threadId ? h.threads.get(String(spec.threadId).toUpperCase()) : null;
-    if (spec.threadId && !existing) throw new Error('Hilo desconocido');
-    if (existing?.team) throw new Error('Este hilo ya está en un equipo');
+    if (spec.threadId && !existing) throw new Error(i18n.t('Unknown thread'));
+    if (existing?.team) throw new Error(i18n.t('This thread is already in a team'));
     if (existing) spec.projectId = existing.projectId;
     const executors = (spec.executors ?? []).slice(0, existing ? 3 : 4);
-    if (!executors.length && !existing) throw new Error('El equipo necesita al menos un ejecutor');
-    if (!h.projects().some((p) => p.id === spec.projectId)) throw new Error('Proyecto desconocido');
+    if (!executors.length && !existing) throw new Error(i18n.t('The team needs at least one executor'));
+    if (!h.projects().some((p) => p.id === spec.projectId)) throw new Error(i18n.t('Unknown project'));
     const team = { id: h._uuid(), projectId: spec.projectId, goal, createdAt: Date.now() / 1000, status: 'active', auto: 0, held: [], members: [], rules: RULES_VERSION };
     const make = (role, name, pick, mode, worktree) => this._newMember(team, role, name, pick, mode, worktree);
-    const lead = make('orchestrator', 'Orquestador', spec.orchestrator, 'ask', false);
+    const lead = make('orchestrator', i18n.t(ROLES.orchestrator.label), spec.orchestrator, 'ask', false);
     const mode = ['ask', 'autoEdit', 'full'].includes(spec.mode) ? spec.mode : 'autoEdit';
     const count = executors.length + (existing ? 1 : 0);
-    const execName = (i) => (count > 1 ? `Ejecutor ${i + 1}` : 'Ejecutor');
+    const execName = (i) => (count > 1 ? `${i18n.t(ROLES.executor.label)} ${i + 1}` : i18n.t(ROLES.executor.label));
     const projectPath = h.projects().find((p) => p.id === spec.projectId)?.path;
     // Worktrees need a git repository with a commit; without one the executors share the folder.
     const worktrees = !!spec.worktrees && count > 1 && executors.length > 0 && gitops.hasCommits(projectPath);
     if (spec.worktrees && count > 1 && executors.length && !worktrees) {
-      h._append(lead, { id: h._uuid(), kind: 'notice', text: 'Sin worktrees: el proyecto no es un repositorio git con algún commit, así que los ejecutores comparten la carpeta' });
+      h._append(lead, { id: h._uuid(), kind: 'notice', text: i18n.t('No worktrees: the project is not a git repository with a commit, so the executors share the folder') });
     }
     if (existing) {
       const name = execName(0);
@@ -728,18 +767,18 @@ export class Teams {
       const plan = planFromFallback(h, spec.threadFallback, 'executor');
       if (plan !== undefined) existing.limitPlan = plan;
       team.members.push(clean({ threadId: existing.id, role: 'executor', name, notes: noteOf(spec.threadNotes) }));
-      h._append(existing, { id: h._uuid(), kind: 'notice', text: `Este hilo es ahora ${name} de un equipo: el Orquestador le irá dando tareas. Puedes seguir escribiéndole tú.` });
+      h._append(existing, { id: h._uuid(), kind: 'notice', text: i18n.t('This thread is now {name} of a team: the orchestrator will give it tasks. You can keep writing to it yourself.', { name }) });
       h._changed(existing);
     }
     try {
       executors.forEach((e, i) => make('executor', execName(i + (existing ? 1 : 0)), e, mode, worktrees));
-      if (spec.researcher) make('researcher', 'Investigador', spec.researcher, 'ask', false);
+      if (spec.researcher) make('researcher', i18n.t(ROLES.researcher.label), spec.researcher, 'ask', false);
     } catch (e) {
       // All or nothing: the threads made so far go, and the thread that was joining is left as it was.
       for (const m of team.members) {
         const t = h.threads.get(m.threadId);
         if (!t) continue;
-        if (t === existing) { delete t.team; delete t.teamPrimed; t.items = t.items.filter((i) => !/^Este hilo es ahora/.test(i.text ?? '')); h._changed(t); } else {
+        if (t === existing) { delete t.team; delete t.teamPrimed; t.items = t.items.filter((i) => !/^(?:Este hilo es ahora|This thread is now)/.test(i.text ?? '')); h._changed(t); } else {
           if (t.worktree) { try { h.removeWorktree(t, true, false); } catch {} }
           h.deleteThread(t, false);
         }
@@ -752,7 +791,7 @@ export class Teams {
     // Each agent needs its own process to work at the same time.
     if (h.settings.maxAgents < team.members.length) {
       h.state.settings = { ...h.state.settings, maxAgents: Math.min(8, team.members.length) };
-      h._append(lead, { id: h._uuid(), kind: 'notice', text: `Máximo de agentes a la vez subido a ${h.state.settings.maxAgents} para que el equipo trabaje en paralelo` });
+      h._append(lead, { id: h._uuid(), kind: 'notice', text: i18n.t('Maximum agents at once raised to {n} so the team can work in parallel', { n: h.state.settings.maxAgents }) });
     }
     for (const m of team.members) h._saveThread(h.threads.get(m.threadId));
     h._saveState();
@@ -801,7 +840,7 @@ export class Teams {
   async update(teamId, changes = {}) {
     const h = this.host;
     const team = this.byId(teamId);
-    if (!team) throw new Error('Equipo desconocido');
+    if (!team) throw new Error(i18n.t('Unknown team'));
     // The new executors' worktrees first, before anything changes: in a big repository each checkout takes
     // minutes, and the host keeps running its agents meanwhile. If one can't be made, nothing changes.
     const room = Math.max(0, 4 - team.members.filter((x) => x.role === 'executor').length);
@@ -817,7 +856,7 @@ export class Teams {
     const leadMember = team.members.find((m) => m.role === 'orchestrator');
     const news = [];
     const badDirs = Array.isArray(changes.workDirs) ? changes.workDirs.filter((d) => String(d ?? '').trim() && !workDir(d)) : [];
-    if (badDirs.length) throw new Error(`Carpeta de trabajo no válida (ruta absoluta, nunca la raíz de un disco, /, /home o /mnt/x): ${badDirs.join(', ')}`);
+    if (badDirs.length) throw new Error(i18n.t('Not a valid work folder (an absolute path, never the root of a disk, /, /home or /mnt/x): {folders}', { folders: badDirs.join(', ') }));
     // Names first, all of them checked before anything changes.
     const renames = new Map();
     for (const c of changes.members ?? []) {
@@ -825,8 +864,8 @@ export class Teams {
       const m = team.members.find((x) => x.threadId === String(c.threadId).toUpperCase());
       const name = memberName(c.name);
       if (!m || name === m.name) continue;
-      if (!name) throw new Error('Cada agente necesita un nombre');
-      if (RESERVED.has(norm(name))) throw new Error(`«${name}» no puede ser el nombre de un agente`);
+      if (!name) throw new Error(i18n.t('Every agent needs a name'));
+      if (RESERVED.has(norm(name))) throw new Error(i18n.t('"{name}" cannot be the name of an agent', { name }));
       renames.set(m, name);
     }
     const finalName = (m) => renames.get(m) ?? m.name;
@@ -835,7 +874,7 @@ export class Teams {
     for (const m of team.members) {
       if (leaving.has(m.threadId)) continue;
       const n = norm(finalName(m));
-      if (seen.has(n)) throw new Error(`Dos agentes no pueden llamarse «${finalName(m)}»`);
+      if (seen.has(n)) throw new Error(i18n.t('Two agents cannot both be called "{name}"', { name: finalName(m) }));
       seen.add(n);
     }
     for (const [m, name] of renames) {
@@ -848,7 +887,7 @@ export class Teams {
         if (t.team) t.team = { ...t.team, name };
         if (t.title?.startsWith(`${old} · `)) t.title = `${name} · ${t.title.slice(old.length + 3)}`;
         t.teamPrimed = false; // its next message says who it is now
-        h._append(t, { id: h._uuid(), kind: 'notice', text: `${old} ahora se llama ${name}` });
+        h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('{old} is now called {name}', { old, name }) });
         h._changed(t);
       }
       news.push(m.role === 'orchestrator' ? `Ahora te llamas ${name}` : `${old} ahora se llama ${name}: usa ese nombre en para="…"`);
@@ -904,7 +943,7 @@ export class Teams {
       // Daybreak: from its next turn (Codex only; the program its model accepts with this account).
       if (c.daybreak !== undefined && !!c.daybreak !== !!t.daybreak) {
         t.daybreak = !!c.daybreak || undefined;
-        if (t.items.length) h._append(t, { id: h._uuid(), kind: 'notice', text: t.daybreak ? 'Daybreak activado: menos rechazos en trabajo de ciberseguridad defensiva desde el próximo turno' : 'Daybreak desactivado' });
+        if (t.items.length) h._append(t, { id: h._uuid(), kind: 'notice', text: t.daybreak ? i18n.t('Daybreak on: fewer refusals in defensive cybersecurity work from the next turn') : i18n.t('Daybreak off') });
         h._changed(t);
       }
     }
@@ -913,15 +952,15 @@ export class Teams {
       const i = team.members.findIndex((x) => x.threadId === String(id).toUpperCase());
       if (i < 0) continue;
       const m = team.members[i];
-      if (m.role === 'orchestrator') throw new Error('El orquestador no se puede quitar: disuelve el equipo');
+      if (m.role === 'orchestrator') throw new Error(i18n.t('The orchestrator cannot be removed: dissolve the team'));
       if (m.role === 'executor' && team.members.filter((x) => x.role === 'executor').length === 1 && !(changes.add?.executors ?? []).length) {
-        throw new Error('El equipo necesita al menos un ejecutor');
+        throw new Error(i18n.t('The team needs at least one executor'));
       }
       team.members.splice(i, 1);
       const t = h.threads.get(m.threadId);
       if (t) {
         delete t.team; delete t.teamPrimed;
-        h._append(t, { id: h._uuid(), kind: 'notice', text: 'Este hilo ha salido del equipo: sigue como un hilo normal' });
+        h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('This thread has left the team: it carries on as a normal thread') });
         h._changed(t);
       }
       news.push(`${m.name} ha salido del equipo`);
@@ -932,24 +971,25 @@ export class Teams {
     if (newExecutors.length) {
       const projectPath = h.projects().find((p) => p.id === team.projectId)?.path;
       const worktrees = changes.worktrees !== false && gitops.hasCommits(projectPath);
-      // Unless you say, a new executor works like the team's others (one in «Auto-editar» among «Acceso total» ones
+      // Unless you say, a new executor works like the team's others (one in «Auto-edit» among «Full access» ones
       // would ask for every command).
       const modes = team.members.filter((x) => x.role === 'executor').map((x) => h.threads.get(x.threadId)?.mode).filter((x) => ['ask', 'autoEdit', 'full'].includes(x));
       const usual = modes.sort((a, b) => modes.filter((x) => x === b).length - modes.filter((x) => x === a).length)[0];
       const mode = ['ask', 'autoEdit', 'full'].includes(changes.mode) ? changes.mode : usual ?? 'autoEdit';
-      const taken = new Set(team.members.map((m) => m.name));
+      // A number no executor has, whichever language its name was made in («Ejecutor 2» takes the 2, as «Executor 2» does).
+      const taken = new Set(team.members.map((m) => roleWord(norm(m.name))));
       let n = 1;
       for (const e of newExecutors) {
-        while (taken.has(`Ejecutor ${n}`) || (n === 1 && taken.has('Ejecutor'))) n++;
-        const name = `Ejecutor ${n}`;
-        taken.add(name);
+        while (taken.has(`executor${n}`) || (n === 1 && taken.has('executor'))) n++;
+        const name = `${i18n.t(ROLES.executor.label)} ${n}`;
+        taken.add(`executor${n}`);
         const t = this._newMember(team, 'executor', name, e, mode, worktrees && (ready.shift() ?? true));
         const a = h.accountsById.get(t.accountId);
         news.push(`Se une ${name} (${a?.name ?? 'agente'} · ${h._modelName(a, t.model)}${t.worktree ? `, en su worktree, rama ${t.worktree.branch}` : ', en la misma carpeta'})${noteOf(e.notes) ? ` con estas indicaciones: ${clip(e.notes.replace(/\s+/g, ' '), 300)}` : ''}`);
       }
     }
     if (added.researcher && !team.members.some((m) => m.role === 'researcher')) {
-      const t = this._newMember(team, 'researcher', 'Investigador', added.researcher, 'ask', false);
+      const t = this._newMember(team, 'researcher', i18n.t(ROLES.researcher.label), added.researcher, 'ask', false);
       const a = h.accountsById.get(t.accountId);
       news.push(`Se une el Investigador (${a?.name ?? 'agente'} · ${h._modelName(a, t.model)}): ya puedes pedirle investigaciones`);
     }
@@ -967,22 +1007,22 @@ export class Teams {
   action(teamId, action) {
     const h = this.host;
     const team = this.byId(teamId);
-    if (!team) throw new Error('Equipo desconocido');
+    if (!team) throw new Error(i18n.t('Unknown team'));
     const lead = this._lead(team);
     if (action === 'pause') {
       team.status = 'paused';
       team.pausedBy = 'user';
-      if (lead) h._append(lead, { id: h._uuid(), kind: 'notice', text: 'Equipo en pausa: los mensajes entre agentes se retienen hasta que los revises o lo reanudes' });
+      if (lead) h._append(lead, { id: h._uuid(), kind: 'notice', text: i18n.t('Team paused: messages between agents are held until you review them or resume it') });
     } else if (action === 'resume') {
       // What was held stays for you to review one by one: much of it may be stale by now.
-      this._reactivate(team, 'Equipo reanudado');
+      this._reactivate(team, i18n.t('Team resumed'));
     } else if (action === 'dissolve') {
       for (const m of team.members) {
         const t = h.threads.get(m.threadId);
-        if (t) { delete t.team; delete t.teamPrimed; h._append(t, { id: h._uuid(), kind: 'notice', text: 'Equipo disuelto: este hilo sigue como uno normal' }); h._changed(t); }
+        if (t) { delete t.team; delete t.teamPrimed; h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('Team dissolved: this thread carries on as a normal one') }); h._changed(t); }
       }
       h.state.teams = this.list.filter((x) => x !== team);
-    } else throw new Error('Acción desconocida');
+    } else throw new Error(i18n.t('Unknown action'));
     if (lead) h._changed(lead);
     h._saveState();
     h._broadcastSnapshot();
@@ -1006,7 +1046,7 @@ export class Teams {
     team.pausedBy = null;
     team.auto = 0;
     const n = team.held.length;
-    if (lead) h._append(lead, { id: h._uuid(), kind: 'notice', text: `${why}${n ? `: ${n} mensaje${n === 1 ? '' : 's'} retenido${n === 1 ? '' : 's'} esperan tu revisión (Retenidos, en la barra del equipo)` : ''}` });
+    if (lead) h._append(lead, { id: h._uuid(), kind: 'notice', text: `${why}${n ? i18n.tn(n, ': {n} held message waits for your review (Held, in the team bar)', ': {n} held messages wait for your review (Held, in the team bar)') : ''}` });
     if (n) team.notes = [...(team.notes ?? []), `El equipo vuelve a estar activo. ${n} mensaje${n === 1 ? '' : 's'} de cuando estaba en pausa siguen retenidos sin entregar hasta que el usuario los revise: no des por hecho que llegaron; si algo sigue haciendo falta, vuelve a pedirlo.`];
     if (lead) h._changed(lead);
   }
@@ -1015,7 +1055,7 @@ export class Teams {
   userSpoke(thread) {
     const team = this.of(thread);
     if (!team) return;
-    if (team.status === 'paused' && team.pausedBy === 'limit') this._reactivate(team, 'Equipo reactivado por tu mensaje');
+    if (team.status === 'paused' && team.pausedBy === 'limit') this._reactivate(team, i18n.t('Team reactivated by your message'));
     team.auto = 0;
     team.nudges = 0;
     if (team.status === 'done') team.status = 'active'; // you asked for more
@@ -1137,12 +1177,12 @@ export class Teams {
     item.reviewAt = Date.now() / 1000;
     const res = this._toLead(team, member, 'permiso', text);
     if (res !== 'sent' && res !== 'queued') { delete item.reviewBy; delete item.reviewAt; return false; }
-    r.statusLine = `Esperando el permiso de ${lead.name}…`;
+    r.statusLine = i18n.t('Waiting for permission from {name}…', { name: lead.name });
     h._append(thread, { id: h._uuid(), kind: 'notice', text: push
-      ? `Push forzado pasado a ${lead.name}: lo permite si solo reescribe la rama de trabajo de su tarea; si no, lo deniega o te lo pasa. Puedes decidir tú aquí si prefieres.`
+      ? i18n.t('Forced push passed on to {name}: it allows it if it only rewrites the working branch of its task; if not, it denies it or passes it on to you. You can decide here yourself if you prefer.', { name: lead.name })
       : held?.critical
-      ? `Borrado pasado a ${lead.name}: lo permite si lo que se pierde sobra claramente; si no, le dice que busque otra forma o que lo anote en ${DECISIONS_DIR}/${PENDING_DELETES}. Puedes decidir tú aquí si prefieres.`
-      : `Permiso pedido a ${lead.name}: lo permite si encaja con la tarea o te lo pasa si es delicado. Puedes decidir tú aquí si prefieres.` });
+      ? i18n.t('Deletion passed on to {name}: it allows it if what is lost is clearly not needed; if not, it tells the agent to find another way or to note it in {file}. You can decide here yourself if you prefer.', { name: lead.name, file: `${DECISIONS_DIR}/${PENDING_DELETES}` })
+      : i18n.t('Permission asked of {name}: it allows it if it fits the task, or passes it on to you if it is delicate. You can decide here yourself if you prefer.', { name: lead.name }) });
     h._changed(thread);
     return true;
   }
@@ -1163,9 +1203,9 @@ export class Teams {
     item.escalated = why;
     item.escalatedAt = Date.now() / 1000;
     t.attention = { kind: 'guard', text: `${why}: ${clip(String(item.output || item.title || '').replace(/\s+/g, ' '), 160)}`, at: Date.now() / 1000 };
-    h._rt(t).statusLine = 'Esperando tu permiso…';
+    h._rt(t).statusLine = i18n.t('Waiting for your permission…');
     h._touch(t, item);
-    h._push(t, `${member.name} necesita tu permiso`, clip(`${why}. Si no respondes en ${mins(USER_PERMIT_WAIT)}, se deniega y busca otra forma. ${String(item.output || item.title || '').replace(/\s+/g, ' ')}`, 300), 'guard');
+    h._push(t, i18n.t('{name} needs your permission', { name: member.name }), clip(i18n.t('{why}. If you do not answer in {time}, it is denied and the agent finds another way. {what}', { why, time: mins(USER_PERMIT_WAIT), what: String(item.output || item.title || '').replace(/\s+/g, ' ') }), 300), 'guard');
     h._changed(t);
     h._broadcastSnapshot();
   }
@@ -1190,24 +1230,28 @@ export class Teams {
           const since = lead_ ? it.reviewAt : it.escalatedAt ?? it.date;
           const wait = lead_ ? PERMIT_WAIT : USER_PERMIT_WAIT;
           if (!since || nowS - since < wait) continue;
-          this._denyPermit(team, m, t, it, lead_ ? `${lead?.name ?? 'El orquestador'} no lo ha decidido en ${mins(wait)}` : `nadie lo ha aprobado en ${mins(wait)}`);
+          this._denyPermit(team, m, t, it, lead_ ? `${lead?.name ?? 'El orquestador'} no lo ha decidido en ${mins(wait)}` : `nadie lo ha aprobado en ${mins(wait)}`,
+            lead_ ? i18n.t('{name} has not decided it in {time}', { name: lead?.name ?? i18n.t('The orchestrator'), time: mins(wait) }) : i18n.t('nobody has approved it in {time}', { time: mins(wait) }));
         }
       }
     }
   }
 
-  /** A permission nobody approved in time: denied, the agent sent to another way, the orchestrator told. */
-  _denyPermit(team, m, t, it, why) {
+  /**
+   * A permission nobody approved in time: denied, the agent sent to another way, the orchestrator told. `why` as
+   * the agents read it, `whyShown` as you do.
+   */
+  _denyPermit(team, m, t, it, why, whyShown = why) {
     const h = this.host;
     const lead = team.members.find((x) => x.role === 'orchestrator');
     const pick = (it.options ?? []).find((x) => !x.isAllow);
     const pending = it.critical ? this._pendingDeletesFile(team) : null;
     const note = `Relevo ha denegado esta acción: ${why}. No la repitas: busca otra forma de hacerlo que no la necesite${pending ? ` (si es un borrado, puedes anotarlo en ${pending} con la ruta, el número de ficheros y el tamaño, para limpiarlo en otro momento)` : ''}. Si de verdad no la hay, sigue con el resto de tu tarea y dilo en tu informe.`;
     h._resolve(t, it.id, pick?.id ?? 'deny', null, note);
-    it.resolution = 'Denegado por Relevo (sin respuesta a tiempo)';
+    it.resolution = i18n.t('Denied by Relevo (no answer in time)');
     h._touch(t, it);
     if (h.accountsById?.get(t.accountId)?.kind !== 'claude') this._deliver(team, m, note, { name: 'Relevo', role: 'relevo', label: 'permiso denegado' });
-    h._append(t, { id: h._uuid(), kind: 'notice', text: `Permiso denegado por Relevo: ${why}. El agente buscará otra forma` });
+    h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('Permission denied by Relevo: {why}. The agent will find another way', { why: whyShown }) });
     h._changed(t);
     const what = clip(String(it.guard ?? it.title ?? it.output ?? '').replace(/\s+/g, ' '), 160);
     if (lead && m !== lead) this._deliver(team, lead, `Relevo ha denegado un permiso de ${m.name} (${what}): ${why}. Le he dicho que busque otra forma que no lo necesite. Si crees que esa operación es imprescindible, dale una alternativa concreta; no esperes al usuario.`, { name: 'Relevo', role: 'relevo', label: 'aviso' });
@@ -1224,7 +1268,7 @@ export class Teams {
   /** You let the team's orchestrator decide forced pushes, or take them back. */
   setLeadForcePush(teamId, on) {
     const team = this.byId(teamId);
-    if (!team) throw new Error('Equipo desconocido');
+    if (!team) throw new Error(i18n.t('Unknown team'));
     if (on) team.leadForcePush = true; else delete team.leadForcePush;
     this.host._saveState();
     this.host._broadcastSnapshot();
@@ -1257,10 +1301,12 @@ export class Teams {
       r.stallCutFor = r.turnStartedAt;
       const minutes = Math.round((nowS - since) / 60);
       const who = free.length ? `${free.map((m) => m.name).join(', ')} ${free.length === 1 ? 'está libre' : 'están libres'}` : `hay ${t.queued.length} mensaje${t.queued.length === 1 ? '' : 's'} esperando`;
+      // The same as you read it (the notice, the notification, the log).
+      const whoShown = free.length ? i18n.tn(free.length, '{names} is free', '{names} are free', { names: free.map((m) => m.name).join(', ') }) : i18n.tn(t.queued.length, 'there is {n} message waiting', 'there are {n} messages waiting');
       if (!h.cutStalled?.(t)) continue;
-      h.log?.(`equipo: el turno de ${lead.name} llevaba ${minutes} min sin producir nada (${who}); cortado`);
-      h._append(t, { id: h._uuid(), kind: 'notice', text: `Relevo ha cortado el turno de ${lead.name}: llevaba ${minutes} min sin decir ni hacer nada y ${who}. Lo que ya había ordenado ha salido.` });
-      h._push?.(t, `${lead.name} estaba parado`, `Llevaba ${minutes} min en un turno sin producir nada y ${who}. Relevo lo ha cortado para que siga.`, `parado-turno${Math.round(r.turnStartedAt ?? 0)}`);
+      h.log?.(i18n.t('team: the turn of {name} had gone {minutes} min producing nothing ({who}); cut', { name: lead.name, minutes, who: whoShown }));
+      h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('Relevo has cut the turn of {name}: it had gone {minutes} min without saying or doing anything and {who}. What it had already ordered has gone out.', { name: lead.name, minutes, who: whoShown }) });
+      h._push?.(t, i18n.t('{name} had stopped', { name: lead.name }), i18n.t('It had been {minutes} min in a turn producing nothing and {who}. Relevo has cut it so that it goes on.', { minutes, who: whoShown }), `parado-turno${Math.round(r.turnStartedAt ?? 0)}`);
       this._deliver(team, lead, `Relevo ha cortado tu turno anterior: llevabas ${minutes} min sin decir ni hacer nada y ${who}. Lo que ya habías ordenado ha salido; lo que estuvieras pensando, no. Sigue ahora en corto: primero reparte lo pendiente y contesta a quien espera; las comprobaciones largas, después o a otro agente.`, { name: 'Relevo', role: 'relevo', label: 'aviso' });
       h._changed(t);
     }
@@ -1284,10 +1330,12 @@ export class Teams {
     r.stallCutFor = r.turnStartedAt;
     if (!h.cutStalled?.(t)) return;
     const s = `${Math.round(quiet)} s`;
-    h.log?.(`equipo: el turno de la nota de traspaso de ${member.name} seguía abierto ${s} ${note ? 'con la nota ya escrita' : 'sin nota'}; se cierra para renovar`);
+    h.log?.(note
+      ? i18n.t('team: the handoff note turn of {name} was still open after {time} with the note already written; closed to renew', { name: member.name, time: s })
+      : i18n.t('team: the handoff note turn of {name} was still open after {time} with no note; closed to renew', { name: member.name, time: s }));
     h._append(t, { id: h._uuid(), kind: 'notice', text: note
-      ? `Relevo cierra el turno de la nota de traspaso: la nota ya estaba escrita y en ${s} no ha llegado nada más. La sesión se renueva con ella.`
-      : `Relevo cierra el turno de la nota de traspaso: en ${s} no ha escrito nada. La sesión se renueva sin nota.` });
+      ? i18n.t('Relevo closes the handoff note turn: the note was already written and nothing more has come in {time}. The session is renewed with it.', { time: s })
+      : i18n.t('Relevo closes the handoff note turn: it has written nothing in {time}. The session is renewed without a note.', { time: s }) });
     h._changed(t);
   }
 
@@ -1300,18 +1348,18 @@ export class Teams {
     const h = this.host;
     const what = input?.text?.trim();
     // A turn it started by itself (no message of anyone's): nobody waits for an answer to it.
-    if (!what) { h.log?.(`equipo: un turno de ${lead.name} sin mensaje de entrada terminó sin respuesta`); return; }
+    if (!what) { h.log?.(i18n.t('team: a turn of {name} with no incoming message ended with no reply', { name: lead.name })); return; }
     lead.emptyTurns = (lead.emptyTurns ?? 0) + 1;
     if (lead.emptyTurns > EMPTY_RETRIES) {
       const n = lead.emptyTurns;
-      h.log?.(`equipo: ${lead.name} lleva ${n} turno${n === 1 ? '' : 's'} sin respuesta; no se reintenta`);
-      h._append(t, { id: h._uuid(), kind: 'notice', text: `${n === 1 ? 'Este turno ha terminado' : `${n} turnos seguidos han terminado`} sin ninguna respuesta. Relevo no lo reintenta más: mira si el modelo de ${lead.name} funciona, o cámbialo o renueva su sesión.` });
-      h._push?.(t, `${lead.name} no responde`, `${n} turno${n === 1 ? '' : 's'} seguido${n === 1 ? '' : 's'} sin ninguna respuesta. Mira si su modelo funciona.`, `vacio-${lead.threadId}-${n}`);
+      h.log?.(i18n.tn(n, 'team: {name} has had {n} turn with no reply; not retried', 'team: {name} has had {n} turns with no reply; not retried', { name: lead.name }));
+      h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.tn(n, 'This turn ended with no reply at all. Relevo does not retry it any more: check whether the model of {name} works, or change it or renew its session.', '{n} turns in a row ended with no reply at all. Relevo does not retry it any more: check whether the model of {name} works, or change it or renew its session.', { name: lead.name }) });
+      h._push?.(t, i18n.t('{name} does not reply', { name: lead.name }), i18n.tn(n, '{n} turn in a row with no reply at all. Check whether its model works.', '{n} turns in a row with no reply at all. Check whether its model works.'), `vacio-${lead.threadId}-${n}`);
       h._changed(t);
       return;
     }
-    h.log?.(`equipo: el turno de ${lead.name} terminó sin respuesta; se le vuelve a pasar el mensaje`);
-    h._append(t, { id: h._uuid(), kind: 'notice', text: 'El turno ha terminado sin ninguna respuesta (ni texto, ni órdenes, ni comandos): Relevo le vuelve a pasar el mensaje' });
+    h.log?.(i18n.t('team: the turn of {name} ended with no reply; it gets the message again', { name: lead.name }));
+    h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('The turn ended with no reply at all (no text, no orders, no commands): Relevo gives it the message again') });
     this._deliver(team, lead, `Tu turno anterior terminó sin ninguna respuesta: ni texto, ni órdenes, ni comandos (lo más probable, un fallo del servicio del modelo). Te vuelvo a pasar lo que estabas leyendo; respóndelo ahora:\n\n${clip(what, 8000)}`, { name: 'Relevo', role: 'relevo', label: 'reintento' });
     h._changed(t);
   }
@@ -1319,7 +1367,7 @@ export class Teams {
   /** You turn on or off the orchestrator deciding the team's permissions (on unless you turn it off). */
   setLeadApproves(teamId, on) {
     const team = this.byId(teamId);
-    if (!team) throw new Error('Equipo desconocido');
+    if (!team) throw new Error(i18n.t('Unknown team'));
     team.leadApproves = !!on;
     this.host._saveState();
     this.host._broadcastSnapshot();
@@ -1515,7 +1563,7 @@ export class Teams {
       it.loopWarned = true;
       const what = flood.map((f) => `<relevo:${f.type}> ${f.n} veces`).join(' y ');
       this._deliver(team, member, `Tu último mensaje se quedó en bucle repitiendo ${what}${it.loopCut ? ', y Relevo lo cortó ahí' : ''}. Las repetidas no las he hecho; lo demás que decías sí ha salido. Si necesitas alguna, pídela una sola vez.`, { name: 'Relevo', role: 'relevo', label: 'aviso' });
-      this.host._append(thread, { id: this.host._uuid(), kind: 'notice', text: `Mensaje en bucle: ${what.replace(/<relevo:(\w+)>/g, '«$1»')}, sin hacer. Se lo he dicho al ${member.name}.` });
+      this.host._append(thread, { id: this.host._uuid(), kind: 'notice', text: i18n.t('Message in a loop: {what}, not done. {name} has been told.', { what: flood.map((f) => i18n.t('"{type}" {n} times', { type: f.type, n: f.n })).join(i18n.tc('list', ' and ')), name: member.name }) });
     }
     for (const { o, it } of list) {
       const sig = orderSig(o);
@@ -1549,11 +1597,11 @@ export class Teams {
     return sent;
   }
 
-  /** «Entregado: tarea → Ejecutor 2 · investigar → Investigador (en cola)»: what each order did, in the lead's thread. */
+  /** «Deliveries: tarea → Executor 2: delivered · investigar → Researcher: queued (…)»: what each order did, in the lead's thread. */
   _receipt(team, thread, sent) {
     if (!sent.length) return;
     const h = this.host;
-    h._append(thread, { id: h._uuid(), kind: 'notice', text: `Entregas: ${sent.map((x) => `${x.type} → ${x.to}: ${RESULT[x.result] ?? x.result}`).join(' · ')}` });
+    h._append(thread, { id: h._uuid(), kind: 'notice', text: i18n.t('Deliveries: {list}', { list: sent.map((x) => `${orderType(x.type)} → ${x.to}: ${delivery(x.result)}`).join(' · ') }) });
     h._changed(thread);
   }
 
@@ -1605,11 +1653,11 @@ export class Teams {
     t.attention = { kind, text: clip(text.replace(/\s+/g, ' '), 240), at: Date.now() / 1000 };
     this.host._changed(t);
     this.host._broadcastSnapshot();
-    // A request from the orchestrator reaches your phone. A periodic audit only if you turned that on in «Avisos»
+    // A request from the orchestrator reaches your phone. A periodic audit only if you turned that on in «Notifications»
     // (it is for the orchestrator: it acts on it, and asks you with <relevo:pedir> if it needs you); the rest you
     // see when you come in.
-    if (kind === 'pedir') this.host._push?.(t, `${this.memberOf(t)?.name ?? 'El orquestador'} te pide algo`, t.attention.text, kind);
-    if (kind === 'auditoria') this.host._push?.(t, 'Auditoría del equipo', t.attention.text, kind);
+    if (kind === 'pedir') this.host._push?.(t, i18n.t('{name} asks you for something', { name: this.memberOf(t)?.name ?? i18n.t('The orchestrator') }), t.attention.text, kind);
+    if (kind === 'auditoria') this.host._push?.(t, i18n.t('Team audit'), t.attention.text, kind);
   }
 
   /** Working, waiting for an answer, or waiting for something it left running in the background. */
@@ -1660,11 +1708,11 @@ export class Teams {
   /** You mark a request done («hecha») or dismiss it («descartada»): it leaves the top of the chat; the orchestrator is told. */
   closeAsk(teamId, id, state) {
     const team = this.byId(teamId);
-    if (!team) throw new Error('Equipo desconocido');
-    if (!['hecha', 'descartada'].includes(state)) throw new Error('Estado de petición no válido');
+    if (!team) throw new Error(i18n.t('Unknown team'));
+    if (!['hecha', 'descartada'].includes(state)) throw new Error(i18n.t('Not a valid state for a request'));
     const a = (team.asks ?? []).find((x) => x.id === Number(id));
-    if (!a) throw new Error(`No hay ninguna petición P${id}`);
-    if (a.state !== 'abierta') throw new Error(`P${a.id} ya está ${a.state}`);
+    if (!a) throw new Error(i18n.t('There is no request P{id}', { id }));
+    if (a.state !== 'abierta') throw new Error(i18n.t('P{id} is already {state}', { id: a.id, state: stateShown(ASK_STATE, 'request', a.state) }));
     this._closeAsk(a, state, 'usuario');
     const lead = team.members.find((m) => m.role === 'orchestrator');
     if (lead) this._deliver(team, lead, state === 'hecha'
@@ -1692,7 +1740,7 @@ export class Teams {
     return `Sobre P${a.id} (me pediste: «${clip(a.text.replace(/\s+/g, ' '), 300)}»):\n\n${text}`;
   }
 
-  /** With nothing left open for you, the orchestrator's «te pide algo» mark goes. */
+  /** With nothing left open for you, the orchestrator's «asks you for something» mark goes. */
   _clearAttention(team) {
     if (this.openAsks(team).length) return;
     const lead = team.members.find((m) => m.role === 'orchestrator');
@@ -1746,7 +1794,7 @@ export class Teams {
       const body = [...team.decisions.filter((d) => d.pinned), ...team.decisions.filter((d) => !d.pinned)].map((d) => `## #${d.id}${d.pinned ? ' (fijada)' : ''} · ${d.by ?? ''} · ${day(d.at)}\n\n${d.full ?? d.text}\n`).join('\n');
       fs.writeFileSync(file, `# Decisiones del equipo\n\nObjetivo: ${clip(String(team.goal ?? '').split('\n')[0], 200)}\n\nLas escribe Relevo: no edites este fichero (cámbialas con órdenes de decisión o desde la app). Las antiguas y las retiradas están en decisiones-anteriores.md.\n\n${body}`);
       team.decisionsFile = file;
-    } catch (e) { this.host.log?.(`decisiones a disco: ${e.message}`); }
+    } catch (e) { this.host.log?.(i18n.t('decisions to disk: {error}', { error: e.message })); }
   }
 
   /** The file where deletions left for later are noted (in the project's .relevo folder, out of git). */
@@ -1758,7 +1806,7 @@ export class Teams {
       fs.mkdirSync(dir, { recursive: true });
       this._ignoreInGit(path.dirname(dir));
       if (!fs.existsSync(file)) fs.writeFileSync(file, '# Borrados pendientes\n\nLo que un agente quería borrar y el orquestador no vio claro: revísalo y límpialo cuando toque. Una línea por cosa: qué, ruta, por qué, quién y cuándo.\n\n');
-    } catch (e) { this.host.log?.(`borrados pendientes: ${e.message}`); }
+    } catch (e) { this.host.log?.(i18n.t('pending deletions: {error}', { error: e.message })); }
     return file;
   }
 
@@ -1773,7 +1821,7 @@ export class Teams {
       const file = path.join(dir, 'decisiones-anteriores.md');
       const head = fs.existsSync(file) ? '' : '# Decisiones anteriores del equipo\n\nYa no están en vigor como lista activa: las antiguas salieron por límite y las retiradas se anularon.\n\n';
       fs.appendFileSync(file, head + list.map((d) => `## #${d.id} (${why}) · ${d.by ?? ''}\n\n${d.full ?? d.text}\n\n`).join(''));
-    } catch (e) { this.host.log?.(`decisiones a disco: ${e.message}`); }
+    } catch (e) { this.host.log?.(i18n.t('decisions to disk: {error}', { error: e.message })); }
   }
 
   /** The folder stays out of git (the agents' `git add -A` would otherwise pick it up). */
@@ -1824,17 +1872,17 @@ export class Teams {
   /** You add or withdraw a decision from the apps: the orchestrator hears it with its next message. */
   editDecisions(teamId, { add, remove, pin, unpin } = {}) {
     const team = this.byId(teamId);
-    if (!team) throw new Error('Equipo desconocido');
+    if (!team) throw new Error(i18n.t('Unknown team'));
     const lead = team.members.find((m) => m.role === 'orchestrator');
     if (pin != null || unpin != null) {
       const on = pin != null;
       const changed = this.pinDecisions(team, String(on ? pin : unpin), on);
-      if (!changed.length && on && (team.decisions ?? []).filter((d) => d.pinned).length >= PINNED_MAX) throw new Error(`Ya hay ${PINNED_MAX} decisiones fijadas: suelta alguna antes`);
+      if (!changed.length && on && (team.decisions ?? []).filter((d) => d.pinned).length >= PINNED_MAX) throw new Error(i18n.t('There are already {n} pinned decisions: unpin one first', { n: PINNED_MAX }));
       if (changed.length) team.notes = [...(team.notes ?? []), `El usuario ha ${on ? 'fijado' : 'soltado'} ${changed.map((d) => `la decisión #${d.id}${on ? ` («${clip(d.text, 120)}»)` : ''}`).join(' y ')}`];
     }
     if (add) {
       const d = this.addDecision(team, add, 'usuario');
-      if (!d) throw new Error(String(add).trim() ? 'Esa decisión ya está guardada' : 'Escribe la decisión');
+      if (!d) throw new Error(String(add).trim() ? i18n.t('That decision is already saved') : i18n.t('Write the decision'));
       team.notes = [...(team.notes ?? []), `El usuario ha fijado la decisión #${d.id}: ${d.text}`];
     }
     if (remove !== undefined && remove !== null) {
@@ -1882,19 +1930,19 @@ export class Teams {
   }
 
   /**
-   * A milestone reached: in the log, on your phone if you turned that on in «Avisos» (off unless you do), and the
+   * A milestone reached: in the log, on your phone if you turned that on in «Notifications» (off unless you do), and the
    * auditor's review now (the right moment).
    */
   _milestoneReached(team, list) {
     const h = this.host;
-    const text = list.map((m) => `${m.parent ? 'Subhito' : 'Hito'} #${m.id} conseguido: ${m.text}`).join(' · ');
+    const text = list.map((m) => (m.parent ? i18n.t('Sub-milestone #{id} reached: {text}', { id: m.id, text: m.text }) : i18n.t('Milestone #{id} reached: {text}', { id: m.id, text: m.text }))).join(' · ');
     try { this.addLog(team, 'registro', text, 'Relevo'); } catch {}
     const lead = this._lead(team);
-    if (lead) h._push?.(lead, list.some((m) => !m.parent) ? 'Hito conseguido' : 'Subhito conseguido', clip(text, 200), 'hito');
+    if (lead) h._push?.(lead, list.some((m) => !m.parent) ? i18n.t('Milestone reached') : i18n.t('Sub-milestone reached'), clip(text, 200), 'hito');
     if (!team.audit?.accountId || !team.audit.onMilestone) return;
     const t = team.audit.threadId && h.threads.get(team.audit.threadId);
     if (t && this._busy(t)) return;
-    try { this.runAudit(team.id); } catch (e) { h.log?.(`auditoría al cerrar un hito: ${e.message}`); }
+    try { this.runAudit(team.id); } catch (e) { h.log?.(i18n.t('audit on reaching a milestone: {error}', { error: e.message })); }
   }
 
   /** A research report into the team's library (its conclusion line first, links kept apart). */
@@ -1905,7 +1953,7 @@ export class Teams {
     const links = [...new Set(text.match(/https?:\/\/[^\s)>\]"'`]+/g) ?? [])].slice(0, 8);
     team.findings ??= [];
     team.nextFinding = (team.nextFinding ?? 0) + 1;
-    const f = { id: team.nextFinding, topic: clip(String(topic ?? '').replace(/\s+/g, ' ').trim() || 'Investigación', 200), summary, links, by, at: Date.now() / 1000 };
+    const f = { id: team.nextFinding, topic: clip(String(topic ?? '').replace(/\s+/g, ' ').trim() || i18n.tc('finding', 'Research'), 200), summary, links, by, at: Date.now() / 1000 };
     team.findings.push(f);
     if (team.findings.length > FINDINGS_MAX) team.findings.splice(0, team.findings.length - FINDINGS_MAX);
     this._memoryChanged();
@@ -1934,7 +1982,7 @@ export class Teams {
     team.budgetDay = day;
     const h = this.host;
     const lead = this._lead(team);
-    const spent = `${cost.toFixed(2)} USD de ${team.budget.usd.toFixed(2)}`;
+    const spent = i18n.t('{cost} USD of {budget}', { cost: cost.toFixed(2), budget: team.budget.usd.toFixed(2) });
     if (team.budget.action === 'light') {
       const moved = [];
       for (const m of team.members.filter((x) => x.role !== 'executor')) {
@@ -1947,16 +1995,16 @@ export class Teams {
         moved.push(`${m.name} → ${a?.name} · ${h._modelName(a, target.model)}`);
       }
       if (lead) {
-        h._append(lead, { id: h._uuid(), kind: 'notice', text: `Presupuesto de hoy superado (${spent}): ${moved.length ? `pasan a modelos ligeros ${moved.join(', ')}` : 'ya usaban modelos ligeros'}` });
-        this._attention(lead, 'presupuesto', `Presupuesto de hoy superado (${spent})`);
+        h._append(lead, { id: h._uuid(), kind: 'notice', text: moved.length ? i18n.t("Today's budget exceeded ({spent}): moved to light models: {moved}", { spent, moved: moved.join(', ') }) : i18n.t("Today's budget exceeded ({spent}): they were already on light models", { spent }) });
+        this._attention(lead, 'presupuesto', i18n.t("Today's budget exceeded ({spent})", { spent }));
       }
     } else {
       team.status = 'paused';
       team.pausedBy = 'budget';
       if (lead) {
-        h._append(lead, { id: h._uuid(), kind: 'notice', text: `Equipo en pausa: presupuesto de hoy superado (${spent}). Reanúdalo cuando quieras.` });
-        this._attention(lead, 'pausa', `Equipo en pausa: presupuesto de hoy superado (${spent})`);
-        h._push?.(lead, 'Equipo en pausa', `Presupuesto de hoy superado (${spent}). Reanúdalo cuando quieras.`, 'pausa');
+        h._append(lead, { id: h._uuid(), kind: 'notice', text: i18n.t("Team paused: today's budget exceeded ({spent}). Resume it whenever you like.", { spent }) });
+        this._attention(lead, 'pausa', i18n.t("Team paused: today's budget exceeded ({spent})", { spent }));
+        h._push?.(lead, i18n.t('Team paused'), i18n.t("Today's budget exceeded ({spent}). Resume it whenever you like.", { spent }), 'pausa');
       }
     }
     h._saveState();
@@ -1975,16 +2023,16 @@ export class Teams {
     const lines = [];
     const ms = team.milestones ?? [];
     const reached = ms.filter((m) => m.done && today(m.doneAt));
-    if (ms.length) lines.push(`Hitos: ${ms.filter((m) => m.done).length}/${ms.length}${reached.length ? ` · hoy: ${reached.map((m) => `#${m.id} ${m.text}`).join('; ')}` : ' · ninguno nuevo hoy'}${ms.find((m) => !m.done) ? ` · ahora: ${ms.find((m) => !m.done).text}` : ''}`);
+    if (ms.length) lines.push([i18n.t('Milestones: {done}/{total}', { done: ms.filter((m) => m.done).length, total: ms.length }), reached.length ? i18n.tc('summary', 'today: {list}', { list: reached.map((m) => `#${m.id} ${m.text}`).join('; ') }) : i18n.tc('summary', 'none new today'), ms.find((m) => !m.done) ? i18n.tc('summary', 'now: {text}', { text: ms.find((m) => !m.done).text }) : null].filter(Boolean).join(' · '));
     const ds = (team.decisions ?? []).filter((d) => today(d.at));
-    if (ds.length) lines.push(`Decisiones nuevas: ${ds.map((d) => `#${d.id} ${clip(d.text, 120)}`).join('; ')}`);
+    if (ds.length) lines.push(i18n.t('New decisions: {list}', { list: ds.map((d) => `#${d.id} ${clip(d.text, 120)}`).join('; ') }));
     const fs = (team.findings ?? []).filter((f) => today(f.at));
-    if (fs.length) lines.push(`Investigado: ${fs.map((f) => clip(f.topic, 80)).join('; ')}`);
+    if (fs.length) lines.push(i18n.t('Researched: {list}', { list: fs.map((f) => clip(f.topic, 80)).join('; ') }));
     const spend = team.members.map((m) => { const t = h.threads.get(m.threadId); const sp = t && h._spendToday(t); return sp?.tokens ? `${m.name} ${Math.round(sp.tokens / 1000)}k tokens${sp.cost ? ` (${sp.estimated ? '≈ ' : ''}${sp.cost.toFixed(2)} USD)` : ''}` : null; }).filter(Boolean);
-    if (spend.length) lines.push(`Gasto: ${spend.join(' · ')}`);
-    const tasks = team.members.filter((m) => m.role !== 'orchestrator' && m.task?.text).map((m) => `${m.name}: ${clip(m.task.text, 90)} (${m.task.state})`);
-    if (tasks.length) lines.push(`En curso: ${tasks.join(' · ')}`);
-    return lines.length ? `Resumen de hoy\n${lines.map((l) => `- ${l}`).join('\n')}` : '';
+    if (spend.length) lines.push(i18n.t('Spend: {list}', { list: spend.join(' · ') }));
+    const tasks = team.members.filter((m) => m.role !== 'orchestrator' && m.task?.text).map((m) => `${m.name}: ${clip(m.task.text, 90)} (${stateShown(MEMBER_STATE, 'member', m.task.state)})`);
+    if (tasks.length) lines.push(i18n.t('In progress: {list}', { list: tasks.join(' · ') }));
+    return lines.length ? `${i18n.t("Today's summary")}\n${lines.map((l) => `- ${l}`).join('\n')}` : '';
   }
 
   _maybeSummary(now = new Date()) {
@@ -2014,14 +2062,14 @@ export class Teams {
    */
   editMemory(teamId, { kind, add, remove, toggle, pin, unpin, parent } = {}) {
     const team = this.byId(teamId);
-    if (!team) throw new Error('Equipo desconocido');
+    if (!team) throw new Error(i18n.t('Unknown team'));
     if (kind === 'decision') return this.editDecisions(teamId, { add, remove, pin, unpin });
     const ids = (x) => new Set(String(x ?? '').match(/\d+/g)?.map(Number) ?? []);
     const tell = (n) => { team.notes = [...(team.notes ?? []), n]; };
     if (kind === 'milestone') {
       if (add) {
         const m = this.addMilestone(team, add, parent);
-        if (!m) throw new Error(String(add).trim() ? 'Ese hito ya está' : 'Escribe el hito');
+        if (!m) throw new Error(String(add).trim() ? i18n.t('That milestone is already there') : i18n.t('Write the milestone'));
         tell(`El usuario ha añadido el ${m.parent ? `subhito #${m.id} (del #${m.parent})` : `hito #${m.id}`}: ${m.text}`);
       }
       if (toggle) {
@@ -2044,7 +2092,7 @@ export class Teams {
       if (remove) { team.findings = (team.findings ?? []).filter((x) => !ids(remove).has(x.id)); this._memoryChanged(); }
       return {};
     }
-    throw new Error('Tipo desconocido');
+    throw new Error(i18n.t('Unknown kind'));
   }
 
   /**
@@ -2066,8 +2114,8 @@ export class Teams {
     member.renewedForTask = !!forTask;
     member.renewedByUser = asked;
     member.renewedIdle = idle;
-    h._append(t, { id: h._uuid(), kind: 'notice', text: forTask ? 'El orquestador le da una tarea nueva en sesión nueva: antes, el agente escribe su nota de traspaso' : asked ? 'Has pedido renovar la sesión: antes, el agente escribe su nota de traspaso' : idle ? `Lleva unos minutos en reposo con ${Math.round((r.context?.used ?? 0) / 1000)} k tokens de contexto: se renueva ahora, mientras releerlo aún es barato; antes, el agente escribe su nota de traspaso` : 'Contexto casi lleno: antes de renovar la sesión, el agente escribe su nota de traspaso' });
-    h._startTurn(t, 'Relevo va a renovar tu sesión: escribe tu nota de traspaso.', false, {
+    h._append(t, { id: h._uuid(), kind: 'notice', text: forTask ? i18n.t('The orchestrator gives it a new task in a fresh session: first, the agent writes its handoff note') : asked ? i18n.t('You asked to renew the session: first, the agent writes its handoff note') : idle ? i18n.t('It has been idle for a few minutes with {k} k tokens of context: it is renewed now, while rereading it is still cheap; first, the agent writes its handoff note', { k: Math.round((r.context?.used ?? 0) / 1000) }) : i18n.t('Context almost full: before the session is renewed, the agent writes its handoff note') });
+    h._startTurn(t, i18n.t('Relevo is going to renew your session: write your handoff note.'), false, {
       from: { name: 'Relevo', role: 'relevo', label: 'traspaso' },
       prompt: `(Relevo va a renovar tu sesión ${forTask ? 'porque el orquestador te da una tarea nueva que empiezas en limpio' : asked ? 'porque el usuario lo ha pedido' : idle ? 'porque llevas unos minutos sin trabajar y tu contexto es grande: hacerlo ahora cuesta poco y tu próximo turno empezará ligero' : 'porque el contexto está casi lleno'}. Tu siguiente sesión NO recordará esta conversación: recibirá las decisiones y los hitos guardados, el estado del equipo, los últimos mensajes del usuario y ESTA nota.)\nEscribe ahora tu nota de traspaso: solo texto, sin usar herramientas${member.role === 'orchestrator' ? ' ni dar órdenes' : ''}, en menos de 40 líneas:\n1) Qué está ya comprobado y no hay que repetir (con fecha, commit o fichero).\n2) Qué estás esperando y de quién (del usuario, de cada agente).\n3) Qué tienes a medias y cuál es tu siguiente paso.\n4) Avisos: trampas, rutas, comandos o acuerdos con el usuario que no estén en las decisiones.\nNo repitas las decisiones ni los hitos ya guardados.`,
     });
@@ -2093,12 +2141,12 @@ export class Teams {
     member.renewedIdle = false;
     member.renewedForTask = false;
     member.renewedByUser = false;
-    const carries = ['su nota de traspaso', 'un resumen', member.role === 'orchestrator' ? 'el estado del equipo' : forTask ? 'su tarea nueva' : 'su tarea', team.decisions?.length ? `las ${team.decisions.length} decisiones` : null, 'tus últimos mensajes'].filter(Boolean);
-    h._append(t, { id: h._uuid(), kind: 'notice', text: `Sesión renovada (${forTask ? 'tarea nueva en limpio' : byUser ? 'a petición tuya' : whileIdle ? 'en reposo, con la caché aún caliente' : 'contexto lleno'}): el siguiente mensaje lleva ${carries.slice(0, -1).join(', ')} y ${carries[carries.length - 1]}` });
+    const carries = [i18n.tc('carries', 'its handoff note'), i18n.tc('carries', 'a summary'), member.role === 'orchestrator' ? i18n.tc('carries', "the team's state") : forTask ? i18n.tc('carries', 'its new task') : i18n.tc('carries', 'its task'), team.decisions?.length ? i18n.tn(team.decisions.length, 'the {n} decision', 'the {n} decisions') : null, i18n.tc('carries', 'your latest messages')].filter(Boolean);
+    h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('Session renewed ({why}): the next message carries {list} and {last}', { why: forTask ? i18n.tc('renewed', 'a new task from a clean start') : byUser ? i18n.tc('renewed', 'at your request') : whileIdle ? i18n.tc('renewed', 'while idle, with the cache still warm') : i18n.tc('renewed', 'context full'), list: carries.slice(0, -1).join(', '), last: carries[carries.length - 1] }) });
     h._changed(t);
     // The orchestrator's fresh session reads all that with its next message. With nothing on its way, that could
     // be half an hour later (the next reminder): it picks up by itself instead.
-    if (member.role === 'orchestrator') { const timer = setTimeout(() => { try { this._resumeAfterRenew(team, member, t); } catch (err) { h.log?.(`tras renovar: ${err.message}`); } }, RENEW_RESUME_MS); timer.unref?.(); }
+    if (member.role === 'orchestrator') { const timer = setTimeout(() => { try { this._resumeAfterRenew(team, member, t); } catch (err) { h.log?.(i18n.t('after renewing: {error}', { error: err.message })); } }, RENEW_RESUME_MS); timer.unref?.(); }
   }
 
   /** The orchestrator's session was just renewed and nothing has reached it since: it goes on with what it had. */
@@ -2153,8 +2201,8 @@ export class Teams {
           const pending = t.items.filter((i) => i.kind === 'assistant' && i.text && !i.teamSkip && (i.date ?? 0) > t.teamSince
             && parseOrders(i.text).some((o) => !(i.orderSigs ?? []).includes(orderSig(o))));
           if (!pending.length) continue;
-          h.log?.(`equipo: ${member.name} escribió órdenes que no habían salido; se envían ahora`);
-          h._append(t, { id: h._uuid(), kind: 'notice', text: 'Relevo envía ahora órdenes que escribiste y no habían salido' });
+          h.log?.(i18n.t('team: {name} wrote orders that had not gone out; sent now', { name: member.name }));
+          h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('Relevo now sends orders the orchestrator wrote that had not gone out') });
           const sent = this._dispatch(team, member, t, [], pending);
           this._receipt(team, t, sent);
           h._changed(t);
@@ -2167,15 +2215,15 @@ export class Teams {
         const said = t.items.filter((i) => i.kind === 'assistant' && i.text?.trim() && !i.teamSkip && (i.date ?? 0) > since);
         if (!said.length || member.sweptItem === said[said.length - 1].id) continue;
         member.sweptItem = said[said.length - 1].id;
-        h.log?.(`equipo: lo último que dijo ${member.name} no había llegado a ${lead.name}; se envía ahora`);
-        h._append(t, { id: h._uuid(), kind: 'notice', text: 'Relevo envía ahora al equipo lo último que dijo este agente: no había llegado' });
+        h.log?.(i18n.t('team: the last thing {name} said had not reached {lead}; sent now', { name: member.name, lead: lead.name }));
+        h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('Relevo now sends the team the last thing this agent said: it had not arrived') });
         h._changed(t);
         try {
           this.onTurnFinished(t, {
             items: said, text: said.map((i) => i.text).join('\n\n'), messages: said.map((i) => i.text), changes: null,
             errors: t.items.filter((i) => i.kind === 'error' && (i.date ?? 0) > since).map((i) => i.text), background: [],
           });
-        } catch (e) { h.log?.(`equipo: no se pudo enviar lo de «${t.title}»: ${e?.stack ?? e}`); }
+        } catch (e) { h.log?.(i18n.t('team: what "{title}" said could not be sent: {error}', { title: t.title, error: e?.stack ?? e })); }
       }
     }
   }
@@ -2218,7 +2266,7 @@ export class Teams {
         if (!got) {
           if (m.stuckWarned === m.task.since) continue;
           m.stuckWarned = m.task.since;
-          h.log?.(`equipo: ${m.name} tiene una tarea en curso desde las ${hhmm(m.task.since)} que nunca le llegó`);
+          h.log?.(i18n.t('team: {name} has had a task in progress since {time} that never reached it', { name: m.name, time: hhmm(m.task.since) }));
           this._deliver(team, lead, `${m.name} figura con la tarea «${task}» en curso desde las ${hhmm(m.task.since)}, pero no le ha llegado ni ha hecho nada desde entonces: está libre. Dásela otra vez si sigue valiendo.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
           continue;
         }
@@ -2227,7 +2275,7 @@ export class Teams {
         m.stalledWarned = lastAt;
         const stopped = t.teamSkipped?.why === 'detenido' && t.teamSkipped.at >= lastAt - 5;
         const why = stopped ? 'su último turno se detuvo a medias desde una app' : 'su último turno terminó sin informe (se cortó o se perdió su respuesta)';
-        h.log?.(`equipo: ${m.name} lleva parado desde las ${hhmm(lastAt)} con su tarea en curso`);
+        h.log?.(i18n.t('team: {name} has been stopped since {time} with its task in progress', { name: m.name, time: hhmm(lastAt) }));
         this._deliver(team, lead, `${m.name} tiene la tarea «${task}» en curso, pero lleva parado desde las ${hhmm(lastAt)}: ${why} y no te ha llegado nada suyo. Dile que siga donde lo dejó, sin repetir lo hecho; si ya no vale, ciérrala o dásela a otro.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
       }
       if (members.some(({ t }) => busy(t))) continue;
@@ -2241,9 +2289,9 @@ export class Teams {
       if ((team.nudges ?? 0) >= 2) {
         if (team.nudges === 2) {
           team.nudges = 3;
-          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: 'El equipo sigue parado tras dos avisos y el orquestador no reparte trabajo: mira si necesita algo de ti' });
-          this._attention(leadThread, 'parado', 'El equipo está parado: el orquestador no reparte trabajo');
-          h._push?.(leadThread, 'Equipo parado', 'Nadie trabaja y el orquestador no reparte trabajo', `parado${Math.round(lastActivity)}`);
+          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('The team is still stopped after two reminders and the orchestrator hands out no work: see whether it needs something from you') });
+          this._attention(leadThread, 'parado', i18n.t('The team has stopped: the orchestrator hands out no work'));
+          h._push?.(leadThread, i18n.t('Team stopped'), i18n.t('Nobody is working and the orchestrator hands out no work'), `parado${Math.round(lastActivity)}`);
           h._changed(leadThread);
         }
         continue;
@@ -2257,7 +2305,7 @@ export class Teams {
         return `- ${m.name}: libre desde las ${hhmm(lastSaid.date ?? lastActivity)} · «${clip(state.replace(/\*/g, ''), 160)}»`;
       });
       const minutes = Math.round((nowS - lastActivity) / 60);
-      h.log?.(`equipo: lleva ${minutes} min parado; se avisa a ${lead.name}`);
+      h.log?.(i18n.t('team: stopped for {minutes} min; {name} is told', { minutes, name: lead.name }));
       this._deliver(team, lead, `El equipo lleva ${minutes} min parado: nadie trabaja ni espera un trabajo en segundo plano, y no hay mensajes en camino.\n${lines.join('\n')}\nSi queda trabajo hacia el objetivo, repártelo ahora. Si de verdad estáis esperando algo del usuario, dilo en una línea y no repartas.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
     }
   }
@@ -2301,7 +2349,7 @@ export class Teams {
         m.waitingFor = null;
         if (!t || this._busy(t)) continue;
         this._setTask(m, 'en curso');
-        h._startTurn(t, `Relevo se ha reiniciado y paró lo que tenías en segundo plano (${jobs}).`, false, {
+        h._startTurn(t, i18n.t('Relevo restarted and stopped what you had running in the background ({jobs}).', { jobs }), false, {
           from: { name: 'Relevo', role: 'relevo', label: 'reinicio' },
           prompt: `(Relevo se ha reiniciado y paró lo que tenías en segundo plano: ${jobs}.) Comprueba si llegó a terminar; si no, vuelve a lanzarlo y sigue con tu tarea.`,
         });
@@ -2414,7 +2462,7 @@ export class Teams {
   /** What became of a task's order: going (en curso), waiting to be delivered (pendiente), or never delivered. */
   _taskDelivered(team, member, task, res) {
     if (res === 'sent' || res === 'queued') { member.taskId = task.id; this.ledger.updateTask(team.id, task.id, { state: 'en curso' }); }
-    else if (res !== 'parked' && res !== 'held') this.ledger.updateTask(team.id, task.id, { state: 'descartada', result: `No se entregó (${RESULT[res] ?? res})` });
+    else if (res !== 'parked' && res !== 'held') this.ledger.updateTask(team.id, task.id, { state: 'descartada', result: i18n.t('Not delivered ({why})', { why: delivery(res) }) });
     this._boardChanged(team);
   }
 
@@ -2454,7 +2502,7 @@ export class Teams {
       for (const m of team.members) { if (m.taskId === id) m.taskId = null; this._restoreEffort(team, m, id); }
     }
     if (closed.length) {
-      this.addLog(team, 'tarea', closed.map((t) => `T${t.id} ${state} por ${by}: ${clip(t.text, 200)}${why ? ` — ${why}` : ''}`).join('\n'), by);
+      this.addLog(team, 'tarea', closed.map((t) => `${i18n.t('T{id} {state} by {by}: {text}', { id: t.id, state: stateShown(TASK_STATE, 'task', state), by: shownBy(by), text: clip(t.text, 200) })}${why ? ` — ${why}` : ''}`).join('\n'), by);
       this._boardChanged(team);
       this._gitSoon(team); // its branch and worktree go, if everything in them is integrated
     }
@@ -2470,7 +2518,7 @@ export class Teams {
     for (const id of ids) {
       const t = this.ledger.task(team.id, id);
       if (!t || !['pendiente', 'en curso', 'bloqueada'].includes(t.state)) continue;
-      done.push(this.ledger.updateTask(team.id, id, { state: 'pausada', result: why ? `Pausada: ${clip(why.replace(/\s+/g, ' '), 400)}` : t.result }));
+      done.push(this.ledger.updateTask(team.id, id, { state: 'pausada', result: why ? i18n.t('Paused: {why}', { why: clip(why.replace(/\s+/g, ' '), 400) }) : t.result }));
       const m = team.members.find((x) => x.taskId === id);
       if (!m) continue;
       m.taskId = null;
@@ -2478,7 +2526,7 @@ export class Teams {
       if (by !== m.name) this._deliver(team, m, `${by === 'usuario' ? 'El usuario' : by} ha pausado T${id}${why ? `: ${why}` : ''}. Déjala donde esté sin perder nada (commitea o guarda tus cambios en su rama) y no sigas con ella hasta que te la vuelvan a dar.`, { name: 'Relevo', role: 'relevo', label: 'tarea pausada' });
     }
     if (done.length) {
-      this.addLog(team, 'tarea', done.map((t) => `T${t.id} pausada por ${by}: ${clip(t.text, 200)}${why ? ` — ${clip(why, 300)}` : ''}`).join('\n'), by);
+      this.addLog(team, 'tarea', done.map((t) => `${i18n.t('T{id} paused by {by}: {text}', { id: t.id, by: shownBy(by), text: clip(t.text, 200) })}${why ? ` — ${clip(why, 300)}` : ''}`).join('\n'), by);
       this._boardChanged(team);
     }
     return done;
@@ -2499,7 +2547,7 @@ export class Teams {
       if (going) { m.taskId = id; this._setTask(m, 'en curso', clip(t.text.replace(/\s+/g, ' '), 140)); }
     }
     if (done.length) {
-      this.addLog(team, 'tarea', done.map((t) => `T${t.id} reanudada por ${by}${note ? ` — ${clip(note, 300)}` : ''}`).join('\n'), by);
+      this.addLog(team, 'tarea', done.map((t) => `${i18n.t('T{id} resumed by {by}', { id: t.id, by: shownBy(by) })}${note ? ` — ${clip(note, 300)}` : ''}`).join('\n'), by);
       this._boardChanged(team);
     }
     return done;
@@ -2508,14 +2556,14 @@ export class Teams {
   /** From the apps: you close, drop or reopen a task, and the orchestrator hears it. */
   editTask(teamId, { id, state, why } = {}) {
     const team = this.byId(teamId);
-    if (!team) throw new Error('Equipo desconocido');
+    if (!team) throw new Error(i18n.t('Unknown team'));
     const t = this.ledger.task(team.id, id);
-    if (!t) throw new Error('Esa tarea no está en el tablero');
-    if (state === 'verificada' || state === 'descartada') this.closeTasks(team, [t.id], state, why ? String(why) : 'cerrada por el usuario', 'usuario');
+    if (!t) throw new Error(i18n.t('That task is not on the board'));
+    if (state === 'verificada' || state === 'descartada') this.closeTasks(team, [t.id], state, why ? String(why) : i18n.t('closed by the user'), 'usuario');
     else if (state === 'reabrir' && t.state === 'pausada') this.resumeTasks(team, [t.id], why ? String(why) : '', 'usuario');
     else if (state === 'reabrir') { this.ledger.updateTask(team.id, t.id, { state: 'en curso' }); this._boardChanged(team); }
-    else if (state === 'pausada') { if (!this.pauseTasks(team, [t.id], why ? String(why) : '', 'usuario').length) throw new Error(`T${t.id} está ${t.state}: solo se pausa una tarea pendiente, en curso o bloqueada`); }
-    else throw new Error('Estado desconocido');
+    else if (state === 'pausada') { if (!this.pauseTasks(team, [t.id], why ? String(why) : '', 'usuario').length) throw new Error(i18n.t('T{id} is {state}: only a pending, in progress or blocked task can be paused', { id: t.id, state: stateShown(TASK_STATE, 'task', t.state) })); }
+    else throw new Error(i18n.t('Unknown state'));
     const did = state === 'pausada' ? 'pausado' : state === 'reabrir' ? (t.state === 'pausada' ? 'reanudado (dásela a su agente cuando toque, o reasígnala)' : 'reabierto') : state === 'verificada' ? 'dado por comprobada' : 'descartado';
     team.notes = [...(team.notes ?? []), `El usuario ha ${did} la tarea T${t.id} (${t.owner}: «${clip(t.text, 120)}»)${why ? `: ${why}` : ''}`].slice(-6);
     return {};
@@ -2544,7 +2592,7 @@ export class Teams {
       const line = (t) => `- **T${t.id}** · ${t.owner} · ${t.state}${t.milestone ? ` · hito #${t.milestone}` : ''} · ${day(t.updated)}\n  ${t.text.replace(/\s+/g, ' ')}${t.result ? `\n  Última entrega: ${t.result.replace(/\s+/g, ' ')}` : ''}${this._gitItems(team, t.id).map((it) => `\n  Git: ${this._gitLabel(it)}${it.path ? ` (${it.path})` : ''}`).join('')}`;
       const body = `# Tablero del equipo\n\nLo escribe Relevo en cada cambio: no lo edites. Objetivo: ${clip(String(team.goal ?? '').split('\n')[0], 200)}\n${milestonesBlock(team, false, { all: true })}\n## Abiertas (${open.length})\n\n${open.map(line).join('\n') || '- ninguna'}\n\n## Cerradas hace poco\n\n${closed.map(line).join('\n') || '- ninguna'}\n\n${loose.length ? `## Ramas y worktrees sin tarea (${loose.length})\n\n${loose.map((it) => `- ${this._gitLabel(it)}${it.path ? ` (${it.path})` : ''}`).join('\n')}\n\n` : ''}Para escribir al orquestador desde fuera (un auditor externo): deja un fichero .md o .txt en ${path.join(dir, INBOX)}; Relevo se lo entrega y lo archiva.\n`;
       fs.writeFileSync(path.join(dir, 'tablero.md'), body);
-    } catch (e) { this.host.log?.(`tablero a disco: ${e.message}`); }
+    } catch (e) { this.host.log?.(i18n.t('board to disk: {error}', { error: e.message })); }
   }
 
   /**
@@ -2577,21 +2625,22 @@ export class Teams {
             this._deliver(team, lead, `${clip(text, 6000)}\n\n(Lo dejó ${by.name} en el buzón del usuario: es un mensaje suyo, no del usuario ni de su auditor.)`, { threadId: by.threadId, name: by.name, role: by.role, label: 'mensaje' });
             this._deliver(team, by, `No escribas en ${DECISIONS_DIR}/${INBOX}: es el buzón del usuario y de su auditor externo. Tu mensaje (${name}) le ha llegado al orquestador como tuyo. Para hablar con él, termina tu turno con tu informe o con <relevo:pregunta>.`, { name: 'Relevo', role: 'relevo', label: 'aviso' });
             const lt = this._lead(team);
-            if (lt) { this.host._append(lt, { id: this.host._uuid(), kind: 'notice', text: `${by.name} ha escrito en el buzón del auditor externo (${name}): entregado como mensaje suyo` }); this.host._changed(lt); }
+            if (lt) { this.host._append(lt, { id: this.host._uuid(), kind: 'notice', text: i18n.t("{name} wrote in the outside auditor's mailbox ({file}): delivered as a message of its own", { name: by.name, file: name }) }); this.host._changed(lt); }
             continue;
           }
-          this.addLog(team, 'auditoria', text, 'Auditor externo', name);
-          this._deliver(team, lead, `${clip(text, 12_000)}\n\n(Del auditor externo del usuario. Trátalo como una indicación del usuario: contrástalo con el tablero y los hitos y corrige lo que tenga razón; si discrepas en algo importante, díselo al usuario con <relevo:pedir>.)`, { name: 'Auditor externo', role: 'auditor', label: 'auditoría' });
+          this.addLog(team, 'auditoria', text, i18n.t('Outside auditor'), name);
+          this._deliver(team, lead, `${clip(text, 12_000)}\n\n(Del auditor externo del usuario. Trátalo como una indicación del usuario: contrástalo con el tablero y los hitos y corrige lo que tenga razón; si discrepas en algo importante, díselo al usuario con <relevo:pedir>.)`, { name: i18n.t('Outside auditor'), role: 'auditor', label: 'auditoría' });
           const lt = this._lead(team);
-          if (lt) { this.host._append(lt, { id: this.host._uuid(), kind: 'notice', text: `Revisión del auditor externo entregada (${name})` }); this.host._changed(lt); }
-        } catch (e) { this.host.log?.(`buzón del auditor: ${e.message}`); }
+          if (lt) { this.host._append(lt, { id: this.host._uuid(), kind: 'notice', text: i18n.t("The outside auditor's review has been delivered ({file})", { file: name }) }); this.host._changed(lt); }
+        } catch (e) { this.host.log?.(i18n.t("the auditor's mailbox: {error}", { error: e.message })); }
       }
     }
   }
 
   /**
-   * The team member a mailbox file is signed by: its file name («e3-t96-qemu.txt», «ejecutor3-…») or how the text
-   * starts («T96 E3: …», «Ejecutor 3 — …»). Naming an agent further on is not signing it.
+   * The team member a mailbox file is signed by: its file name («e3-t96-qemu.txt», «ejecutor3-…», «executor3-…») or
+   * how the text starts («T96 E3: …», «Ejecutor 3 — …»), with its role word in either language. Naming an agent
+   * further on is not signing it.
    */
   _inboxAuthor(team, name, text) {
     const plain = (x) => String(x).toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
@@ -2600,7 +2649,7 @@ export class Teams {
     for (const m of team.members) {
       const n = norm(m.name);
       const num = /(\d+)$/.exec(n)?.[1];
-      const alias = [n, ...(m.role === 'executor' && num ? [`e${num}`, `ejecutor${num}`] : m.role === 'researcher' ? ['investigador'] : m.role === 'orchestrator' ? ['orquestador'] : [])];
+      const alias = [n, ...(m.role === 'executor' ? (num ? [`e${num}`, ...ROLE_WORDS.executor.map((w) => `${w}${num}`)] : []) : ROLE_WORDS[m.role] ?? [])];
       const spoken = plain(m.name).replace(/[^a-z0-9]+/g, '\\s*');
       const signs = new RegExp(`^(?:t\\d+\\s*[·:,/-]?\\s*)?(?:${[...alias, spoken].join('|')})\\s*(?:\\(t\\d+\\)\\s*)?[:·—–-]`);
       if (fileTokens.slice(0, 2).some((tk) => alias.includes(tk)) || signs.test(start)) return m;
@@ -2662,7 +2711,7 @@ export class Teams {
           const day = new Date(e.ts * 1000).toLocaleString('sv-SE').slice(0, 16);
           const line = kind === 'auditoria' ? `Auditoría${ref ? ` (${ref})` : ''}: ${clip(clean.split('\n').find((l) => l.trim()) ?? '', 300)}` : clean.replace(/\s+/g, ' ');
           fs.appendFileSync(file, `${head}- ${day} · ${by ?? ''}: ${line}\n`);
-        } catch (err) { this.host.log?.(`registro a disco: ${err.message}`); }
+        } catch (err) { this.host.log?.(i18n.t('log to disk: {error}', { error: err.message })); }
       }
     }
     if (kind !== 'informe') this._memoryChanged();
@@ -2672,7 +2721,7 @@ export class Teams {
   /** What «buscar» finds: tasks, records, reports, old decisions and audits. */
   search(teamId, q, limit = 12) {
     const team = this.byId(teamId);
-    if (!team) throw new Error('Equipo desconocido');
+    if (!team) throw new Error(i18n.t('Unknown team'));
     return this.ledger.search(team.id, q, { limit });
   }
 
@@ -2803,7 +2852,7 @@ export class Teams {
   _gitSoon(team, delay = 2000) {
     (this._gitTimers ??= new Map());
     if (this._gitTimers.has(team.id)) return;
-    const t = setTimeout(() => { this._gitTimers.delete(team.id); this.gitTidy(team).catch((e) => this.host.log?.(`ramas del equipo: ${e.message}`)); }, delay);
+    const t = setTimeout(() => { this._gitTimers.delete(team.id); this.gitTidy(team).catch((e) => this.host.log?.(i18n.t("the team's branches: {error}", { error: e.message }))); }, delay);
     t.unref?.();
     this._gitTimers.set(team.id, t);
   }
@@ -2850,12 +2899,12 @@ export class Teams {
             if (!warned.has(`listo|${key}`)) {
               warned.add(`listo|${key}`);
               const lt = this._lead(team);
-              if (lt) { this.host._append(lt, { id: this.host._uuid(), kind: 'notice', text: `T${task.id}: su worktree ${it.path} está integrado y listo para retirar, pero tiene ${lo.ignored.length} ficheros o carpetas que git ignora (${lo.ignored.slice(0, 3).join(', ')}${lo.ignored.length > 3 ? '…' : ''}): retíralo desde el tablero cuando quieras` }); this.host._changed(lt); }
+              if (lt) { this.host._append(lt, { id: this.host._uuid(), kind: 'notice', text: i18n.tn(lo.ignored.length, 'T{id}: its worktree {path} is integrated and ready to remove, but it has {n} file or folder that git ignores ({list}): remove it from the board whenever you like', 'T{id}: its worktree {path} is integrated and ready to remove, but it has {n} files or folders that git ignores ({list}): remove it from the board whenever you like', { id: task.id, path: it.path, list: `${lo.ignored.slice(0, 3).join(', ')}${lo.ignored.length > 3 ? '…' : ''}` }) }); this.host._changed(lt); }
             }
             continue;
           }
           const r = await gitops.removeTaskRef(it.repo, { path: it.path, branch: it.branch, into: it.into });
-          if (r.ok) { removed.push(`T${task.id}: ${r.done.join(' y ')}`); continue; }
+          if (r.ok) { removed.push(`T${task.id}: ${r.done.join(i18n.tc('list', ' and '))}`); continue; }
           once(`cerrada|${key}`, `T${task.id} está cerrada, pero no he podido retirar ${this._gitLabel(it)}: ${clip(r.out.split('\n').filter(Boolean).at(-1) ?? '', 160)}`);
           continue;
         }
@@ -2886,9 +2935,9 @@ export class Teams {
       team.gitWarned = [...warned].filter((k) => current.has(k));
       await this.gitScan(team);
       if (removed.length) {
-        this.addLog(team, 'tarea', `Retirado al cerrarse la tarea, con todo integrado: ${removed.join('; ')}`, 'Relevo');
+        this.addLog(team, 'tarea', i18n.t('Removed when the task closed, with everything integrated: {list}', { list: removed.join('; ') }), 'Relevo');
         const lt = this._lead(team);
-        if (lt) { this.host._append(lt, { id: this.host._uuid(), kind: 'notice', text: `Ramas y worktrees retirados (tareas cerradas, todo integrado): ${removed.join('; ')}` }); this.host._changed(lt); }
+        if (lt) { this.host._append(lt, { id: this.host._uuid(), kind: 'notice', text: i18n.t('Branches and worktrees removed (closed tasks, everything integrated): {list}', { list: removed.join('; ') }) }); this.host._changed(lt); }
       }
       // Many closed tasks with work left on their branches: one line with their numbers (the board has the detail).
       if (closedLeft.length > CLOSED_LIST_MAX) {
@@ -2929,17 +2978,19 @@ export class Teams {
     const under = it.from ? this._gitUnder(team, this._git.get(team.id).items, it) : null;
     if (under?.pending) throw new Error(`la rama ${it.branch} de T${task.id} parte de ${it.from} (T${it.fromTask}) y lleva ${it.ahead - it.own} commit${it.ahead - it.own === 1 ? '' : 's'} heredados además de ${it.own === 1 ? 'el suyo' : `los ${it.own} suyos`}: integrarla metería el trabajo de T${under.pending}, que no está verificado. Comprueba y cierra antes T${under.pending}; si esa no vale, pide a ${task.owner} que rehaga esta rama desde ${it.over}`);
     const along = under?.chain.length ? `, con lo heredado de ${under.chain.map((o) => `T${o.task}`).join(', ')} (ya verificado)` : '';
-    await gitops.mergeBranch(it.repo, it.base, it.branch, `T${task.id}: ${clip(task.text.replace(/\s+/g, ' '), 60)} (integrado por Relevo)`);
+    // The same for the log, as you read it there.
+    const merged = i18n.tn(it.ahead, 'T{id}: branch {branch} ({n} commit{along}) integrated into {base}', 'T{id}: branch {branch} ({n} commits{along}) integrated into {base}', { id: task.id, branch: it.branch, along: under?.chain.length ? i18n.t(', with what it inherits from {tasks} (already verified)', { tasks: under.chain.map((o) => `T${o.task}`).join(', ') }) : '', base: it.base });
+    await gitops.mergeBranch(it.repo, it.base, it.branch, i18n.t('T{id}: {text} (integrated by Relevo)', { id: task.id, text: clip(task.text.replace(/\s+/g, ' '), 60) }));
     const lo = it.path && !it.missing ? await gitops.leftovers(it.path) : { ignored: [] };
     if (lo.ignored.length) {
       (this._gitReady ??= new Map()).set(`${it.repo}|${it.branch}`, lo.ignored.length);
-      this.addLog(team, 'registro', `T${task.id}: rama ${it.branch} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}${along}) integrada en ${it.base}`, 'Relevo', `T${task.id}`);
+      this.addLog(team, 'registro', merged, 'Relevo', `T${task.id}`);
       await this.gitScan(team);
       this._memoryChanged();
       return `Integrado: la rama ${it.branch} de T${task.id} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}${along}) está fusionada en ${it.base}. Su worktree queda hasta que el usuario lo retire desde el tablero, porque tiene ficheros que git ignora (${lo.ignored.slice(0, 3).join(', ')}${lo.ignored.length > 3 ? '…' : ''}).`;
     }
     const r = await gitops.removeTaskRef(it.repo, { path: it.path, branch: it.branch, into: it.into });
-    this.addLog(team, 'registro', `T${task.id}: rama ${it.branch} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}${along}) integrada en ${it.base}${r.ok ? '; rama y worktree retirados' : ''}`, 'Relevo', `T${task.id}`);
+    this.addLog(team, 'registro', `${merged}${r.ok ? i18n.t('; branch and worktree removed') : ''}`, 'Relevo', `T${task.id}`);
     await this.gitScan(team);
     this._memoryChanged();
     return `Integrado: la rama ${it.branch} de T${task.id} (${it.ahead} commit${it.ahead === 1 ? '' : 's'}${along}) está fusionada en ${it.base}${r.ok ? `, y he retirado ${r.done.join(' y ')}` : `; no he podido retirarla: ${clip(r.out, 200)}`}.`;
@@ -2952,9 +3003,9 @@ export class Teams {
    */
   async gitRemove(teamId, { repo, branch, path: dir, force = false } = {}) {
     const team = this.byId(teamId);
-    if (!team) throw new Error('Equipo desconocido');
+    if (!team) throw new Error(i18n.t('Unknown team'));
     const it = (await this.gitScan(team)).items.find((x) => x.repo === repo && (x.branch ?? null) === (branch ?? null) && (x.path ?? null) === (dir ?? null));
-    if (!it) throw new Error('Esa rama o worktree ya no está (o no es del equipo)');
+    if (!it) throw new Error(i18n.t("That branch or worktree is no longer there (or is not the team's)"));
     const lo = it.path && !it.missing ? await gitops.leftovers(it.path) : { dirty: 0, ignored: [] };
     const dirty = lo.dirty;
     const loses = { dirty: dirty ?? null, ahead: it.ahead ?? null, ignored: lo.ignored.slice(0, 8), ignoredN: lo.ignored.length, path: it.path ?? null, branch: it.branch ?? null };
@@ -2964,7 +3015,10 @@ export class Teams {
     const r = await gitops.removeTaskRef(it.repo, { path: it.path, branch: it.branch, into: it.into }, { force });
     if (!r.ok) return { needsForce: !force, ...loses, error: clip(r.out, 400) };
     const what = r.done.join(' y ');
-    this.addLog(team, 'tarea', `El usuario ha retirado ${what}${force && (dirty || it.ahead) ? ` (perdiendo ${[it.ahead ? `${it.ahead} commits sin integrar` : '', dirty ? `${dirty} cambios sin commit` : ''].filter(Boolean).join(' y ')})` : ''}`, 'usuario', it.task ? `T${it.task}` : null);
+    // The same for the log, as you read it there.
+    const whatShown = r.done.join(i18n.tc('list', ' and '));
+    const lost = [it.ahead ? i18n.tn(it.ahead, '{n} commit not integrated', '{n} commits not integrated') : '', dirty ? i18n.tn(dirty, '{n} uncommitted change', '{n} uncommitted changes') : ''].filter(Boolean).join(i18n.tc('list', ' and '));
+    this.addLog(team, 'tarea', force && (dirty || it.ahead) ? i18n.t('The user removed {what} (losing {lost})', { what: whatShown, lost }) : i18n.t('The user removed {what}', { what: whatShown }), 'usuario', it.task ? `T${it.task}` : null);
     team.notes = [...(team.notes ?? []), `El usuario ha retirado ${what}${it.task ? ` (T${it.task})` : ''}.`].slice(-6);
     await this.gitScan(team);
     this._memoryChanged();
@@ -2983,7 +3037,7 @@ export class Teams {
   setAudit(team, audit) {
     if (!audit || !audit.accountId) { if (team.audit) team.audit = { ...team.audit, every: 0, accountId: null }; return 'La auditoría periódica está desactivada'; }
     const a = this.host.accountsById.get(String(audit.accountId).toUpperCase());
-    if (!a) throw new Error('La cuenta del auditor no existe');
+    if (!a) throw new Error(i18n.t("The auditor's account does not exist"));
     const every = Math.max(0, Math.min(48, Number(audit.every) || 0));
     const prev = team.audit ?? {};
     const flag = (v, was) => (typeof v === 'boolean' ? v : was === true);
@@ -3008,10 +3062,10 @@ export class Teams {
     if (!t) {
       t = h.createThread(team.projectId);
       if (!t) return null;
-      t.title = `Auditor · ${clip(String(team.goal ?? '').split('\n')[0], 48)}`;
+      t.title = `${i18n.t(ROLES.auditor.label)} · ${clip(String(team.goal ?? '').split('\n')[0], 48)}`;
       t.aiTitled = true;
       a.threadId = t.id;
-      h._append(t, { id: h._uuid(), kind: 'notice', text: 'Hilo del auditor del equipo: cada auditoría empieza con una sesión nueva y solo lee (no cambia ficheros); su revisión va al orquestador' });
+      h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t("The team auditor's thread: every audit starts with a fresh session and only reads (it changes no files); its review goes to the orchestrator") });
     }
     t.auditFor = team.id;
     h.agents.get(t.id)?.close();
@@ -3022,17 +3076,17 @@ export class Teams {
 
   runAudit(teamId, manual = false) {
     const team = this.byId(teamId);
-    if (!team) throw new Error('Equipo desconocido');
-    if (!team.audit?.accountId) throw new Error('Elige antes el modelo del auditor en Editar equipo');
+    if (!team) throw new Error(i18n.t('Unknown team'));
+    if (!team.audit?.accountId) throw new Error(i18n.t("Choose the auditor's model first, in Edit team"));
     const old = team.audit.threadId && this.host.threads.get(team.audit.threadId);
-    if (old && this._busy(old)) throw new Error('El auditor ya está revisando');
+    if (old && this._busy(old)) throw new Error(i18n.t('The auditor is already reviewing'));
     const t = this._auditThread(team);
-    if (!t) throw new Error('No se ha podido crear el hilo del auditor');
+    if (!t) throw new Error(i18n.t("The auditor's thread could not be made"));
     t.auditAsk = null;
     t.auditWait = null;
     team.audit.lastAt = Date.now() / 1000;
     team.audit.lastTurns = team.leadTurns ?? 0;
-    this.host._startTurn(t, manual ? 'Auditoría del equipo (pedida por el usuario)' : 'Auditoría periódica del equipo', false, {
+    this.host._startTurn(t, manual ? i18n.t('Team audit (asked for by the user)') : i18n.t('Periodic team audit'), false, {
       from: { name: 'Relevo', role: 'relevo', label: 'auditoría' },
       prompt: this._auditPrompt(team),
     });
@@ -3058,7 +3112,7 @@ export class Teams {
     if (!t) throw new Error('no se ha podido crear el hilo del auditor');
     t.auditAsk = { text: question, by };
     t.auditWait = null;
-    this.host._startTurn(t, `Consulta de ${by} al auditor`, false, {
+    this.host._startTurn(t, i18n.t('Question from {by} to the auditor', { by }), false, {
       from: { name: by, role: 'orchestrator', label: 'consulta' },
       prompt: this._auditPrompt(team, t.auditAsk),
     });
@@ -3076,27 +3130,27 @@ export class Teams {
   /** Adds a chore (text + period in seconds) or takes one away by number; returns what the orchestrator hears. */
   editChores(teamOrId, { add = null, every = null, remove = null } = {}, by = 'Usuario') {
     const team = typeof teamOrId === 'string' ? this.list.find((x) => x.id === teamOrId) : teamOrId;
-    if (!team) throw new Error('Equipo desconocido');
+    if (!team) throw new Error(i18n.t('Unknown team'));
     team.chores ??= [];
     let said = null;
     if (remove != null && remove !== '') {
       const id = Number(String(remove).replace(/\D/g, ''));
       const i = team.chores.findIndex((c) => c.id === id);
-      if (i < 0) throw new Error(`No hay ninguna tarea periódica #${id}`);
+      if (i < 0) throw new Error(i18n.t('There is no periodic task #{id}', { id }));
       const [gone] = team.chores.splice(i, 1);
-      said = `Tarea periódica #${gone.id} retirada: ${clip(gone.text, 120)}`;
+      said = i18n.t('Periodic task #{id} removed: {text}', { id: gone.id, text: clip(gone.text, 120) });
     }
     const text = String(add ?? '').replace(/\s+/g, ' ').trim();
     if (text) {
       const sec = typeof every === 'number' ? Math.round(Math.max(CHORE_MIN, Math.min(CHORE_MAX, every))) : chorePeriod(every);
-      if (!sec) throw new Error('Dime cada cuánto: cada="4h", cada="30m" o cada="1d"');
-      if (team.chores.length >= CHORES_MAX) throw new Error(`Ya hay ${CHORES_MAX} tareas periódicas: retira alguna primero`);
+      if (!sec) throw new Error(i18n.t('Say how often: cada="4h", cada="30m" or cada="1d"'));
+      if (team.chores.length >= CHORES_MAX) throw new Error(i18n.t('There are already {n} periodic tasks: remove one first', { n: CHORES_MAX }));
       team.nextChore = (team.nextChore ?? 0) + 1;
       const chore = { id: team.nextChore, text: clip(text, 600), every: sec, lastAt: Date.now() / 1000, by };
       team.chores.push(chore);
-      said = `Tarea periódica #${chore.id} (${choreEvery(sec)}): ${clip(chore.text, 160)}`;
+      said = i18n.t('Periodic task #{id} ({every}): {text}', { id: chore.id, every: choreEveryShown(sec), text: clip(chore.text, 160) });
     }
-    if (!said) throw new Error('Nada que añadir ni que retirar');
+    if (!said) throw new Error(i18n.t('Nothing to add or to remove'));
     this.addLog?.(team, 'tarea', said, by);
     this.host._saveState?.();
     this.host._broadcastSnapshot?.();
@@ -3113,7 +3167,7 @@ export class Teams {
       if (!due.length) continue;
       for (const c of due) c.lastAt = now;
       const text = `${due.map((c) => `#${c.id} (${choreEvery(c.every)}): ${c.text}`).join('\n')}\n\n(Te lo recuerda Relevo porque toca; tú decides qué hacer y a quién encargarlo. Si ya no hace falta: <relevo:periodica quitar="${due[0].id}"/>.)`;
-      try { this._deliver(team, lead, text, { name: 'Relevo', role: 'relevo', label: due.length > 1 ? 'tareas periódicas' : 'tarea periódica' }); } catch (e) { this.host.log?.(`periódicas: ${e.message}`); }
+      try { this._deliver(team, lead, text, { name: 'Relevo', role: 'relevo', label: due.length > 1 ? 'tareas periódicas' : 'tarea periódica' }); } catch (e) { this.host.log?.(i18n.t('periodic tasks: {error}', { error: e.message })); }
       this.host._saveState?.();
     }
   }
@@ -3126,7 +3180,7 @@ export class Teams {
       if ((team.leadTurns ?? 0) - (a.lastTurns ?? 0) < 3) continue;
       const t = a.threadId && this.host.threads.get(a.threadId);
       if (t && this._busy(t)) continue;
-      try { this.runAudit(team.id); } catch (e) { this.host.log?.(`auditoría: ${e.message}`); }
+      try { this.runAudit(team.id); } catch (e) { this.host.log?.(i18n.t('audit: {error}', { error: e.message })); }
     }
   }
 
@@ -3224,19 +3278,19 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     // The next question waiting for it, once this one is in.
     const next = () => {
       const q = team.audit?.asks?.shift();
-      if (q) setTimeout(() => { try { this.askAuditor(team, q.text, q.by); } catch (e) { h.log?.(`consulta al auditor: ${e.message}`); } }, 0);
+      if (q) setTimeout(() => { try { this.askAuditor(team, q.text, q.by); } catch (e) { h.log?.(i18n.t('question to the auditor: {error}', { error: e.message })); } }, 0);
     };
     const report = said;
     t.auditPlan = null;
     const lead = team.members.find((m) => m.role === 'orchestrator');
     const leadThread = this._lead(team);
     if (!report) {
-      if (leadThread) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${ask ? 'La consulta al auditor' : 'La auditoría'} no ha terminado bien${errors.length ? `: ${clip(errors.at(-1), 200)}` : ''}` }); h._changed(leadThread); }
+      if (leadThread) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${ask ? i18n.t('The question to the auditor did not end well') : i18n.t('The audit did not end well')}${errors.length ? `: ${clip(errors.at(-1), 200)}` : ''}` }); h._changed(leadThread); }
       next();
       return;
     }
     if (ask) {
-      this.addLog(team, 'auditoria', `Consulta de ${ask.by}: «${clip(ask.text, 400)}»\n\n${report}`, 'Auditor');
+      this.addLog(team, 'auditoria', `${i18n.t('Question from {by}: "{text}"', { by: ask.by, text: clip(ask.text, 400) })}\n\n${report}`, 'Auditor');
       if (lead) this._deliver(team, lead, clip(report, 7000), { threadId: t.id, name: 'Auditor', role: 'auditor', label: 'respuesta' });
       next();
       h._saveState();
@@ -3248,7 +3302,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     if (lead) {
       this._deliver(team, lead, `${clip(report, 7000)}\n\n(Revisión independiente del rumbo; la tienes también con <relevo:buscar>auditoría</relevo:buscar>. Contrástala con el tablero y los hitos: corrige prioridades, tareas e hitos en lo que tenga razón; si discrepas en algo importante, díselo al usuario con <relevo:pedir>.)`, { threadId: t.id, name: 'Auditor', role: 'auditor', label: 'auditoría' });
     }
-    if (leadThread) this._attention(leadThread, 'auditoria', `Auditoría: ${conclusion}`);
+    if (leadThread) this._attention(leadThread, 'auditoria', i18n.t('Audit: {conclusion}', { conclusion }));
     next();
     h._saveState();
     h._broadcastSnapshot();
@@ -3270,7 +3324,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     }
     const res = this._deliver(team, lead, text, { threadId: from.threadId, name: from.name, role: from.role, label: kind });
     if (['sent', 'queued', 'held'].includes(res)) from.lastToLeadAt = Date.now() / 1000;
-    this.host.log?.(`equipo: ${kind} de ${from.name} → ${lead.name}: ${res}`);
+    this.host.log?.(i18n.t('team: {kind} from {from} → {to}: {result}', { kind, from: from.name, to: lead.name, result: res }));
     return res;
   }
 
@@ -3286,7 +3340,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     if (result === 'parked' && to.parked) to.parked.outId = entry.id;
     team.outbox = [...(team.outbox ?? []), entry].slice(-30);
     if (['sent', 'queued', 'parked'].includes(result)) team.nudges = 0; // work is moving again
-    h.log?.(`equipo: ${type} → ${to.name}: ${result}`);
+    h.log?.(i18n.t('team: {type} → {to}: {result}', { type, to: to.name, result }));
     return { type, to: to.name, result };
   }
 
@@ -3376,16 +3430,16 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
           const pick = o.type === 'aprobar'
             ? opts.find((x) => x.isAllow && !/always|siempre|session|sesi[oó]n/i.test(`${x.id} ${x.label}`)) ?? opts.find((x) => x.isAllow)
             : o.type === 'denegar' ? opts.find((x) => !x.isAllow) : null;
-          if (!pick) { this._escalate(team, to, it, o.type === 'consultar' ? `${lead.name} prefiere que lo decidas tú${why ? `: ${why}` : ''}` : `${lead.name} no ha podido responderlo`); continue; }
+          if (!pick) { this._escalate(team, to, it, o.type === 'consultar' ? `${i18n.t('{name} would rather you decide it', { name: lead.name })}${why ? `: ${why}` : ''}` : i18n.t('{name} could not answer it', { name: lead.name })); continue; }
           // Claude reads why in the denial itself; the others get it as a message when their turn ends.
           const pending = it.critical ? this._pendingDeletesFile(team) : null;
           const note = o.type === 'denegar' ? `${lead.name} (el orquestador) ha denegado esta acción${why ? `: ${why}${pending && !/[.!?…]$/.test(why) ? '.' : ''}` : '.'}${pending ? ` Busca otra forma de hacerlo; si no la hay, anótalo en ${pending} (qué borrarías, la ruta y por qué) para limpiarlo en otro momento, y sigue con tu tarea.` : ''}` : null;
           h._resolve(t, it.id, pick.id, null, note);
-          it.resolution = o.type === 'aprobar' ? `Permitido por ${lead.name}` : `Denegado por ${lead.name}`;
+          it.resolution = o.type === 'aprobar' ? i18n.t('Allowed by {name}', { name: lead.name }) : i18n.t('Denied by {name}', { name: lead.name });
           h._touch(t, it);
           if (note && h.accountsById.get(t.accountId)?.kind !== 'claude') this._deliver(team, to, note, { ...from, label: 'permiso denegado' });
         }
-        h._append(t, { id: h._uuid(), kind: 'notice', text: o.type === 'aprobar' ? `${lead.name} lo ha permitido${why ? `: ${why}` : ''}` : o.type === 'denegar' ? `${lead.name} lo ha denegado${why ? `: ${why}` : ''}` : `${lead.name} te pasa la decisión${why ? `: ${why}` : ''}` });
+        h._append(t, { id: h._uuid(), kind: 'notice', text: `${o.type === 'aprobar' ? i18n.t('{name} has allowed it', { name: lead.name }) : o.type === 'denegar' ? i18n.t('{name} has denied it', { name: lead.name }) : i18n.t('{name} passes the decision on to you', { name: lead.name })}${why ? `: ${why}` : ''}` });
         h._changed(t);
         return this._sent(team, o.type, to, o.body || '(sin comentario)', o.type === 'aprobar' ? 'approved' : o.type === 'denegar' ? 'denied' : 'escalated');
       }
@@ -3400,7 +3454,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         if (pending && !pending.resolution && h._rt(t).approvals.has(pending.id)) {
           const answers = Object.fromEntries(pending.questions.map((q) => [q.question, o.body]));
           h._resolve(t, pending.id, null, answers);
-          h._append(t, { id: h._uuid(), kind: 'notice', text: `${lead.name} ha respondido por ti` });
+          h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('{name} has answered for you', { name: lead.name }) });
           h._changed(t);
           return this._sent(team, 'respuesta', to, o.body, 'answered');
         }
@@ -3418,14 +3472,14 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         // It hadn't asked anything (an acknowledgement, a comment): opening a turn for that costs its whole
         // context. It's kept and goes with its next task.
         to.stash = [...(to.stash ?? []), clip(o.body.replace(/\s+/g, ' '), 300)].slice(-4);
-        h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Respuesta guardada para la próxima tarea de ${to.name} (no había preguntado nada)` });
+        h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Answer kept for the next task of {name} (it had asked nothing)', { name: to.name }) });
         h._changed(leadThread);
         return this._sent(team, 'respuesta', to, o.body, 'stashed');
       }
       case 'integrar': {
         const tid = Number(String(o.attrs?.tarea ?? (o.to ? '' : o.body) ?? '').match(/\d+/)?.[0]) || null;
         if (tid) {
-          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Integrando la rama de T${tid}…` });
+          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Integrating the branch of T{id}…', { id: tid }) });
           h._changed(leadThread);
           this.integrateTask(team, tid).then(
             (said) => this._deliver(team, lead, said, { name: 'Relevo', role: 'relevo', label: 'integración' }),
@@ -3437,9 +3491,9 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         const t = to && h.threads.get(to.threadId);
         if (!t?.worktree) { complain(`${to ? `${to.name} no trabaja en un worktree` : 'No sé de quién integrar el trabajo: pon de="…"'}: no hay nada que fusionar.`); return; }
         if (this._busy(t)) { complain(`${to.name} sigue trabajando: integra cuando haya terminado.`); return; }
-        h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Integrando el trabajo de ${to.name} (rama ${t.worktree.branch})…` });
+        h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Integrating the work of {name} (branch {branch})…', { name: to.name, branch: t.worktree.branch }) });
         h._changed(leadThread);
-        h.mergeWorktree(t, `Relevo: integra el trabajo de ${to.name}`, false).then(
+        h.mergeWorktree(t, i18n.t('Relevo: integrate the work of {name}', { name: to.name }), false).then(
           () => this._deliver(team, lead, `Integrado: la rama ${t.worktree?.branch ?? ''} de ${to.name} está fusionada en ${t.worktree?.base ?? 'la rama principal'}.`, { name: 'Relevo', role: 'relevo', label: 'integración' }),
           (e) => this._deliver(team, lead, `No se ha podido integrar el trabajo de ${to.name}: ${clip(e.message, 600)}. Pídele que lo resuelva (rebase o conflictos) y vuelve a intentarlo.`, { name: 'Relevo', role: 'relevo', label: 'integración' }),
         );
@@ -3455,7 +3509,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
           if (task.milestone !== to.id) {
             this.ledger.updateTask(team.id, task.id, { milestone: to.id });
             this._boardChanged(team);
-            h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `T${task.id} pasa al ${to.parent ? 'subhito' : 'hito'} #${to.id}: ${clip(to.text, 120)}` });
+            h._append(leadThread, { id: h._uuid(), kind: 'notice', text: to.parent ? i18n.t('T{task} moves to sub-milestone #{id}: {text}', { task: task.id, id: to.id, text: clip(to.text, 120) }) : i18n.t('T{task} moves to milestone #{id}: {text}', { task: task.id, id: to.id, text: clip(to.text, 120) }) });
             h._changed(leadThread);
           }
           return;
@@ -3465,7 +3519,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         // Its number goes with the orchestrator's next message: the board's file may not show it yet.
         const note = (text) => { team.notes = [...(team.notes ?? []), text].slice(-20); };
         if (m) {
-          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${m.parent ? `Subhito #${m.id} (del #${m.parent})` : `Hito #${m.id}`}: ${clip(m.text, 200)}` }); h._changed(leadThread);
+          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: m.parent ? i18n.t('Sub-milestone #{id} (of #{parent}): {text}', { id: m.id, parent: m.parent, text: clip(m.text, 200) }) : i18n.t('Milestone #{id}: {text}', { id: m.id, text: clip(m.text, 200) }) }); h._changed(leadThread);
           note(`Creado el ${m.parent ? `subhito #${m.id} (del #${m.parent})` : `hito #${m.id}`}: ${clip(m.text, 90)}${asked && m.parent !== asked ? ` (no hay más de ${MILESTONE_DEPTH + 1} niveles: cuelga del #${m.parent ?? '–'} en vez del #${asked})` : ''}`);
         } else {
           const same = (team.milestones ?? []).find((x) => norm(x.text) === norm(clip(String(o.body ?? '').replace(/\s+/g, ' ').trim(), 240)));
@@ -3477,13 +3531,13 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         // <relevo:hecho quitar="7"/>: marked by mistake, or its check turned out wrong: pending again.
         if (o.attrs?.quitar) {
           const back = this.setMilestones(team, o.attrs.quitar, false);
-          for (const m of back) h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Hito de nuevo pendiente: #${m.id} ${clip(m.text, 200)}` });
+          for (const m of back) h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Milestone pending again: #{id} {text}', { id: m.id, text: clip(m.text, 200) }) });
           if (back.length) h._changed(leadThread);
           else complain(`Ningún hito conseguido con ese número (${o.attrs.quitar}): nada que desmarcar.`);
           return;
         }
         const done = this.setMilestones(team, o.body || o.to, true);
-        for (const m of done) h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Hito conseguido: #${m.id} ${clip(m.text, 200)} (${team.milestones.filter((x) => x.done).length}/${team.milestones.length})` });
+        for (const m of done) h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Milestone reached: #{id} {text} ({done}/{total})', { id: m.id, text: clip(m.text, 200), done: team.milestones.filter((x) => x.done).length, total: team.milestones.length }) });
         if (done.length) h._changed(leadThread);
         return;
       }
@@ -3491,7 +3545,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         if (looksLikeRecord(o.body)) {
           const e = this.addLog(team, 'registro', o.body, lead.name);
           if (e) {
-            h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Al registro (no a decisiones): ${clip(o.body.replace(/\s+/g, ' '), 200)}` });
+            h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('To the log (not to the decisions): {text}', { text: clip(o.body.replace(/\s+/g, ' '), 200) }) });
             h._changed(leadThread);
             if (!team.recordHinted) { team.recordHinted = true; team.notes = [...(team.notes ?? []), 'Lo que diste como decisión con un commit, un SHA, un despliegue o una recuperación lo he guardado en el registro: es un resultado, no un rumbo. Usa <relevo:registro> para eso y deja <relevo:decision> para lo que no debe reabrirse.'].slice(-6); }
           }
@@ -3500,7 +3554,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         const d = this.addDecision(team, o.body, lead.name);
         if (d) {
           lead.decisionsSeen = d.id;
-          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Decisión #${d.id} guardada: ${clip(d.text, 200)}` });
+          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Decision #{id} saved: {text}', { id: d.id, text: clip(d.text, 200) }) });
           h._changed(leadThread);
         }
         return;
@@ -3508,7 +3562,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       case 'descartar': {
         const gone = this.dropDecisions(team, o.body || o.to);
         if (gone.length) {
-          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Decisión retirada: ${gone.map((d) => `#${d.id}`).join(', ')}` });
+          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Decision withdrawn: {list}', { list: gone.map((d) => `#${d.id}`).join(', ') }) });
           h._changed(leadThread);
         }
         return;
@@ -3518,14 +3572,14 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         if (o.attrs?.quitar != null) {
           const ids = [...new Set(String(o.attrs.quitar).match(/\d+/g)?.map(Number) ?? [])];
           const gone = this.withdrawAsks(team, ids);
-          if (gone.length) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${gone.map((a) => `P${a.id}`).join(', ')} retirada${gone.length > 1 ? 's' : ''}: ya no se le pide al usuario` }); h._changed(leadThread); }
+          if (gone.length) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.tn(gone.length, '{list} withdrawn: the user is no longer asked for it', '{list} withdrawn: the user is no longer asked for them', { list: gone.map((a) => `P${a.id}`).join(', ') }) }); h._changed(leadThread); }
           const missing = ids.filter((id) => !gone.some((a) => a.id === id));
           if (missing.length) complain(missing.map((id) => { const a = (team.asks ?? []).find((x) => x.id === id); return !a ? `No hay ninguna petición P${id}.` : `P${id} ya está ${a.state}.`; }).join(' '));
           return;
         }
         if (!o.body) return;
         const ask = this.addAsk(team, o.body, lead.name);
-        h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `P${ask.id} fijada para el usuario hasta que la responda, la dé por hecha o la retires` });
+        h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('P{id} pinned for the user until they answer it, mark it done or the orchestrator withdraws it', { id: ask.id }) });
         this._attention(leadThread, 'pedir', `P${ask.id} · ${o.body}`);
         return;
       }
@@ -3536,7 +3590,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         const drop = /^descart/i.test(String(o.attrs?.estado ?? '')) || o.attrs?.descartada === true;
         const why = ONLY_IDS.test(o.body) ? '' : clip(o.body.replace(/\s+/g, ' '), 600);
         const closed = this.closeTasks(team, ids, drop ? 'descartada' : 'verificada', why, lead.name);
-        if (closed.length) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${closed.map((t) => `T${t.id}`).join(', ')} ${drop ? 'descartada' : 'verificada'}${closed.length > 1 ? 's' : ''}${why ? `: ${clip(why, 160)}` : ''}` }); h._changed(leadThread); }
+        if (closed.length) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${drop ? i18n.tn(closed.length, '{list} was discarded', '{list} were discarded', { list: closed.map((t) => `T${t.id}`).join(', ') }) : i18n.tn(closed.length, '{list} was verified', '{list} were verified', { list: closed.map((t) => `T${t.id}`).join(', ') })}${why ? `: ${clip(why, 160)}` : ''}` }); h._changed(leadThread); }
         const missing = ids.filter((id) => !closed.some((t) => t.id === id) && !this.ledger.task(team.id, id));
         if (missing.length) complain(`No hay ninguna tarea ${missing.map((id) => `T${id}`).join(', ')} en el tablero.`);
         return;
@@ -3548,7 +3602,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         if (!ids.length) { complain(`Di qué tarea ${o.type === 'pausar' ? 'pausas' : 'reanudas'}: <relevo:${o.type} tarea="12">${o.type === 'pausar' ? 'por qué' : 'desde dónde sigue'}</relevo:${o.type}>.`); return; }
         const why = ONLY_IDS.test(o.body) ? '' : o.body.trim();
         const done = o.type === 'pausar' ? this.pauseTasks(team, ids, why, lead.name) : this.resumeTasks(team, ids, why, lead.name);
-        if (done.length) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${done.map((t) => `T${t.id}`).join(', ')} ${o.type === 'pausar' ? 'pausada' : 'reanudada'}${done.length > 1 ? 's' : ''}${why ? `: ${clip(why.replace(/\s+/g, ' '), 160)}` : ''}` }); h._changed(leadThread); }
+        if (done.length) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${o.type === 'pausar' ? i18n.tn(done.length, '{list} was paused', '{list} were paused', { list: done.map((t) => `T${t.id}`).join(', ') }) : i18n.tn(done.length, '{list} was resumed', '{list} were resumed', { list: done.map((t) => `T${t.id}`).join(', ') })}${why ? `: ${clip(why.replace(/\s+/g, ' '), 160)}` : ''}` }); h._changed(leadThread); }
         const missing = ids.filter((id) => !done.some((t) => t.id === id));
         if (missing.length) complain(missing.map((id) => { const t = this.ledger.task(team.id, id); return !t ? `No hay ninguna tarea T${id} en el tablero.` : `T${id} está ${t.state}: ${o.type === 'pausar' ? 'solo se pausa una tarea pendiente, en curso o bloqueada' : 'solo se reanuda una tarea pausada'}.`; }).join(' '));
         return;
@@ -3557,14 +3611,14 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         if (!o.body) return;
         try {
           this.askAuditor(team, o.body, lead.name);
-          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Consulta al auditor: ${clip(o.body.replace(/\s+/g, ' '), 160)}` });
+          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Question to the auditor: {text}', { text: clip(o.body.replace(/\s+/g, ' '), 160) }) });
           h._changed(leadThread);
         } catch (e) { complain(`No se ha podido consultar al auditor: ${e.message}.`); }
         return;
       }
       case 'registro': {
         const e = this.addLog(team, 'registro', o.body, lead.name);
-        if (e) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Registro: ${clip(o.body.replace(/\s+/g, ' '), 200)}` }); h._changed(leadThread); }
+        if (e) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Log: {text}', { text: clip(o.body.replace(/\s+/g, ' '), 200) }) }); h._changed(leadThread); }
         return;
       }
       case 'periodica': {
@@ -3587,7 +3641,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         const on = o.type === 'fijar';
         const ids = decisionIds(o.body || o.to);
         const changed = this.pinDecisions(team, ids.join(','), on);
-        if (changed.length) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Decisión ${on ? 'fijada' : 'soltada'}: ${changed.map((d) => `#${d.id}`).join(', ')}` }); h._changed(leadThread); }
+        if (changed.length) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: on ? i18n.t('Decision pinned: {list}', { list: changed.map((d) => `#${d.id}`).join(', ') }) : i18n.t('Decision unpinned: {list}', { list: changed.map((d) => `#${d.id}`).join(', ') }) }); h._changed(leadThread); }
         if (!on) return;
         const tag = (list) => list.map((id) => `#${id}`).join(', ');
         const missing = ids.filter((id) => !(team.decisions ?? []).some((d) => d.id === id));
@@ -3598,8 +3652,8 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       }
       case 'fin': {
         team.status = 'done';
-        this._attention(leadThread, 'fin', o.body || 'Objetivo cumplido');
-        h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `Equipo: objetivo cumplido${o.body ? ` · ${clip(o.body.replace(/\s+/g, ' '), 200)}` : ''}` });
+        this._attention(leadThread, 'fin', o.body || i18n.t('Goal met'));
+        h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${i18n.t('Team: goal met')}${o.body ? ` · ${clip(o.body.replace(/\s+/g, ' '), 200)}` : ''}` });
         h._changed(leadThread);
         h._broadcastSnapshot();
         return;
@@ -3630,7 +3684,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       return this._bounce(team, member, text, from);
     }
     // No pause for «too many messages without you»: a team working through the night is the point. Your brakes
-    // are the daily budget and the Pausar button.
+    // are the daily budget and the Pause button.
     if (team.status === 'paused' && !resumed) { this._hold(team, member, text, from); return 'held'; }
     const t = h.threads.get(member.threadId);
     if (!t) return 'gone';
@@ -3678,7 +3732,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       const awaited = !r.waitingFor?.length || r.waitingFor.includes(from.name);
       if (member.role === 'orchestrator' && r.waitingTimer && !r.approvals.size && (awaited || pressing)) {
         r.waitingTimer = false;
-        r.statusLine = `Llega un mensaje de ${from.name}: deja de esperar…`;
+        r.statusLine = i18n.t('A message from {name} arrives: it stops waiting…', { name: from.name });
         h.agents.get(t.id)?.interrupt();
       }
       h._changed(t);
@@ -3697,7 +3751,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     team.held.push({ id: h._uuid(), toThread: member.threadId, text, from, at: Date.now() / 1000 });
     const lead = this._lead(team);
     if (lead && from.role === 'orchestrator') {
-      h._append(lead, { id: h._uuid(), kind: 'notice', text: `Retenido (equipo en pausa): tu mensaje para ${member.name}. El usuario decide si se envía.` });
+      h._append(lead, { id: h._uuid(), kind: 'notice', text: i18n.t("Held (team paused): the orchestrator's message for {name}. The user decides whether it is sent.", { name: member.name }) });
       h._changed(lead);
     }
     h._saveState();
@@ -3717,7 +3771,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
   /** The guard for every agent of the team (on, off, or null: as in the host's settings). */
   setGuard(teamId, on) {
     const team = this.byId(teamId);
-    if (!team) throw new Error('Equipo desconocido');
+    if (!team) throw new Error(i18n.t('Unknown team'));
     for (const m of team.members) { const t = this.host.threads.get(m.threadId); if (t) this.host.setGuard(t, on); }
     team.guard = on === null || on === undefined ? null : !!on;
     this.host._saveState();
@@ -3729,9 +3783,9 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
   reviewHeld(teamId, id, action) {
     const h = this.host;
     const team = this.byId(teamId);
-    if (!team) throw new Error('Equipo desconocido');
+    if (!team) throw new Error(i18n.t('Unknown team'));
     const picked = id === '*' ? [...team.held] : team.held.filter((d) => (d.id ?? '') === id);
-    if (!picked.length) throw new Error('Ese mensaje ya no está retenido');
+    if (!picked.length) throw new Error(i18n.t('That message is no longer held'));
     team.held = team.held.filter((d) => !picked.includes(d));
     const dropped = [];
     for (const d of picked) {
@@ -3761,12 +3815,12 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       const prev = member.parked;
       const old = prev?.outId && team.outbox?.find((x) => x.id === prev.outId);
       if (old) { old.result = 'replaced'; old.shown = false; }
-      if (prev) this._dropParkedTask(team, prev, 'sustituida por otra orden antes de entregarse');
+      if (prev) this._dropParkedTask(team, prev, i18n.t('replaced by another order before it was delivered'));
       member.parked = { text, from, label: from.label ?? null, at: Date.now() / 1000, offered: false };
       const mt = h.threads.get(member.threadId);
       if (mt) h._changed(mt); // its chat shows the pending order, to send it now if you want
       if (lead) {
-        h._append(lead, { id: h._uuid(), kind: 'notice', text: `Pendiente para ${member.name} (está a mitad de un turno): se le entrega cuando termine, salvo que al leer su informe le des otra orden` });
+        h._append(lead, { id: h._uuid(), kind: 'notice', text: i18n.t('Pending for {name} (it is in the middle of a turn): it gets it when it finishes, unless the orchestrator gives it another order on reading its report', { name: member.name }) });
         h._changed(lead);
       }
       h._saveState();
@@ -3775,7 +3829,9 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     const what = clip(text.replace(/\s+/g, ' '), 140);
     team.notes = [...(team.notes ?? []), `No entregado a ${member.name}, que estaba a mitad de un turno: «${what}». No se le entregará solo: cuando llegue su informe, vuelve a dárselo si sigue valiendo (o usa urgente si no podía esperar).`].slice(-6);
     if (lead) {
-      h._append(lead, { id: h._uuid(), kind: 'notice', text: `No entregado a ${member.name} (está a mitad de un turno): ${from.role === 'researcher' ? 'el informe del Investigador' : 'tu mensaje'} no le llega solo; dáselo de nuevo tras su informe` });
+      h._append(lead, { id: h._uuid(), kind: 'notice', text: from.role === 'researcher'
+        ? i18n.t("Not delivered to {name} (it is in the middle of a turn): the researcher's report does not reach it by itself; it has to be given to it again after its report", { name: member.name })
+        : i18n.t('Not delivered to {name} (it is in the middle of a turn): the message does not reach it by itself; it has to be given to it again after its report', { name: member.name }) });
       h._changed(lead);
     }
     h._saveState();
@@ -3793,7 +3849,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       if (sent.some((x) => x.to === m.name && x.result !== 'parked' && ['tarea', 'urgente', 'investigar', 'respuesta'].includes(x.type))) {
         const e = team.outbox?.find((x) => x.id === m.parked.outId);
         if (e) { e.result = 'dropped'; e.shown = false; }
-        this._dropParkedTask(team, m.parked, 'sustituida por otra orden antes de entregarse');
+        this._dropParkedTask(team, m.parked, i18n.t('replaced by another order before it was delivered'));
         m.parked = null;
         const pt = this.host.threads.get(m.threadId);
         if (pt) this.host._changed(pt);
@@ -3809,7 +3865,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     const team = this.of(thread);
     const m = this.memberOf(thread);
     const p = m?.parked;
-    if (!team || !p) throw new Error('Ya no hay ninguna orden pendiente para este agente');
+    if (!team || !p) throw new Error(i18n.t('There is no pending order for this agent any more'));
     const h = this.host;
     m.parked = null;
     const e = team.outbox?.find((x) => x.id === p.outId);
@@ -3823,11 +3879,11 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       team.notes = [...(team.notes ?? []), `El usuario ha entregado ya a ${m.name} tu orden pendiente («${what}»), interrumpiendo lo que hacía: no se la repitas.`].slice(-6);
     } else {
       if (e) { e.result = 'dropped'; e.shown = false; }
-      this._dropParkedTask(team, p, 'descartada por el usuario antes de entregarse');
+      this._dropParkedTask(team, p, i18n.t('discarded by the user before it was delivered'));
       team.notes = [...(team.notes ?? []), `El usuario ha descartado tu orden pendiente para ${m.name} («${what}»): no se le entregará.`].slice(-6);
     }
     const lead = this._lead(team);
-    if (lead) { h._append(lead, { id: h._uuid(), kind: 'notice', text: `${action === 'send' ? 'Enviada ya' : 'Descartada'} por ti la orden pendiente para ${m.name}` }); h._changed(lead); }
+    if (lead) { h._append(lead, { id: h._uuid(), kind: 'notice', text: action === 'send' ? i18n.t('You have sent the pending order for {name} now', { name: m.name }) : i18n.t('You have discarded the pending order for {name}', { name: m.name }) }); h._changed(lead); }
     h._changed(thread);
     h._saveState();
     return {};
@@ -3845,7 +3901,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     if ((res === 'sent' || res === 'queued') && ['tarea', 'urgente'].includes(p.label)) this._setTask(m, 'en curso', clip(p.text.replace(/\s+/g, ' '), 140));
     const tid = taskIdOf(p);
     if (tid && (res === 'sent' || res === 'queued')) { m.taskId = tid; this.ledger.updateTask(team.id, tid, { state: 'en curso' }); this._boardChanged(team); }
-    this.host.log?.(`equipo: orden pendiente → ${m.name}: ${res}`);
+    this.host.log?.(i18n.t('team: pending order → {to}: {result}', { to: m.name, result: res }));
   }
 
   /** Adds a message to the one already waiting for a member. */
@@ -3857,7 +3913,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     waiting.merged = true;
     waiting.text += `\n\n${header}\n${text}`;
     waiting.prompt += `\n\n${prompt}`;
-    waiting.from = { name: 'Equipo', role: 'team', label: 'varios mensajes' };
+    waiting.from = { name: i18n.tc('sender', 'Team'), role: 'team', label: 'varios mensajes' };
   }
 
   /** «Ejecutor 1 trabajando, con 2 mensajes tuyos sin entregar · Ejecutor 2 libre · …» */

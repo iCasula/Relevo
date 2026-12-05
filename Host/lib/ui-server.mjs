@@ -7,6 +7,7 @@ import path from 'node:path';
 import http from 'node:http';
 import crypto from 'node:crypto';
 import { acceptHTTPUpgrade } from './transport.mjs';
+import { t } from './i18n.mjs';
 
 const TYPES = {
   '.html': 'text/html; charset=utf-8', '.css': 'text/css; charset=utf-8', '.mjs': 'text/javascript; charset=utf-8',
@@ -55,7 +56,7 @@ export function startUIServer({ port, dataDir, uiDir, gateway, log = () => {} })
     if (!cookieOK(req)) {
       res.writeHead(403, { 'Content-Type': 'text/html; charset=utf-8' })
         .end('<!doctype html><meta charset="utf-8"><title>Relevo</title><body style="font:15px system-ui;padding:40px">'
-          + 'Abre Relevo desde su acceso directo, o con <code>relevo-host app</code>.</body>');
+          + `${t('Open Relevo from its shortcut, or with <code>relevo-host app</code>.')}</body>`);
       return;
     }
     const name = url.pathname === '/' ? 'index.html' : url.pathname.slice(1);

@@ -1,5 +1,8 @@
 // Token and cost statistics from the turns stored in the threads (each closing item carries its `usage`):
-// per model and subscription, per day and per thread, over a period. The Mac's «Consumo» window in small.
+// per model and subscription, per day and per thread, over a period. The Mac's «Usage» window in small.
+
+// `t` is a thread in this file: the translation functions are used as i18n.t().
+import * as i18n from './i18n.mjs';
 
 const DAY = 86_400;
 
@@ -25,7 +28,7 @@ export function usageReport(threads, accountsById, { days = 30 } = {}) {
         e.turns++; e.tokens += u.tokens ?? 0; e.cost += cost;
         map.set(k, e);
       };
-      add(byModel, key, { accountId: account?.id ?? null, accountName: account?.name ?? 'Suscripción eliminada', model: item.model ?? 'default', kind: account?.kind ?? null });
+      add(byModel, key, { accountId: account?.id ?? null, accountName: account?.name ?? i18n.t('Deleted subscription'), model: item.model ?? 'default', kind: account?.kind ?? null });
       add(byDay, dayKey(item.date), { day: dayKey(item.date), byProvider: {} });
       const day = byDay.get(dayKey(item.date));
       const kind = account?.kind ?? 'other';
