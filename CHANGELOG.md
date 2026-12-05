@@ -4,6 +4,14 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.83 — 2026-12-05
+
+### Fixed
+
+- **A warning from git is not an uncommitted change.** Relevo read what git writes to stderr as part of the
+  list of changed files, so a warning (a malformed `safe.directory` in the global git config, for one) made a
+  clean worktree look like it had a change, and integrating its task was refused.
+
 ## 0.7.82 — 2026-12-05
 
 ### Added

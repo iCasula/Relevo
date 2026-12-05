@@ -536,7 +536,8 @@ export async function dirtyCount(dir) {
  */
 export async function leftovers(dir) {
   if (!dir || !fs.existsSync(dir)) return { dirty: 0, ignored: [] };
-  const r = await gitAsync(dir, ['status', '--porcelain', '--ignored'], 5 * 60_000);
+  // Only stdout is the list: a warning git writes to stderr (a malformed safe.directory, say) is not a changed file.
+  const r = await gitA(dir, ['status', '--porcelain', '--ignored'], { timeout: 5 * 60_000 });
   if (!r.ok) return { dirty: null, ignored: [] };
   const lines = r.out.split('\n').filter(Boolean);
   return { dirty: lines.filter((l) => !l.startsWith('!! ')).length, ignored: lines.filter((l) => l.startsWith('!! ')).map((l) => l.slice(3)) };

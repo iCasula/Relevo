@@ -9,8 +9,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawnSync } from 'node:child_process';
 import { Teams, taskOfRef, keptRef } from '../lib/team.mjs';
+import * as gitops from '../lib/gitops.mjs';
 
 Object.assign(process.env, { GIT_AUTHOR_NAME: 'Test', GIT_AUTHOR_EMAIL: 't@example.invalid', GIT_COMMITTER_NAME: 'Test', GIT_COMMITTER_EMAIL: 't@example.invalid' });
 
@@ -104,6 +105,30 @@ test('<relevo:integrar tarea="1"/> merges the task branch into main and takes it
   assert.deepEqual(branches(dir), ['main']);
   assert.equal(fs.existsSync(wt), false);
   assert.match(teams.searchText(team, 't1-gc'), /integrada en main/);
+});
+
+test('a warning git writes is not an uncommitted change (TORRE, 5-dic: a malformed safe.directory held back two integrations)', async () => {
+  const dir = repo();
+  const { teams, team, task } = stand(dir);
+  task('implementa el GC');
+  const wt = taskWorktree(dir, 't1-gc', 1);
+  const config = path.join(dir, '..', `${path.basename(dir)}-gitconfig`);
+  fs.writeFileSync(config, "[safe]\n\tdirectory = '*'\n\tdirectory = *\n");
+  // Git reads safe.directory only for a repository someone else owns; its test switch makes it read it here.
+  const env = { GIT_CONFIG_GLOBAL: config, GIT_TEST_ASSUME_DIFFERENT_OWNER: '1' };
+  const saved = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  try {
+    assert.match(spawnSync('git', ['status', '--porcelain'], { cwd: wt, encoding: 'utf8' }).stderr, /safe\.directory/, 'git warns');
+    assert.deepEqual(await gitops.leftovers(wt), { dirty: 0, ignored: [] });
+    fs.writeFileSync(path.join(wt, 'a.txt'), 'cambiado\n');
+    assert.equal(await gitops.dirtyCount(wt), 1, 'a real change still counts');
+    git(wt, 'commit', '-qam', 'más');
+    assert.match(await teams.integrateTask(team, 1), /Integrado: la rama t1-gc de T1 \(2 commits\) está fusionada en main/);
+  } finally {
+    for (const [k, v] of Object.entries(saved)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
+  }
+  assert.deepEqual(branches(dir), ['main']);
 });
 
 test('out of hand: one without a task, two for one task, more worktrees than executors; you take one away from the board', async () => {
