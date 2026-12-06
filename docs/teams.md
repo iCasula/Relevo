@@ -44,7 +44,7 @@ language the apps are shown in:
 
 | Tag | Meaning |
 |---|---|
-| `<relevo:tarea para="…">` | Give a task to an executor (optionally in a fresh session after its handoff note, `sesion="nueva"`, or a clean one at once, `sesion="limpia"`, or with a reasoning level) |
+| `<relevo:tarea para="…">` | Give a task to an executor (optionally in a fresh session after its handoff note, `sesion="nueva"`, a clean one at once, `sesion="limpia"`, or the same session as it is, `sesion="sigue"`; or with a reasoning level) |
 | `<relevo:urgente para="…">` | Interrupt what an agent is doing |
 | `<relevo:investigar>` | Ask the researcher |
 | `<relevo:pregunta>` / `<relevo:respuesta para="…">` | A question to the orchestrator, and its answer |
@@ -93,6 +93,11 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
   `AGY_CLI_AUTO_COMPACT_OVERRIDE` in the host's environment changes);
 - lets the orchestrator start a task in a clean session (`sesion="limpia"`): no note and no summary, just the
   team's memory and the task, for work that doesn't need what the agent had in mind;
+- starts a new task light: when an executor or the researcher gets one once its last task is done, with 60 k
+  tokens of context or more, its agent compacts that context first (one call; a summary of what it did stays), or
+  writes its handoff note and starts the task in a fresh session where it can't compact. Otherwise every call of
+  the new task would reread the old one. Not for an urgent task, an agent on an API key, or a task the
+  orchestrator gives with `sesion="sigue"`, to go on with what the agent has in mind;
 - carries on after a host restart or an update without losing queued messages.
 
 ## Permissions and safety

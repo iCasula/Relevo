@@ -111,7 +111,9 @@ arrives.
   handed over. Otherwise, or if the context is still too big right after one, the agent writes its own handoff
   note and continues in a fresh session, whose trace file holds only the session that ended and names the one
   before. With `renewIdle` on, an idle agent does it shortly before its provider's prompt cache expires (five
-  minutes; an hour for Claude Code with a subscription).
+  minutes; an hour for Claude Code with a subscription). A team member does it too when it gets a new task once
+  its last one is done, with 60 k tokens of context or more (see [teams](teams.md)). After a compaction Relevo
+  starts, a team member's next message brings the team's instructions again: the summary may not keep them.
 - **A clean session** («Start a new session», or a model chosen «in a new session») starts over with nothing
   handed over: no note, no summary, no trace. What was said stays in the thread for you, and no agent is told of
   it again.

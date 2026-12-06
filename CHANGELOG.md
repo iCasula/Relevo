@@ -4,6 +4,19 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.89 — 2026-12-06
+
+### Changed
+
+- **A team member starts a new task light.** When an executor or the researcher gets a task once its last one is
+  done, with 60 k tokens of context or more, its agent compacts that context first (one call, and a summary of
+  what it did stays), or writes its handoff note and starts the task in a fresh session where it can't compact.
+  Every model call of a task rereads the whole session: on one host an Antigravity executor carried 85 k tokens
+  into a task of about 45 calls, some 4 M of its 6.9 M tokens. Not for an urgent task or an agent on an API key;
+  the orchestrator keeps the session as it is with `sesion="sigue"`.
+- **Executors and the researcher are told to keep their sessions small:** each step rereads everything, so they
+  filter what commands print and read only the parts of files and pages they need.
+
 ## 0.7.88 — 2026-12-06
 
 ### Added

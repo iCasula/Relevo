@@ -1372,6 +1372,50 @@ test('«Avisos»: each push goes out only if its switch is on; what asks you and
   assert.deepEqual(host.settings.notify, { ...NOTIFY_DEFAULTS, hito: true });
 });
 
+test('a new task once the last one is done starts light: compacted first, or a handoff note where it can\'t compact', () => {
+  const { teams, team, lead, exec } = stand();
+  teams._deliver = Teams.prototype._deliver;
+  const rts = new Map();
+  const rt = (t) => { if (!rts.has(t.id)) rts.set(t.id, { isRunning: false, approvals: new Map(), backgroundTasks: [], context: { used: 85_000, window: null } }); return rts.get(t.id); };
+  const started = [], compacted = [];
+  let canCompact = true;
+  const accounts = new Map([['gem', { kind: 'gemini' }], ['key', { kind: 'api:custom', usesAPIKey: true }]]);
+  Object.assign(teams.host, {
+    _rt: rt, _renewLimit: () => 400_000, agents: new Map(), accountsById: accounts, _switchSoon: () => false,
+    _startTurn: (t, text, x, meta) => { started.push({ t: t.id, label: meta?.from?.label }); rt(t).isRunning = true; },
+    _compact: (t, why) => { if (!canCompact) return false; compacted.push(why); rt(t).isRunning = true; rt(t).compacting = { at: 0 }; return true; },
+  });
+  const E = teams.host.threads.get('E');
+  E.sessionId = 'agy-conv-1';
+  E.accountId = 'gem';
+  const give = (attrs = {}, type = 'tarea') => teams._order(team, lead, { type, to: 'Ejecutor 1', body: `tarea ${started.length}`, attrs: { hito: '2', ...attrs } });
+  const finish = () => { teams.ledger.updateTask('T1', exec.taskId, { state: 'hecha' }); rts.clear(); started.length = 0; compacted.length = 0; E.queued.length = 0; E.teamPrimed = true; };
+  rt(E).context = { used: 10_000, window: null };
+  give(); // its first task, in a small session
+  assert.deepEqual(compacted, []);
+  finish();
+  give();
+  assert.equal(compacted.length, 1);
+  assert.match(compacted[0], /Tarea nueva con la anterior ya terminada y 85 k tokens de contexto/);
+  assert.equal(E.teamPrimed, false, 'the summary may keep little of the team\'s instructions: its task brings them again');
+  assert.equal(started.length, 0, 'the task waits for the compaction');
+  assert.equal(E.queued.length, 1);
+  assert.match(E.queued[0].prompt, /tarea 0/);
+  // The orchestrator keeps it as it is with sesion="sigue"; an urgent task steps into what it does.
+  finish(); give({ sesion: 'sigue' }); assert.deepEqual(compacted, []);
+  finish(); give({}, 'urgente'); assert.deepEqual(compacted, []);
+  // Its last task still going (or waiting on a build): the new one may need what it has in its head.
+  teams.ledger.updateTask('T1', exec.taskId, { state: 'en curso' }); rts.clear(); started.length = 0;
+  give(); assert.deepEqual(compacted, []);
+  // A small session; an agent on an API key (a local model spends no quota).
+  finish(); rt(E).context = { used: 40_000, window: null }; give(); assert.deepEqual(compacted, []);
+  finish(); E.accountId = 'key'; give(); assert.deepEqual(compacted, []);
+  // An agent that can't compact (or did a few minutes ago): its handoff note first, then the task in a fresh session.
+  finish(); E.accountId = 'gem'; canCompact = false; give();
+  assert.equal(started[0]?.label, 'traspaso');
+  assert.equal(exec.noteRequested, true);
+});
+
 test('sesion="limpia": no handoff note, a clean session at once with the team\'s memory and the task, not the task twice', () => {
   const { teams, team, lead, exec } = stand();
   teams._deliver = Teams.prototype._deliver;

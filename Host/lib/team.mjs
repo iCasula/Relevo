@@ -492,7 +492,7 @@ ${roster}
 
 Para dar órdenes, escríbelas tal cual en tu respuesta (fuera de bloques de código); Relevo las entrega:
 <relevo:tarea para="${executors[0]?.name ?? 'Ejecutor 1'}" hito="N">qué hacer, criterio de terminado, ficheros o pistas</relevo:tarea>
-  Añade sesion="nueva" cuando la tarea no necesita lo que ese ejecutor tiene en la cabeza (otro tema, o lo anterior ya cerrado y registrado): escribe su nota de traspaso y empieza la tarea en una sesión nueva. Si tampoco le hace falta esa nota (la tarea se explica sola y lo anterior ya está en el registro, las decisiones o el código), usa sesion="limpia": empieza al momento, sin nota ni resumen, solo con la memoria del equipo y la tarea; es lo que menos cuota gasta. Cada comando de un agente vuelve a leer toda su sesión, así que una sesión de 300 k gasta mucha más cuota que una nueva; el estado del equipo te dice el tamaño de la de cada uno. Sin sesion= sigue en la misma, para continuar lo que tenía a medias.
+  Añade sesion="nueva" cuando la tarea no necesita lo que ese ejecutor tiene en la cabeza (otro tema, o lo anterior ya cerrado y registrado): escribe su nota de traspaso y empieza la tarea en una sesión nueva. Si tampoco le hace falta esa nota (la tarea se explica sola y lo anterior ya está en el registro, las decisiones o el código), usa sesion="limpia": empieza al momento, sin nota ni resumen, solo con la memoria del equipo y la tarea; es lo que menos cuota gasta. Cada comando de un agente vuelve a leer toda su sesión, así que una sesión de 300 k gasta mucha más cuota que una nueva; el estado del equipo te dice el tamaño de la de cada uno. Sin sesion=, si ya terminó su tarea anterior y su sesión pasa de ${RENEW_FOR_TASK_MIN / 1000} k, Relevo la compacta antes de darle la nueva (le queda un resumen de lo que hizo); con sesion="sigue" sigue tal cual, para continuar lo que tenía a medias o apoyarse en los detalles de la tarea anterior.
 ${taskEffortCap(team) !== 'off' ? `  Añade esfuerzo="bajo|medio|alto${EFFORT_ORDER.indexOf(taskEffortCap(team)) >= EFFORT_ORDER.indexOf('xhigh') ? '|muy alto' : ''}${taskEffortCap(team) === 'max' ? '|máximo' : ''}" para que el ejecutor haga esa tarea con ese razonamiento (el usuario permite hasta ${EFFORT_ES[taskEffortCap(team)]}); al terminarla vuelve al suyo (el de la lista del equipo). Más esfuerzo gasta bastante más cuota: bajo para lo mecánico (compilar, mover, renombrar, aplicar un cambio ya decidido), alto solo para diagnósticos o diseños difíciles. Sin esfuerzo=, usa el suyo.\n` : ''}${researcher ? `<relevo:investigar para="${executors[0]?.name ?? 'Ejecutor 1'}">qué averiguar y para qué</relevo:investigar>  (para= es opcional: a quién más le llega el informe)\n` : ''}<relevo:respuesta para="${executors[0]?.name ?? 'Ejecutor 1'}">respuesta a su duda o cómo desbloquearse</relevo:respuesta>
 <relevo:integrar tarea="12"/>  fusiona en la rama principal la rama de la tarea T12 y retira su rama y su worktree (lo hace Relevo, sin que tú toques git). Antes comprueba que el trabajo está bien.
 ${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:fin>resumen para el usuario</relevo:fin>  cuando el objetivo esté cumplido y revisado.
@@ -547,6 +547,7 @@ Tu trabajo es averiguar, no implementar: no modifiques ficheros del proyecto.
 - Después de la conclusión, solo lo que hace falta para actuar: la evidencia con fichero:línea o enlace, qué hacer en pasos concretos y los riesgos; si recomiendas algo externo, su licencia y lo maduro que está. Apunta a unos 2.500 caracteres y pásate solo si un hallazgo lo exige. Sin títulos, tablas ni volcados de código.
 - Si la petición no está clara, termina con <relevo:pregunta>tu duda</relevo:pregunta>.
 - Relevo guarda cada informe en la biblioteca del equipo con su línea de conclusión: no repitas lo ya investigado, amplíalo.
+- Cada paso vuelve a leer toda tu sesión: de las páginas y los ficheros lee solo las partes que te hagan falta, y filtra la salida de los comandos.
 - Cada mensaje del equipo trae al final el estado de los demás (quién trabaja, quién está libre, BLOQUEADO o SIN CUOTA).
 ${notesOf(member)}${decisionsBlock(team)}${findingsBlock(team)}${taskLine}${carried}</relevo_equipo>
 
@@ -562,6 +563,7 @@ ${roster}
 - Si dejas algo en segundo plano (una compilación, un emulador) y terminas el turno para esperarlo, no hace falta que informes: Relevo lo sabe y el orquestador no te escribirá hasta que acabes.
 - Si te bloqueas o necesitas una decisión, termina tu respuesta con <relevo:pregunta>tu duda concreta</relevo:pregunta> y espera la respuesta.${researcher ? ` Si llevas dos intentos fallidos con el mismo problema, pregunta: el ${researcher.name} puede buscar soluciones que ya existan.` : ''}
 - Otros agentes pueden estar trabajando en el mismo proyecto: toca solo lo que te pidan.
+- Cada paso vuelve a leer toda tu sesión, así que lo que entra en ella se paga otra vez en cada paso siguiente: pide a los comandos solo lo que necesitas (filtra con Select-String o grep, -First/-Last, head o tail; nada de listados recursivos enteros ni logs completos) y lee de los ficheros solo las partes que te hagan falta.
 - No crees documentos de estado, seguimiento ni informes en el repositorio salvo que tu tarea lo pida: tu informe final llega al orquestador y Relevo lo guarda. Tampoco un README ni un informe largo por tarea (docs/reports/…): la evidencia es el commit, los números de tu informe y, si hace falta, un script de prueba que se pueda repetir. La carpeta ${DECISIONS_DIR}/ es de Relevo: no escribas en ella (salvo tus worktrees en ${DECISIONS_DIR}/worktrees); ${DECISIONS_DIR}/${INBOX} es el buzón del usuario. Al orquestador le hablas con tu informe o con <relevo:pregunta>.
 - Si tu tarea lo necesita, puedes trabajar en una rama o un worktree propios: uno por tarea y con su número en el nombre (t12-audio, o con prefijo: e1/t12-audio), p. ej. \`git worktree add .relevo/worktrees/t12-audio -b t12-audio\` desde la carpeta del proyecto (.relevo no entra en git). Créala desde la rama donde se integra el trabajo del equipo (integration/… si existe; si no, la principal), nunca desde la rama de otra tarea: lo que hereda de ella no es tuyo y tu trabajo no se podría integrar por separado. Si lo que necesitas está en una rama sin integrar, dilo en tu informe para que la integren antes. Haz commits en ella y di en tu informe la rama y si queda lista para integrar. No la borres ni la fusiones tú salvo que te lo pidan: al cerrarse la tarea con todo integrado, Relevo retira la rama y el worktree. Nada de ramas ni worktrees sin número de tarea.
 - Cada mensaje del equipo trae al final el estado de los demás (trabajando, en segundo plano, libre, BLOQUEADO esperando al usuario, SIN CUOTA y cuándo retoma): no esperes una respuesta de quien no puede darla; dilo en tu informe.
@@ -2216,18 +2218,48 @@ export class Teams {
     // Its own compaction where it has one (Host._compact): no note turn and nothing handed over. Not for a new task
     // in a fresh session, nor when you asked for a renewal.
     const k = Math.round((r.context?.used ?? 0) / 1000);
-    if (!forTask && !asked && h._compact?.(t, idle ? i18n.t('Idle for a few minutes with {k} k tokens of context, while the cache is warm', { k }) : i18n.t('The session is at {k} k tokens of context', { k }))) return true;
+    if (!forTask && !asked && h._compact?.(t, idle ? i18n.t('Idle for a few minutes with {k} k tokens of context, while the cache is warm', { k }) : i18n.t('The session is at {k} k tokens of context', { k }))) {
+      t.teamPrimed = false; // its next message brings the team's instructions again, which the summary may not keep
+      return true;
+    }
     t.renewWanted = false;
     member.noteRequested = true;
     member.renewedForTask = !!forTask;
     member.renewedByUser = asked;
     member.renewedIdle = idle;
-    h._append(t, { id: h._uuid(), kind: 'notice', text: forTask ? i18n.t('The orchestrator gives it a new task in a fresh session: first, the agent writes its handoff note') : asked ? i18n.t('You asked to renew the session: first, the agent writes its handoff note') : idle ? i18n.t('It has been idle for a few minutes with {k} k tokens of context: it is renewed now, while rereading it is still cheap; first, the agent writes its handoff note', { k: Math.round((r.context?.used ?? 0) / 1000) }) : i18n.t('Context almost full: before the session is renewed, the agent writes its handoff note') });
+    h._append(t, { id: h._uuid(), kind: 'notice', text: forTask === 'auto' ? i18n.t('A new task once the last one is done, with {k} k tokens of context: first, the agent writes its handoff note', { k }) : forTask ? i18n.t('The orchestrator gives it a new task in a fresh session: first, the agent writes its handoff note') : asked ? i18n.t('You asked to renew the session: first, the agent writes its handoff note') : idle ? i18n.t('It has been idle for a few minutes with {k} k tokens of context: it is renewed now, while rereading it is still cheap; first, the agent writes its handoff note', { k: Math.round((r.context?.used ?? 0) / 1000) }) : i18n.t('Context almost full: before the session is renewed, the agent writes its handoff note') });
     h._startTurn(t, i18n.t('Relevo is going to renew your session: write your handoff note.'), false, {
       from: { name: 'Relevo', role: 'relevo', label: 'traspaso' },
       prompt: `(Relevo va a renovar tu sesión ${forTask ? 'porque el orquestador te da una tarea nueva que empiezas en limpio' : asked ? 'porque el usuario lo ha pedido' : idle ? 'porque llevas unos minutos sin trabajar y tu contexto es grande: hacerlo ahora cuesta poco y tu próximo turno empezará ligero' : 'porque el contexto está casi lleno'}. Tu siguiente sesión NO recordará esta conversación: recibirá las decisiones y los hitos guardados, el estado del equipo, los últimos mensajes del usuario y ESTA nota.)\nEscribe ahora tu nota de traspaso: solo texto, sin usar herramientas${member.role === 'orchestrator' ? ' ni dar órdenes' : ''}, en menos de 40 líneas:\n1) Qué está ya comprobado y no hay que repetir (con fecha, commit o fichero).\n2) Qué estás esperando y de quién (del usuario, de cada agente).\n3) Qué tienes a medias y cuál es tu siguiente paso.\n4) Avisos: trampas, rutas, comandos o acuerdos con el usuario que no estén en las decisiones.\nNo repitas las decisiones ni los hitos ya guardados.`,
     });
     return true;
+  }
+
+  /**
+   * Whether a member's last task is done (reported done, closed or dropped; or it has none), so a new one
+   * doesn't need what it has in its head. The same task given again isn't a new one.
+   */
+  _lastTaskDone(team, member, newTaskId) {
+    if (member.taskId == null) return true;
+    if (member.taskId === newTaskId) return false;
+    const last = this.ledger.task(team.id, member.taskId);
+    return !last || ['hecha', 'verificada', 'descartada'].includes(last.state);
+  }
+
+  /**
+   * A new task once the last one is done, in a big session: its agent compacts it first where it can (one call,
+   * and a summary of what it did stays), else it writes its handoff note and the task starts a fresh session.
+   * Not on an API key: a local model spends no quota, and its compaction is slow and loses more.
+   */
+  _lighten(team, member, t, used) {
+    const h = this.host;
+    if (h.accountsById?.get(t.accountId)?.usesAPIKey) return false;
+    const k = Math.round(used / 1000);
+    if (h._compact?.(t, i18n.t('A new task once the last one is done, with {k} k tokens of context', { k }))) {
+      t.teamPrimed = false; // the summary may keep little of the team's instructions: the task brings them again
+      return true;
+    }
+    return this._maybeRefresh(team, member, t, 'auto');
   }
 
   /** The note is written (or there is none to wait for): the session starts over. */
@@ -3497,9 +3529,12 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         // Answers saved because it hadn't asked anything go with its next task.
         const notes = to.stash?.length ? `(Notas anteriores del ${lead.name}: ${to.stash.join(' · ')})\n\n` : '';
         const task = this._newTask(team, lead, to, o);
-        // sesion="nueva": a fresh session after its handoff note; sesion="limpia": a clean one at once, without it.
+        // sesion="nueva": a fresh session after its handoff note; sesion="limpia": a clean one at once, without it;
+        // sesion="sigue": the same session as it is. Without it, a task once the last one is done starts light
+        // (_deliver): not an urgent one, which steps into what the agent is doing.
         const sesion = String(o.attrs?.sesion ?? o.attrs?.['sesión'] ?? '').trim();
-        const renew = to.role === 'orchestrator' ? false : /^(limpia|clean)$/i.test(sesion) ? 'clean' : /^(nueva|new|fresca)$/i.test(sesion);
+        const renew = to.role === 'orchestrator' ? false : /^(limpia|clean)$/i.test(sesion) ? 'clean' : /^(nueva|new|fresca)$/i.test(sesion) ? true
+          : /^(sigue|misma|same|keep)$/i.test(sesion) || o.type === 'urgente' ? false : 'auto';
         // Its effort goes on before the task does (a task that starts now starts with it).
         const before = to.taskEffort ? { ...to.taskEffort } : null;
         const effortNote = this._taskEffort(team, to, o.attrs?.esfuerzo ?? o.attrs?.effort, task.id);
@@ -3527,7 +3562,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         const unseen = rt?.teamPrimed ? (team.findings ?? []).filter((f) => f.id > (researcher.findingsSeen ?? 0)) : [];
         const extra = unseen.length ? `\n\n(Investigado desde tu última consulta:\n${unseen.map(findingLine).join('\n')})` : '';
         const task = this._newTask(team, lead, researcher, o, 'investigar');
-        const res = this._deliver(team, researcher, `${o.body}${extra}`, { ...from, label: researcher.reportFor ? `investigación para ${researcher.reportFor}` : 'investigación', taskId: task.id, lead: this._taskHead(team, task) });
+        const res = this._deliver(team, researcher, `${o.body}${extra}`, { ...from, label: researcher.reportFor ? `investigación para ${researcher.reportFor}` : 'investigación', taskId: task.id, lead: this._taskHead(team, task), renew: 'auto' });
         if (res === 'sent' || res === 'queued') { researcher.findingsSeen = team.nextFinding ?? 0; this._setTask(researcher, 'en curso', clip(o.body.replace(/\s+/g, ' '), 140)); }
         this._taskDelivered(team, researcher, task, res);
         return this._sent(team, 'investigar', researcher, `T${task.id} ${o.body}`, res);
@@ -3835,6 +3870,10 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     // sesion="limpia": no note and no summary, just its new session with the team's memory and this task.
     if (from.renew === 'clean' && target && !midTurn && member.role !== 'orchestrator') {
       if (target.sessionId || target.handoffPending || target.catchUpFrom != null) h.cleanStart(target);
+    } else if (from.renew === 'auto') {
+      // A new task once its last one is done, with a big session: that context would go with every call of the
+      // task (an Antigravity executor carried 85 k into a task of 45 calls, 4 of its 6.9 M tokens).
+      if (target && !midTurn && member.role !== 'orchestrator' && used >= RENEW_FOR_TASK_MIN && this._lastTaskDone(team, member, from.taskId)) this._lighten(team, member, target, used);
     } else if (from.renew && target && !midTurn && member.role !== 'orchestrator' && worth) {
       this._maybeRefresh(team, member, target, true);
     }

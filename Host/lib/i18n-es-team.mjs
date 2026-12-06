@@ -196,6 +196,8 @@ export const ES_TEAM = {
 
   // A session renewed
   'The orchestrator gives it a new task in a fresh session: first, the agent writes its handoff note': 'El orquestador le da una tarea nueva en sesión nueva: antes, el agente escribe su nota de traspaso',
+  'A new task once the last one is done, with {k} k tokens of context': 'Tarea nueva con la anterior ya terminada y {k} k tokens de contexto',
+  'A new task once the last one is done, with {k} k tokens of context: first, the agent writes its handoff note': 'Tarea nueva con la anterior ya terminada y {k} k tokens de contexto: antes, el agente escribe su nota de traspaso',
   'You asked to renew the session: first, the agent writes its handoff note': 'Has pedido renovar la sesión: antes, el agente escribe su nota de traspaso',
   'It has been idle for a few minutes with {k} k tokens of context: it is renewed now, while rereading it is still cheap; first, the agent writes its handoff note': 'Lleva unos minutos en reposo con {k} k tokens de contexto: se renueva ahora, mientras releerlo aún es barato; antes, el agente escribe su nota de traspaso',
   'Context almost full: before the session is renewed, the agent writes its handoff note': 'Contexto casi lleno: antes de renovar la sesión, el agente escribe su nota de traspaso',
