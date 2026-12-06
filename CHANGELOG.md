@@ -4,6 +4,23 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.84 — 2026-12-06
+
+### Added
+
+- **The orchestrator keeps the plan tidy itself.** `<relevo:hito quitar="7,8">why</relevo:hito>` removes
+  milestones that no longer serve, with their sub-milestones, and writes what they said to the log; one with
+  open tasks under it stays until they are closed or moved. `<relevo:hito editar="7" padre="2">text</relevo:hito>`
+  rewrites a milestone or hangs it, with its sub-milestones, from another one (`padre="0"`: top level), within
+  the three levels. Before, it could only mark milestones reached, and asked you to remove the rest by hand.
+- **The orchestrator can rewrite the team's goal** with `<relevo:objetivo>…</relevo:objetivo>`, when you ask for
+  it or approve the text. Every goal change, also yours from the apps, keeps the previous goal in the log.
+
+### Fixed
+
+- **The Milestones tab of the team's memory opens again in the Mac app.** Since 0.7.76 it used a name it no
+  longer defined, so drawing it failed and clicking the tab did nothing while the other tabs worked.
+
 ## 0.7.83 — 2026-12-05
 
 ### Fixed

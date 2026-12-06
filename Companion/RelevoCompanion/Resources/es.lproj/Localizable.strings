@@ -39,6 +39,9 @@
 "Close" = "Cerrar";
 "Integrate %@" = "Integrar %@";
 "Sub-milestone of #%@" = "Subhito del #%@";
+"Removes %@" = "Quita %@";
+"Changes milestone #%@" = "Cambia el hito #%@";
+"Team goal" = "Objetivo del equipo";
 "Task" = "Tarea";
 "Urgent" = "Urgente";
 "Research" = "Investigar";

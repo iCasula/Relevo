@@ -851,6 +851,62 @@ test('a milestone marked by mistake goes back to pending, and a task given to th
   assert.match(delivered.at(-1).text, /No hay ninguna tarea T500/);
 });
 
+test('the orchestrator removes stale milestones, rewrites or moves one, and rewrites the goal; the old goes to the log', () => {
+  const { teams, team, lead, delivered, notices } = stand();
+  team.nextMilestone = 2;
+  team.milestones.push(
+    { id: 3, text: 'Plan viejo', done: false, at: 1 }, { id: 4, text: 'Noche: lote', done: false, at: 1, parent: 3 },
+    { id: 5, text: 'Relojes: subir CPU', done: false, at: 1, parent: 2 }, { id: 6, text: 'Plan nuevo', done: false, at: 1 },
+    { id: 7, text: 'Paso suelto', done: false, at: 1 }, { id: 8, text: 'Con tarea', done: false, at: 1 },
+  );
+  team.nextMilestone = 8;
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'algo en curso', attrs: { para: 'Ejecutor 1', hito: '8' } });
+  const [t1] = teams.ledger.tasks('T1');
+  assert.equal(t1.milestone, 8);
+
+  // Removed with its sub-milestones; the one with an open task stays, and the orchestrator is told why.
+  teams._order(team, lead, { type: 'hito', to: null, body: 'de un plan ya cerrado', attrs: { quitar: '3, 5, 8, 99' } });
+  assert.deepEqual(team.milestones.map((m) => m.id), [1, 2, 6, 7, 8]);
+  assert.ok(notices.some((n) => /Hitos quitados: #3, #4, #5/.test(n)));
+  assert.match(delivered.at(-1).text, /No he quitado el #8: tiene tareas abiertas \(T1\)[\s\S]*No hay ningún hito #99/);
+  const log = teams.ledger.search('T1', 'quitados', { kinds: ['registro'] });
+  assert.match(log[0].text, /Hitos quitados \(de un plan ya cerrado\): #3 Plan viejo · #4 Noche: lote · #5 Relojes: subir CPU/);
+
+  // Rewritten; moved under another with its text kept; back to the top; no cycles, no fourth level.
+  teams._order(team, lead, { type: 'hito', to: null, body: 'Paso suelto, ya concreto', attrs: { editar: '7' } });
+  assert.equal(team.milestones.find((m) => m.id === 7).text, 'Paso suelto, ya concreto');
+  teams._order(team, lead, { type: 'hito', to: null, body: '', attrs: { editar: '7', padre: '6' } });
+  assert.equal(team.milestones.find((m) => m.id === 7).parent, 6);
+  assert.equal(team.milestones.find((m) => m.id === 7).text, 'Paso suelto, ya concreto', 'no text: only moved');
+  assert.deepEqual(team.milestones.map((m) => m.id), [1, 2, 6, 7, 8], 'right after its new parent');
+  assert.ok(notices.some((n) => /Hito #7 cambiado \(bajo el #6\): Paso suelto, ya concreto/.test(n)));
+  teams._order(team, lead, { type: 'hito', to: null, body: '', attrs: { editar: '6', padre: '7' } });
+  assert.match(delivered.at(-1).text, /no puede colgar de sí mismo ni de uno de sus subhitos/);
+  teams._order(team, lead, { type: 'hito', to: null, body: 'Subpaso', attrs: { padre: '7' } });
+  const sub = team.milestones.find((m) => m.text === 'Subpaso');
+  teams._order(team, lead, { type: 'hito', to: null, body: '', attrs: { editar: '6', padre: '2' } });
+  assert.match(delivered.at(-1).text, /No caben más de 3 niveles/);
+  assert.equal(team.milestones.find((m) => m.id === 6).parent, undefined);
+  teams._order(team, lead, { type: 'hito', to: null, body: '', attrs: { editar: '7', padre: '0' } });
+  assert.equal(team.milestones.find((m) => m.id === 7).parent, undefined, 'padre="0": top level');
+  assert.equal(sub.parent, 7, 'its sub-milestones go with it');
+  assert.deepEqual(team.milestones.slice(-2).map((m) => m.id), [7, sub.id], 'at the end, with its own');
+  teams._order(team, lead, { type: 'hito', to: null, body: 'Menú', attrs: { editar: '7' } });
+  assert.match(delivered.at(-1).text, /Ya hay un hito con ese texto: el #1/);
+
+  // The goal: rewritten whole, the old one in the log, the decisions it names pinned.
+  teams.addDecision(team, 'usamos video_core como base', 'usuario');
+  const d = team.decisions.at(-1);
+  teams._order(team, lead, { type: 'objetivo', to: null, body: `60 fps estables.\n\nRumbo (decisión #${d.id}): video_core.` });
+  assert.equal(team.goal, `60 fps estables.\n\nRumbo (decisión #${d.id}): video_core.`);
+  assert.equal(d.pinned, true);
+  assert.ok(notices.some((n) => /Nuevo objetivo del equipo: 60 fps estables\./.test(n)));
+  assert.match(teams.ledger.search('T1', 'objetivo anterior', { kinds: ['registro'] })[0].text, /Objetivo cambiado\. El anterior: Objetivo \(decisiones #2\)/);
+  teams._order(team, lead, { type: 'objetivo', to: null, body: '' });
+  assert.match(delivered.at(-1).text, /Escribe el objetivo entero/);
+  assert.deepEqual(parseOrders('<relevo:objetivo>nuevo</relevo:objetivo> <relevo:hito quitar="3,4">viejos</relevo:hito>').map((o) => o.type), ['objetivo', 'hito']);
+});
+
 test('up to 24 decisions can be pinned', () => {
   const { teams, team } = stand();
   for (let i = 1; i <= 25; i++) teams.addDecision(team, `regla permanente número ${i} del equipo`, 'usuario');

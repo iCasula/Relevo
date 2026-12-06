@@ -720,6 +720,7 @@ const ORDER = {
   cerrar: ['Close', 'checkmark.circle', true], registro: ['Log', 'doc.text', true], buscar: ['Search', 'magnifyingglass', true],
   fijar: ['Pin', 'pin.fill', true], soltar: ['Unpin', 'pin', true],
   pausar: ['Pause', 'pause.circle', true], reanudar: ['Resume', 'play.circle', true], auditor: ['To the auditor', 'eye'],
+  objetivo: ['Team goal', 'largecircle.fill.circle', true],
 };
 /** The task, milestone or decision an order is about, for its folded row: «Close T81», «Sub-milestone of #7». */
 function orderLabel(x) {
@@ -728,6 +729,8 @@ function orderLabel(x) {
   if (x.type === 'integrar' && x.tarea) return `${t('Integrate')} T${x.tarea.replace(/^T/i, '')}`;
   if ((x.type === 'pausar' || x.type === 'reanudar') && x.tarea) return `${t(label)} T${x.tarea.replace(/^T/i, '')}`;
   if (x.type === 'hito' && x.tarea) return t('T{task} moves to another milestone', { task: x.tarea.replace(/^T/i, '') });
+  if (x.type === 'hito' && x.quitar) return t('Removes {list}', { list: String(x.quitar).match(/\d+/g)?.map((n) => `#${n}`).join(', ') ?? '' });
+  if (x.type === 'hito' && x.editar) return t('Changes milestone #{id}', { id: String(x.editar).match(/\d+/)?.[0] ?? '' });
   if (x.type === 'hito' && x.padre) return t('Sub-milestone of #{parent}', { parent: x.padre });
   if (x.type === 'hecho' && x.quitar) return t('Milestone pending again');
   if (x.type === 'pedir' && x.quitar) return t('No longer asks you');
@@ -745,7 +748,7 @@ const teamRoles = (hostId) => {
   const team = id && teamOf(hostId, id);
   return team ? new Map(team.members.map((m) => [m.name.toLowerCase(), m.role])) : null;
 };
-const ORDER_TAG = /<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/relevo:\1\s*>)/gi;
+const ORDER_TAG = /<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor|objetivo)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/relevo:\1\s*>)/gi;
 const ORDER_TO = /\b(?:para|de)\s*=\s*(?:["“']([^"”']+)["”']|([^\s"”'>/]+))/i;
 
 /** The reply cut into prose and orders, in order; tags inside code blocks stay text (as the host reads them). */
@@ -760,7 +763,7 @@ function orderSegments(text) {
     prose(m.index);
     const to = ORDER_TO.exec(m[2] ?? '');
     const attr = (name) => { const a = new RegExp(`\\b${name}\\s*=\\s*(?:["“']([^"”']+)["”']|([^\\s"”'>/]+))`, 'i').exec(m[2] ?? ''); return (a?.[1] ?? a?.[2])?.trim(); };
-    out.push({ type: m[1].toLowerCase().replace('ó', 'o'), to: (to?.[1] ?? to?.[2])?.trim(), body: (m[3] ?? '').trim(), tarea: attr('tarea'), estado: attr('estado'), padre: attr('padre'), hito: attr('hito'), quitar: attr('quitar') });
+    out.push({ type: m[1].toLowerCase().replace('ó', 'o'), to: (to?.[1] ?? to?.[2])?.trim(), body: (m[3] ?? '').trim(), tarea: attr('tarea'), estado: attr('estado'), padre: attr('padre'), hito: attr('hito'), quitar: attr('quitar'), editar: attr('editar') });
     cursor = m.index + m[0].length;
   }
   if (!out.some((x) => x.type)) return null;

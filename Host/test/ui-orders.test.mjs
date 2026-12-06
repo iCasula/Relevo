@@ -52,3 +52,10 @@ test('closing a task, marking a milestone and moving a task say which ones; an o
   assert.doesNotMatch(bare, /order-ref/);
   assert.match(text(bare), /Fijar 12/);
 });
+
+test('removing milestones, changing one and rewriting the goal fold to what they do', () => {
+  const t = text(replyHTML('<relevo:hito quitar="80, 81">plan de la noche cerrado</relevo:hito><relevo:hito editar="7" padre="91">Partida cargada</relevo:hito><relevo:objetivo>60 fps estables</relevo:objetivo>', 'm4', null, null, team));
+  assert.match(t, /Quita #80, #81 plan de la noche cerrado/);
+  assert.match(t, /Cambia el hito #7 Partida cargada/);
+  assert.match(t, /Objetivo del equipo 60 fps estables/);
+});

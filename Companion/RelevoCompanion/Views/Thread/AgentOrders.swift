@@ -13,6 +13,9 @@ struct AgentOrder: Hashable {
     var estado: String? = nil
     var padre: String? = nil
     var hito: String? = nil
+    /// The milestones it removes or the one it changes (quitar="80,81", editar="7").
+    var quitar: String? = nil
+    var editar: String? = nil
 
     /// The folded row's title: «Close T81», «Sub-milestone of #7», «Task → Executor 1 · #15».
     var title: String {
@@ -21,6 +24,10 @@ struct AgentOrder: Hashable {
         case "cerrar": return (isDrop ? String(localized: "Discard") : String(localized: "Close")) + (task.map { " \($0)" } ?? "")
         case "integrar" where task != nil: return String(localized: "Integrate \(task!)")
         case "pausar" where task != nil, "reanudar" where task != nil: return "\(label) \(task!)"
+        case "hito" where quitar != nil:
+            let list = quitar!.split(whereSeparator: { !$0.isNumber }).map { "#\($0)" }.joined(separator: ", ")
+            return String(localized: "Removes \(list)")
+        case "hito" where editar != nil: return String(localized: "Changes milestone #\(editar!.filter(\.isNumber))")
         case "hito" where padre != nil: return String(localized: "Sub-milestone of #\(padre!)")
         default: return label + (to.map { " → \($0)" } ?? "") + (type == "tarea" ? hito.map { " · #\($0)" } ?? "" : "")
         }
@@ -53,6 +60,7 @@ struct AgentOrder: Hashable {
         case "pausar": String(localized: "Pause")
         case "reanudar": String(localized: "Resume")
         case "auditor": String(localized: "To the auditor")
+        case "objetivo": String(localized: "Team goal")
         default: type.capitalized
         }
     }
@@ -82,6 +90,7 @@ struct AgentOrder: Hashable {
         case "pausar": "pause.circle"
         case "reanudar": "play.circle"
         case "auditor": "eye"
+        case "objetivo": "target"
         default: "envelope"
         }
     }
@@ -90,7 +99,7 @@ struct AgentOrder: Hashable {
     var isAsk: Bool { type == "pedir" }
 
     /// Team memory (milestones, decisions…), not a message to anyone.
-    var isMemo: Bool { ["fin", "decision", "decisión", "descartar", "hito", "hecho", "cerrar", "registro", "buscar", "fijar", "soltar", "pausar", "reanudar"].contains(type) }
+    var isMemo: Bool { ["fin", "decision", "decisión", "descartar", "hito", "objetivo", "hecho", "cerrar", "registro", "buscar", "fijar", "soltar", "pausar", "reanudar"].contains(type) }
 
     /// Who gets it: from the team when the name is known, else from the name or the kind.
     func recipient(_ roles: [String: RemoteTeamRole]) -> RemoteTeamRole {
@@ -115,7 +124,7 @@ struct AgentOrder: Hashable {
     }
 
     private static let tag = try! NSRegularExpression(
-        pattern: #"<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor)\b([^>]*?)(?:/>|>([\s\S]*?)</relevo:\1\s*>)"#,
+        pattern: #"<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor|objetivo)\b([^>]*?)(?:/>|>([\s\S]*?)</relevo:\1\s*>)"#,
         options: [.caseInsensitive])
     private static let fenced = try! NSRegularExpression(pattern: "```[\\s\\S]*?(?:```|$)")
     private static let attr = try! NSRegularExpression(pattern: #"\b(?:para|de)\s*=\s*(?:["“']([^"”']+)["”']|([^\s"”'>/]+))"#, options: [.caseInsensitive])
@@ -150,7 +159,8 @@ struct AgentOrder: Hashable {
                 return r.location == NSNotFound ? nil : (attrs as NSString).substring(with: r).trimmingCharacters(in: .whitespaces)
             }
             out.append(.order(AgentOrder(type: type, to: to, body: body.trimmingCharacters(in: .whitespacesAndNewlines),
-                                         tarea: named("tarea"), estado: named("estado"), padre: named("padre"), hito: named("hito"))))
+                                         tarea: named("tarea"), estado: named("estado"), padre: named("padre"), hito: named("hito"),
+                                         quitar: named("quitar"), editar: named("editar"))))
             cursor = m.range.location + m.range.length
         }
         addText(ns.length)

@@ -1528,7 +1528,9 @@ export function openTeamMemory(hostId, teamId, tab = undefined) {
       // The one in progress: the first not done, and down its first sub-milestones not done (three levels).
       const up = (m) => ms.find((x) => x.id === m.parent);
       const depth = (m) => { let d = 0; for (let x = up(m); x && d < 4; x = up(x)) d++; return d; };
-      let current = tops.find((m) => !m.done) ?? ms.find((m) => !m.done);
+      // The first main milestone not done: new milestones hang from it unless you pick another.
+      const firstTop = tops.find((m) => !m.done);
+      let current = firstTop ?? ms.find((m) => !m.done);
       for (let next, d = 0; current && d < 4 && (next = ms.find((x) => x.parent === current.id && !x.done)); d++) current = next;
       body = `<div class="caption" style="margin-bottom:6px">${t('The steps towards the goal. The orchestrator writes them with <code>&lt;relevo:hito&gt;</code> and marks the ones reached with <code>&lt;relevo:hecho&gt;</code>; it keeps them in mind in every session.')}</div>`
         + (tops.length ? `<div class="m-progress"><i style="width:${Math.round((tops.filter((m) => m.done).length / tops.length) * 100)}%"></i></div>` : '')

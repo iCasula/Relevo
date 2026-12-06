@@ -90,6 +90,8 @@ const NOTE_MAX = 6_000, NOTE_TTL = 24 * 3600;
 /** Decisions the team keeps (the oldest go first past this). */
 const DECISIONS_MAX = 25; // besides the pinned ones
 const PINNED_MAX = 24;
+/** A goal longer than this is cut (it travels in the orchestrator's preamble). */
+const GOAL_MAX = 8000;
 const PIN_ORDER = new Set(['fijar', 'soltar']);
 /** More orders of one kind than this in one message is a model stuck in a loop, not a plan. */
 export const ORDER_FLOOD = 20;
@@ -187,7 +189,7 @@ const RENEW_RESUME_MS = Number(process.env.RELEVO_RENEW_RESUME_MS ?? 3000);
 
 // MARK: - Orders in the agents' replies
 
-const TAG = /<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor|peri[oó]dica)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/relevo:\1\s*>)/gi;
+const TAG = /<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor|peri[oó]dica|objetivo)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/relevo:\1\s*>)/gi;
 const FENCED = /```[\s\S]*?(?:```|$)/g;
 // The same as before attributes existed (the orders already marked as sent keep matching).
 const orderSig = (o) => `${o.type}|${o.to ?? ''}|${o.body}${o.attrs ? `|${JSON.stringify(o.attrs)}` : ''}`;
@@ -369,6 +371,12 @@ const RECENT_MILESTONE = 2 * 86_400;
 
 const parentOf = (list, m) => (m?.parent ? list.find((x) => x.id === m.parent) ?? null : null);
 const milestoneDepth = (list, m) => { let d = 0; for (let x = parentOf(list, m); x && d < 8; x = parentOf(list, x)) d++; return d; };
+/** A milestone's number and those of everything under it. */
+const milestoneSubtree = (list, id) => {
+  const s = new Set([id]);
+  for (let grew = true; grew;) { grew = false; for (const m of list) if (m.parent && s.has(m.parent) && !s.has(m.id)) { s.add(m.id); grew = true; } }
+  return s;
+};
 
 /** The milestone being worked on: the first one not done, and down its first sub-milestones not done. */
 export function currentMilestone(team) {
@@ -482,7 +490,8 @@ ${taskEffortCap(team) !== 'off' ? `  Añade esfuerzo="bajo|medio|alto${EFFORT_OR
 <relevo:integrar tarea="12"/>  fusiona en la rama principal la rama de la tarea T12 y retira su rama y su worktree (lo hace Relevo, sin que tú toques git). Antes comprueba que el trabajo está bien.
 ${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:fin>resumen para el usuario</relevo:fin>  cuando el objetivo esté cumplido y revisado.
 <relevo:pedir>qué necesitas que haga el usuario y por qué, en una o dos frases</relevo:pedir>  la única forma de que al usuario le llegue un aviso: úsala para todo lo que necesites que haga él (decidir entre opciones, probar algo en su dispositivo —di qué versión y qué mirar—, darte un acceso o un archivo, desbloquear lo que el equipo no puede); una petición por etiqueta. Cada una queda numerada (P1, P2…) y fijada arriba de tu chat hasta que el usuario la responda («Sobre P7 …»), la dé por hecha o la descarte (te llega aviso), o tú la retires con <relevo:pedir quitar="7"/> cuando ya no haga falta (un NRO más nuevo sustituye la prueba, lo resolvisteis de otra forma). Lo que le pidas sin ella se pierde entre tus mensajes. No la uses para informar ni para resúmenes: lo que escribas sin ella lo lee cuando entre, sin aviso.
-<relevo:hito>un paso comprobable hacia el objetivo</relevo:hito>  añade un hito (en orden); <relevo:hito padre="2">un paso más pequeño</relevo:hito> añade un subhito del #2, y un subhito puede tener los suyos (padre= ese subhito; tres niveles como mucho): el hito en curso debe tener siempre sus subhitos. Relevo te confirma el número de cada uno con tu siguiente mensaje. <relevo:hecho>2</relevo:hecho> marca el #2 como conseguido cuando lo hayas comprobado; <relevo:hecho quitar="2"/> lo devuelve a pendiente si lo marcaste por error. <relevo:hito tarea="12">7</relevo:hito> pasa la tarea T12 al hito #7 si se dio al que no era. Relevo los muestra al usuario como progreso y te los recuerda siempre.
+<relevo:hito>un paso comprobable hacia el objetivo</relevo:hito>  añade un hito (en orden); <relevo:hito padre="2">un paso más pequeño</relevo:hito> añade un subhito del #2, y un subhito puede tener los suyos (padre= ese subhito; tres niveles como mucho): el hito en curso debe tener siempre sus subhitos. Relevo te confirma el número de cada uno con tu siguiente mensaje. <relevo:hecho>2</relevo:hecho> marca el #2 como conseguido cuando lo hayas comprobado; <relevo:hecho quitar="2"/> lo devuelve a pendiente si lo marcaste por error. <relevo:hito tarea="12">7</relevo:hito> pasa la tarea T12 al hito #7 si se dio al que no era. <relevo:hito editar="7">texto nuevo</relevo:hito> reescribe el #7; con padre="2" lo cuelga del #2 con sus subhitos (padre="0" lo deja arriba), y sin texto solo lo mueve. <relevo:hito quitar="7,8">por qué</relevo:hito> quita los hitos que ya no sirven (de un plan ya cerrado, sustituidos, que nadie va a hacer), con sus subhitos; lo que decían queda en el registro. Uno con tareas abiertas no se quita: ciérralas o muévelas antes. Los conseguidos déjalos: son el progreso. Relevo los muestra al usuario como progreso y te los recuerda siempre.
+<relevo:objetivo>el objetivo entero, reescrito</relevo:objetivo>  sustituye el objetivo del equipo (el anterior queda en el registro). El objetivo es del usuario: cámbialo solo cuando te lo pida o apruebe el texto, por ejemplo para quitar reglas que contradicen las decisiones vigentes.
 <relevo:decision>una decisión firme, en una línea (qué y por qué)</relevo:decision>  Relevo la guarda y se la recuerda a todo el equipo, también a ti en tus sesiones nuevas. Solo para el rumbo, lo que no debe reabrirse: tecnologías y proyectos elegidos (p. ej. «usamos SQLite para el tablero»), enfoques descartados y por qué, criterios y acuerdos con el usuario. La lista es corta (las más antiguas salen de ella) y la recibe todo el equipo en cada sesión: no la llenes de resultados. <relevo:descartar>3</relevo:descartar> retira la decisión #3 si deja de valer. <relevo:fijar>3</relevo:fijar> la fija para que no salga nunca de la lista (también una antigua que ya salió: así recuperas una decisión de rumbo); <relevo:soltar>3</relevo:soltar> la suelta.
 <relevo:registro>un hecho comprobado, en una línea, con fecha y su prueba (commit, fichero, SHA, log)</relevo:registro>  Para resultados, pruebas en dispositivos, despliegues, aceptaciones de commits y verificaciones: «24-nov: versión 0.9 probada en el dispositivo por el usuario: se cierra al abrir Ajustes». No va al contexto de nadie, pero queda guardado y se puede buscar (también en ${DECISIONS_DIR}/registro.md). Relevo guarda además cada informe de los agentes.
 <relevo:periodica cada="4h">qué revisar y qué hacer si se cumple</relevo:periodica>  No tienes reloj: lo que haya que mirar cada cierto tiempo (el espacio en disco, una copia, un resumen) díselo así a Relevo y te lo recordará a su hora (cada="30m", "4h", "1d"). Para retirarla: <relevo:periodica quitar="1"/>.
@@ -916,7 +925,7 @@ export class Teams {
       team.budgetDay = null;
     }
     const goal = String(changes.goal ?? '').trim();
-    if (goal && goal !== team.goal) { team.goal = goal; news.push(`Nuevo objetivo:\n${goal}`); }
+    if (goal && goal !== team.goal && this.setGoal(team, goal, 'usuario')) news.push(`Nuevo objetivo:\n${team.goal}`);
 
     for (const c of changes.members ?? []) {
       const m = team.members.find((x) => x.threadId === String(c.threadId).toUpperCase());
@@ -1927,6 +1936,94 @@ export class Teams {
     if (changed.length) { this._writeBoard(team); this._memoryChanged(); }
     if (done && changed.length) this._milestoneReached(team, changed);
     return changed;
+  }
+
+  /**
+   * Milestones that no longer serve (stale, replaced, from a plan already closed) leave the list with their
+   * sub-milestones; what they said goes to the log. One that still has open tasks, or has them under it, stays:
+   * those are closed or moved first. Returns { gone, blocked: [{ id, tasks }], missing }.
+   */
+  removeMilestones(team, which, why = '', by = null) {
+    const list = team.milestones ?? [];
+    const asked = [...new Set(String(which ?? '').match(/\d+/g)?.map(Number) ?? [])];
+    const missing = asked.filter((id) => !list.some((m) => m.id === id));
+    let open = [];
+    try { open = this.ledger.tasks(team.id, { open: true, limit: 1000 }); } catch {}
+    const drop = new Set();
+    const blocked = [];
+    for (const id of asked.filter((x) => !missing.includes(x))) {
+      const under = milestoneSubtree(list, id);
+      const busy = open.filter((t) => under.has(t.milestone)).map((t) => t.id);
+      if (busy.length) blocked.push({ id, tasks: busy });
+      else for (const x of under) drop.add(x);
+    }
+    const gone = list.filter((m) => drop.has(m.id));
+    if (gone.length) {
+      team.milestones = list.filter((m) => !drop.has(m.id));
+      const why1 = clip(String(why ?? '').replace(/\s+/g, ' ').trim(), 300);
+      const items = gone.map((m) => `#${m.id}${m.done ? ` (${i18n.tc('milestone', 'reached')})` : ''} ${clip(m.text, 160)}`).join(' · ');
+      try { this.addLog(team, 'registro', why1 ? i18n.t('Milestones removed ({why}): {list}', { why: why1, list: items }) : i18n.t('Milestones removed: {list}', { list: items }), by); } catch {}
+      this._writeBoard(team);
+      this._memoryChanged();
+    }
+    return { gone, blocked, missing };
+  }
+
+  /**
+   * A milestone's text rewritten, or the milestone hung from another one (parent 0: top level) with its
+   * sub-milestones, within the three levels. Returns { m } or { error } (said to the orchestrator as it is).
+   */
+  editMilestone(team, id, { text = '', parent } = {}) {
+    const list = team.milestones ?? [];
+    const m = list.find((x) => x.id === id);
+    if (!m) return { error: `No existe ningún hito #${id}.` };
+    const clean = clip(String(text ?? '').replace(/\s+/g, ' ').trim(), 240);
+    if (clean && clean !== m.text) {
+      const same = list.find((x) => x !== m && norm(x.text) === norm(clean));
+      if (same) return { error: `Ya hay un hito con ese texto: el #${same.id}.` };
+    }
+    let to;
+    if (parent !== undefined) {
+      to = parent ? list.find((x) => x.id === parent) ?? null : null;
+      if (parent && !to) return { error: `No existe el hito #${parent} del que colgar el #${id}.` };
+      const under = milestoneSubtree(list, id);
+      if (to && under.has(to.id)) return { error: `El #${id} no puede colgar de sí mismo ni de uno de sus subhitos (#${to.id}).` };
+      const height = (x, d = 0) => (d > 8 ? 0 : Math.max(0, ...list.filter((k) => k.parent === x.id).map((k) => 1 + height(k, d + 1))));
+      if ((to ? milestoneDepth(list, to) + 1 : 0) + height(m) > MILESTONE_DEPTH) {
+        return { error: `No caben más de ${MILESTONE_DEPTH + 1} niveles: el #${id} y sus subhitos no pueden colgar del #${to?.id}.` };
+      }
+    }
+    const moves = parent !== undefined && (m.parent ?? null) !== (to?.id ?? null);
+    if (!moves && (!clean || clean === m.text)) return { m, same: true };
+    if (clean) m.text = clean;
+    if (moves) {
+      // The milestone and its sub-milestones, in their order, after the new parent's last one (or at the end).
+      const under = milestoneSubtree(list, id);
+      const block = list.filter((x) => under.has(x.id));
+      const rest = list.filter((x) => !under.has(x.id));
+      if (to) m.parent = to.id; else delete m.parent;
+      const inside = (x) => { for (let y = x, d = 0; y && d < 8; y = parentOf(rest, y), d++) if (y.id === to.id) return true; return false; };
+      const at = to ? rest.findLastIndex(inside) : rest.length - 1;
+      rest.splice(at + 1, 0, ...block);
+      team.milestones = rest;
+    }
+    this._writeBoard(team);
+    this._memoryChanged();
+    return { m };
+  }
+
+  /** The team's goal, rewritten (by you from the apps, or by the orchestrator when you ask): the old one stays in the log. */
+  setGoal(team, goal, by = null) {
+    const clean = clip(String(goal ?? '').trim(), GOAL_MAX);
+    if (!clean || clean === team.goal) return false;
+    const before = team.goal;
+    team.goal = clean;
+    try { this.addLog(team, 'registro', i18n.t('Goal changed. The previous one: {goal}', { goal: clip(String(before ?? '').replace(/\s+/g, ' '), 2000) }), by); } catch {}
+    this._pinGoalDecisions(team);
+    this._writeBoard(team);
+    this._writeDecisions(team);
+    this._memoryChanged();
+    return true;
   }
 
   /**
@@ -3514,6 +3611,33 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
           }
           return;
         }
+        // <relevo:hito quitar="7,8">why</relevo:hito>: milestones that no longer serve, with their sub-milestones.
+        if (o.attrs?.quitar != null && o.attrs.quitar !== true) {
+          const { gone, blocked, missing } = this.removeMilestones(team, o.attrs.quitar, o.body, lead.name);
+          if (gone.length) {
+            h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.tn(gone.length, 'Milestone removed: {list}', 'Milestones removed: {list}', { list: clip(gone.map((m) => `#${m.id}`).join(', '), 600) }) });
+            h._changed(leadThread);
+          }
+          const said = [
+            ...blocked.map((b) => `No he quitado el #${b.id}: tiene tareas abiertas (${b.tasks.map((x) => `T${x}`).join(', ')}). Ciérralas con <relevo:cerrar tarea="…"> o pásalas a otro hito con <relevo:hito tarea="${b.tasks[0]}">N</relevo:hito>, y vuelve a quitarlo.`),
+            ...(missing.length ? [`No hay ningún hito ${missing.map((x) => `#${x}`).join(', ')}.`] : []),
+          ];
+          if (said.length) complain(said.join('\n'));
+          return;
+        }
+        // <relevo:hito editar="7" padre="2">new text</relevo:hito>: rewritten, or hung from another (padre="0": top level).
+        if (o.attrs?.editar != null && o.attrs.editar !== true) {
+          const id = Number(String(o.attrs.editar).match(/\d+/)?.[0]);
+          const parent = o.attrs.padre === undefined || o.attrs.padre === true ? undefined : Number(String(o.attrs.padre).match(/\d+/)?.[0] ?? 0) || 0;
+          const r = this.editMilestone(team, id, { text: o.body, parent });
+          if (r.error) { complain(r.error); return; }
+          if (!r.same) {
+            const m = r.m;
+            h._append(leadThread, { id: h._uuid(), kind: 'notice', text: m.parent ? i18n.t('Milestone #{id} changed (under #{parent}): {text}', { id: m.id, parent: m.parent, text: clip(m.text, 200) }) : i18n.t('Milestone #{id} changed: {text}', { id: m.id, text: clip(m.text, 200) }) });
+            h._changed(leadThread);
+          }
+          return;
+        }
         const asked = Number(o.attrs?.padre) || null;
         const m = this.addMilestone(team, o.body, asked);
         // Its number goes with the orchestrator's next message: the board's file may not show it yet.
@@ -3555,6 +3679,15 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         if (d) {
           lead.decisionsSeen = d.id;
           h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Decision #{id} saved: {text}', { id: d.id, text: clip(d.text, 200) }) });
+          h._changed(leadThread);
+        }
+        return;
+      }
+      case 'objetivo': {
+        // <relevo:objetivo>the whole goal, rewritten</relevo:objetivo>: when the user asks for it or approves the text.
+        if (!o.body) { complain('Escribe el objetivo entero dentro de la etiqueta: <relevo:objetivo>…</relevo:objetivo>.'); return; }
+        if (this.setGoal(team, o.body, lead.name)) {
+          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('New team goal: {goal}', { goal: clip(team.goal.replace(/\s+/g, ' '), 300) }) });
           h._changed(leadThread);
         }
         return;
