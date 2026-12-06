@@ -1878,6 +1878,7 @@ export class Host {
       bin: account.bin, args: account.args, cwd: t.projectPath, env: account.env, model: t.model, effort: t.effort, mode: t.mode,
       resumeId: t.sessionId, agentName: account.agentName, loginHint: account.loginHint, guarded: this._guarded(t), authenticate: account.authenticate,
       cyber: () => this._cyber(t), agent: this.config.fakeAgent ? null : account.leanAgent?.() ?? null,
+      fullAccessSettings: this.config.fakeAgent ? null : account.fullAccessSettings?.() ?? null,
     });
     this.agents.set(t.id, s);
     const r = this._rt(t);

@@ -6,7 +6,7 @@ import path from 'node:path';
 import { ClaudeSession, probe as claudeProbe } from './claude.mjs';
 import { CodexSession, codexProbe } from './codex.mjs';
 import { ACPSession, acpProbe } from './acp.mjs';
-import { AntigravitySession, antigravityProbe, antigravityEnv, tokenFile, ensureLeanAgent } from './antigravity.mjs';
+import { AntigravitySession, antigravityProbe, antigravityEnv, tokenFile, ensureLeanAgent, ensureFullAccessSettings } from './antigravity.mjs';
 import { GROK_ARGS, GROK_LOGIN, authFile as grokAuthFile, grokAuthMethod, grokProbe } from './grok.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -93,6 +93,8 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
         probe: (o) => antigravityProbe({ ...o, home: agyHome }), bin: bins.antigravity, env: antigravityEnv(agentEnv, home, !!def.isolated), home: agyHome,
         // agy runs as Relevo's agent, with fewer tools in every model call: written when a session starts (ensureLeanAgent).
         leanAgent: () => ensureLeanAgent(agyHome, agentEnv),
+        // In full access its commands run outside agy's own terminal sandbox (FULL_ACCESS_SETTINGS).
+        fullAccessSettings: () => ensureFullAccessSettings(agyHome),
         models: [{ id: 'default', name: t('Default') }, ...GEMINI_MODELS], loginArgs: [],
         // agy's sign-in is interactive and never exits on its own: it's done when the login file is written.
         // It needs a real terminal (with pipes it prints nothing), so the apps show the command to run in one.

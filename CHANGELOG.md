@@ -4,6 +4,17 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.86 — 2026-12-06
+
+### Fixed
+
+- **Antigravity agents in full access can run commands on Windows again.** agy ran every command in its own
+  terminal sandbox, which on some Windows hosts can't start any program (exit code -1073741502,
+  STATUS_DLL_INIT_FAILED). Only some models (Gemini 4 Neon) get the parameter that steps out of it, so an agent on
+  Gemini 4 Hydrogen couldn't run a single command. In full access agy now runs its commands outside that sandbox,
+  as Codex does (`enableTerminalSandbox: false`, passed with `--settings` for each run and never saved). The other
+  modes keep it, and an agy without that setting goes on as before.
+
 ## 0.7.85 — 2026-12-06
 
 ### Added

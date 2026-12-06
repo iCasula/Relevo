@@ -6,7 +6,8 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AntigravitySession, parseModels, fixedEffort, antigravityEnv, AGY_COMPACT_AT, ensureLeanAgent, leanAgentText, LEAN_AGENT } from '../lib/antigravity.mjs';
+import { AntigravitySession, parseModels, fixedEffort, antigravityEnv, AGY_COMPACT_AT, ensureLeanAgent, leanAgentText, LEAN_AGENT,
+  ensureFullAccessSettings, FULL_ACCESS_SETTINGS } from '../lib/antigravity.mjs';
 
 // What agy 1.5 printed for three turns of one conversation and one after a restart (ids and text changed):
 // a model call's usage on its agent_response step, the conversation's running totals on the result, and the
@@ -169,6 +170,66 @@ test('Relevo\'s agent for agy is written where agy finds the global ones, unless
   assert.ok(!/browser|generate_image/.test(text), 'without the browser and image tools');
   assert.equal(ensureLeanAgent(null, {}), null);
   fs.rmSync(home, { recursive: true, force: true });
+});
+
+test('in full access agy runs its commands outside its terminal sandbox, and an agy without that setting goes on in it', { skip: process.platform === 'win32' }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relevo-agy-'));
+  const log = path.join(dir, 'runs.jsonl');
+  // A stand-in agy: writes down each run's arguments and the settings file it got. With REFUSE_SETTINGS it fails as
+  // an agy without the flag does.
+  const bin = path.join(dir, 'agy');
+  fs.writeFileSync(bin, `#!${process.execPath}
+const fs = require('node:fs');
+let input = '';
+process.stdin.on('data', (d) => { input += d; });
+process.stdin.on('end', () => {
+  const args = process.argv.slice(2);
+  const i = args.indexOf('--settings');
+  const settings = i >= 0 ? JSON.parse(fs.readFileSync(args[i + 1], 'utf8')) : null;
+  fs.appendFileSync(${JSON.stringify(log)}, JSON.stringify({ args, settings }) + '\\n');
+  if (process.env.REFUSE_SETTINGS && i >= 0) { process.stderr.write('flag provided but not defined: -settings\\n'); process.exit(2); }
+  console.log(JSON.stringify({ event: 'result', result: { conversation_id: 'c1', status: 'SUCCESS', response: 'ok' } }));
+});
+`, { mode: 0o755 });
+  const runs = () => fs.readFileSync(log, 'utf8').trim().split('\n').map((l) => JSON.parse(l));
+  const turn = async (s, prompt) => {
+    const notices = [];
+    s.on('notice', (n) => notices.push(n));
+    const done = new Promise((resolve) => s.once('turnFinished', resolve));
+    s.send(prompt);
+    await done;
+    return notices;
+  };
+  const home = path.join(dir, 'home');
+  const file = ensureFullAccessSettings(home);
+  assert.equal(file, path.join(home, '.gemini', 'config', 'relevo-full-access.json'));
+  assert.deepEqual(FULL_ACCESS_SETTINGS, { enableTerminalSandbox: false });
+
+  // Full access under the guard, as a team's agents run: the settings go with every run.
+  const full = new AntigravitySession({ bin, cwd: dir, env: process.env, model: 'gemini-4-hydrogen-medium', mode: 'full', guarded: true, fullAccessSettings: file });
+  await turn(full, 'hola');
+  assert.deepEqual(runs()[0].settings, { enableTerminalSandbox: false });
+  assert.ok(!runs()[0].args.includes('--dangerously-skip-permissions'), 'the guard still sees what agy denies');
+  // Another mode keeps agy's sandbox.
+  const edits = new AntigravitySession({ bin, cwd: dir, env: process.env, model: 'gemini-4-hydrogen-medium', mode: 'autoEdit', fullAccessSettings: file });
+  await turn(edits, 'hola');
+  assert.ok(!runs()[1].args.includes('--settings'));
+
+  // An agy without --settings: the same turn again without it, once, with a notice, and never again after.
+  fs.rmSync(log);
+  const old = new AntigravitySession({ bin, cwd: dir, env: { ...process.env, REFUSE_SETTINGS: '1' }, model: 'gemini-4-hydrogen-medium', mode: 'full', fullAccessSettings: file });
+  const failures = [];
+  old.on('failure', (f) => failures.push(f));
+  const notices = await turn(old, 'hola');
+  const [first, second] = runs();
+  assert.ok(first.args.includes('--settings'));
+  assert.ok(!second.args.includes('--settings'));
+  assert.deepEqual(failures, []);
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /no ha aceptado el ajuste que apaga su sandbox de terminal \(flag provided but not defined: -settings\)/);
+  await turn(old, 'otra');
+  assert.ok(!runs()[2].args.includes('--settings'), 'and stays without it');
+  fs.rmSync(dir, { recursive: true, force: true });
 });
 
 test('a 60k-character message reaches agy whole on stdin, not in its arguments',{ skip: process.platform === 'win32' }, async () => {

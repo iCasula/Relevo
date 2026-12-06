@@ -60,6 +60,37 @@ export function ensureLeanAgent(home, env = process.env) {
 const AGENT_REFUSED = /unknown component|failed to resolve components|unknown agent/i;
 
 /**
+ * In full access agy runs its commands outside its own terminal sandbox, as Codex does in full access
+ * (danger-full-access). On a Windows host that sandbox can fail to start any program (exit code -1073741502,
+ * STATUS_DLL_INIT_FAILED), and only some models get the BypassSandbox parameter that steps out of it: with the others
+ * the agent can't run a single command. Passed with --settings, which applies to that run only and is never saved.
+ */
+export const FULL_ACCESS_SETTINGS = { enableTerminalSandbox: false };
+export const fullAccessSettingsText = () => `${JSON.stringify(FULL_ACCESS_SETTINGS)}\n`;
+
+/**
+ * Writes those settings next to Relevo's agent (<home>/.gemini/config) and returns the file's path, null if it can't.
+ * A file rather than the JSON itself: Windows' cmd.exe, which starts an agy.cmd, can't take quotes in an argument.
+ */
+export function ensureFullAccessSettings(home) {
+  if (!home) return null;
+  try {
+    const dir = path.join(home, '.gemini', 'config');
+    const file = path.join(dir, 'relevo-full-access.json');
+    const text = fullAccessSettingsText();
+    let current = null;
+    try { current = fs.readFileSync(file, 'utf8'); } catch {}
+    if (current !== text) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, text); }
+    return file;
+  } catch {
+    return null;
+  }
+}
+
+/** What an agy without --settings, or without one of those settings, says. */
+const SETTINGS_REFUSED = /flag provided but not defined: -+settings|--settings: (unknown setting|invalid value)/i;
+
+/**
  * agy's usage: input_tokens leaves out what the model read from its prompt cache (cache_read_tokens), output_tokens
  * takes in the thinking, and total_tokens is input + output, so the cache is in neither. A step's usage (an
  * agent_response) is that model call's; the result's is the conversation's running total. What a call processed
@@ -178,9 +209,9 @@ export async function antigravityProbe({ bin, env, cwd, home }) {
 }
 
 export class AntigravitySession extends EventEmitter {
-  constructor({ bin, cwd, env, model, effort, mode, resumeId, guarded = false, agent = null }) {
+  constructor({ bin, cwd, env, model, effort, mode, resumeId, guarded = false, agent = null, fullAccessSettings = null }) {
     super();
-    Object.assign(this, { bin, cwd, env, model: model === 'default' ? '' : model, effort, mode, conversationId: resumeId, guarded, agent });
+    Object.assign(this, { bin, cwd, env, model: model === 'default' ? '' : model, effort, mode, conversationId: resumeId, guarded, agent, fullAccessSettings });
     this.resumed = !!resumeId;
     this.proc = null;
     this.turn = 0;
@@ -227,10 +258,12 @@ export class AntigravitySession extends EventEmitter {
     if (skipPermissions) args.push('--dangerously-skip-permissions');
     if (!slash) args.push('--disable-slash-commands');
     if (this.agent && !this.agentOff) args.push('--agent', this.agent);
+    if (this.mode === 'full' && this.fullAccessSettings && !this.settingsOff) args.push('--settings', this.fullAccessSettings);
     if (this.conversationId) args.push('--conversation', this.conversationId);
     // The message goes in on stdin, not as an argument: a handoff or a team brief (tens of thousands of
     // characters) is longer than a Windows command line takes (32,767; 8,191 through cmd.exe).
     args.push('--input-format', 'stream-json');
+    this.last.args = args;
     const p = spawnCLI(this.bin, args, { cwd: this.cwd, env: this.env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc = p;
     p.stdin.on('error', () => {}); // it may exit before reading it all (a bad flag, no quota): its exit says why
@@ -244,6 +277,9 @@ export class AntigravitySession extends EventEmitter {
 
   _key(step) { return `${this.nonce}-${this.turn}-${step}`; }
 
+  /** Whether the last run went with the full-access settings. */
+  _sentSettings() { return !!this.last?.args?.includes('--settings'); }
+
   _fail(kind, message) {
     if (this.failed || this.retrying) return;
     // agy couldn't build Relevo's agent (a newer agy without one of its tools): the same turn again, with agy's
@@ -252,6 +288,13 @@ export class AntigravitySession extends EventEmitter {
       this.agentOff = true;
       this.retrying = true;
       this.emit('notice', t("Antigravity didn't take Relevo's agent with fewer tools ({error}): it goes on with its own", { error: String(message).split('\n')[0].slice(0, 160) }));
+      return;
+    }
+    // An agy that doesn't take the full-access settings: the same turn again without them, from now on.
+    if (this._sentSettings() && SETTINGS_REFUSED.test(message)) {
+      this.settingsOff = true;
+      this.retrying = true;
+      this.emit('notice', t("Antigravity didn't take the setting that turns off its terminal sandbox ({error}): its commands go on in the sandbox", { error: String(message).split('\n')[0].slice(0, 160) }));
       return;
     }
     this.failed = true;
@@ -370,6 +413,7 @@ export class AntigravitySession extends EventEmitter {
     this.interrupted = false;
     // Its refusal of Relevo's agent can come only on stderr: the same check as for a result's error.
     if (!stopped && code !== 0 && !this.retrying && !this.failed && this.agent && !this.agentOff && AGENT_REFUSED.test(tail ?? '')) this._fail('other', tail);
+    if (!stopped && code !== 0 && !this.retrying && !this.failed && this._sentSettings() && SETTINGS_REFUSED.test(tail ?? '')) this._fail('other', tail);
     if (this.retrying) {
       this.retrying = false;
       if (!stopped && this.last) { this._run(this.last.prompt, this.last.skipPermissions, this.last.slash); return; }
