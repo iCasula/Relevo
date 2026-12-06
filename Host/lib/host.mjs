@@ -112,7 +112,7 @@ export function notifyGroup(kind) {
 }
 
 export const HOST_FEATURES = ['notifyKinds', 'hostUpdate', 'teamChores', 'steer', 'renewIdle', 'askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'grok', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
-  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks', 'sendAck', 'editQueued', 'cleanSession'];
+  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks', 'sendAck', 'editQueued', 'cleanSession', 'hideItems'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
  * the agent writes a handoff note and goes on in a fresh session. 0: only when it's nearly full (REFRESH.cap).
@@ -264,6 +264,7 @@ export class Host {
     s.settings ??= {};
     s.extraProjects ??= [];
     s.hiddenProjects ??= [];
+    s.shelvedProjects ??= []; // hidden in the apps' lists, threads kept (hiddenProjects are the ones removed from Relevo)
     s.quickActions ??= {};
     // One account per provider; the first version had only Claude (`accountId`, `models`).
     s.accounts ??= {};
@@ -603,6 +604,8 @@ export class Host {
       case 'editQueued': run(() => this.editQueued(t, String(a.messageId ?? '').toUpperCase(), a.text)); break;
       case 'renameThread': if (t) run(() => { t.title = String(a.title ?? '').trim().slice(0, 120) || t.title; t.aiTitled = true; this._changed(t); }); break;
       case 'deleteThread': if (t) run(() => this.deleteThread(t)); break;
+      case 'setThreadHidden': if (t) run(() => this.setThreadHidden(t, a.hidden !== false)); else fail(new Error(i18n.t('Unknown thread'))); break;
+      case 'setProjectHidden': run(() => this.setProjectHidden(String(a.projectId).toUpperCase(), a.hidden !== false)); break;
       case 'regenerateTitle': if (t) run(() => this._aiTitle(t, true)); break;
       case 'loadOlder': if (t) run(() => {
         const have = Math.max(0, Number(a.have) || 0);
@@ -707,6 +710,7 @@ export class Host {
     if (!fs.statSync(p).isDirectory()) throw new Error(i18n.t('Not a folder'));
     const s = this.state;
     s.hiddenProjects = s.hiddenProjects.filter((x) => x !== p);
+    s.shelvedProjects = s.shelvedProjects.filter((x) => x !== p); // adding a hidden project again shows it
     if (path.dirname(p) !== this._projectsRoot() && !s.extraProjects.includes(p)) s.extraProjects.push(p);
     this._projectsChanged();
     return uuidFrom(p);
@@ -727,9 +731,30 @@ export class Host {
     if (!project) throw new Error(i18n.t('Unknown project'));
     const s = this.state;
     s.extraProjects = s.extraProjects.filter((x) => x !== project.path);
+    s.shelvedProjects = s.shelvedProjects.filter((x) => x !== project.path);
     if (path.dirname(project.path) === this._projectsRoot() && !s.hiddenProjects.includes(project.path)) s.hiddenProjects.push(project.path);
     if (deleteThreads) for (const t of [...this.threads.values()]) if (t.projectId === projectId) this.deleteThread(t, false);
     this._projectsChanged();
+    return {};
+  }
+
+  /** Hides a project in the apps' lists, or shows it again. Its threads, folder and agents are untouched. */
+  setProjectHidden(projectId, hidden) {
+    const project = this.projects().find((x) => x.id === projectId);
+    if (!project) throw new Error(i18n.t('Unknown project'));
+    const s = this.state;
+    s.shelvedProjects = s.shelvedProjects.filter((x) => x !== project.path);
+    if (hidden) s.shelvedProjects.push(project.path);
+    this._projectsChanged();
+    return {};
+  }
+
+  /** Hides a thread in the apps' lists, or shows it again; it keeps working, and keeps its place. */
+  setThreadHidden(t, hidden) {
+    if (!!t.hidden === hidden) return {};
+    if (hidden) t.hidden = true; else delete t.hidden;
+    this._saveThread(t);
+    this._broadcastSnapshot();
     return {};
   }
 
@@ -1248,6 +1273,7 @@ export class Host {
     // Every subfolder of the projects folder (unless removed from Relevo) plus folders added from anywhere.
     const root = this._projectsRoot();
     const hidden = new Set(this.state.hiddenProjects);
+    const shelved = new Set(this.state.shelvedProjects);
     let entries = [];
     try { entries = fs.readdirSync(root, { withFileTypes: true }); } catch {}
     const paths = entries.filter((e) => e.isDirectory() && !e.name.startsWith('.') && !SKIP_DIRS.has(e.name)).map((e) => path.join(root, e.name));
@@ -1255,7 +1281,7 @@ export class Host {
       try { if (fs.statSync(p).isDirectory()) paths.push(p); } catch {}
     }
     const list = [...new Set(paths)].filter((p) => !hidden.has(p))
-      .map((p) => clean({ id: uuidFrom(p), name: path.basename(p), path: p, quickActions: this.state.quickActions[p]?.length ? this.state.quickActions[p] : null }))
+      .map((p) => clean({ id: uuidFrom(p), name: path.basename(p), path: p, quickActions: this.state.quickActions[p]?.length ? this.state.quickActions[p] : null, hidden: shelved.has(p) || undefined }))
       .sort((x, y) => x.name.localeCompare(y.name));
     this.projectsCache = { at: Date.now(), list };
     return list;
@@ -2784,6 +2810,7 @@ export class Host {
           needsApproval: r.approvals.size > 0, accountId: t.accountId, preview: last?.text?.slice(0, 160) ?? null, isWaiting: !!r.backgroundTasks?.length,
           context: r.context ?? undefined, sessionTokens: r.sessionTokens || undefined,
           worktree: t.worktree ? t.worktree.branch : null, team: t.team ?? null, attention: t.attention ?? null,
+          hidden: t.hidden || undefined,
         });
       });
     const settings = this.settings;

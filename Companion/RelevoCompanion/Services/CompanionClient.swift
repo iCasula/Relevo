@@ -651,6 +651,8 @@ final class CompanionClient {
     var editsQueue: Bool { snapshot?.hostFeatures?.contains("editQueued") == true }
     /// The orchestrator's requests to you are pinned, and can be answered, done or dropped one by one.
     var pinsAsks: Bool { snapshot?.hostFeatures?.contains("teamAsks") == true }
+    /// Threads and projects can be hidden in the list, and shown again.
+    var hidesItems: Bool { snapshot?.hostFeatures?.contains("hideItems") == true }
 
     struct UploadError: Error {
         let message: String

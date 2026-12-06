@@ -23,9 +23,39 @@ final class ThreadListViewModel {
     var searchText = ""
     var path: [UUID] = []
     private(set) var creatingIn: UUID?
+    /// The list shows what you hid as well (dimmed). Kept between launches.
+    var showHidden = UserDefaults.standard.bool(forKey: "showHidden") {
+        didSet { UserDefaults.standard.set(showHidden, forKey: "showHidden") }
+    }
 
     init(client: CompanionClient) {
         self.client = client
+    }
+
+    /// Hidden by you, itself or with its project.
+    func isHidden(_ thread: RemoteThreadSummary) -> Bool {
+        thread.hidden == true || client.project(thread.projectId)?.hidden == true
+    }
+
+    /// What you hid stays out of the list unless you ask to see it, you search for it, or it needs you.
+    private func listed(_ thread: RemoteThreadSummary, searching: Bool) -> Bool {
+        showHidden || searching || !isHidden(thread) || thread.attention != nil || thread.needsApproval
+    }
+
+    /// Hidden projects (with threads) and hidden threads outside them.
+    var hiddenCount: Int {
+        guard let snapshot = client.snapshot else { return 0 }
+        let hiddenProjects = Set(snapshot.projects.filter { $0.hidden == true }.map(\.id))
+        return snapshot.projects.filter { p in hiddenProjects.contains(p.id) && snapshot.threads.contains { $0.projectId == p.id } }.count
+            + snapshot.threads.filter { $0.hidden == true && !hiddenProjects.contains($0.projectId) }.count
+    }
+
+    func setHidden(_ thread: RemoteThreadSummary, _ hidden: Bool) {
+        client.send(.setThreadHidden(threadId: thread.id, hidden: hidden))
+    }
+
+    func setHidden(_ project: RemoteProject, _ hidden: Bool) {
+        client.send(.setProjectHidden(projectId: project.id, hidden: hidden))
     }
 
     var projects: [RemoteProject] { client.snapshot?.projects ?? [] }
@@ -36,7 +66,7 @@ final class ThreadListViewModel {
         guard let snapshot = client.snapshot else { return [] }
         let query = searchText.trimmingCharacters(in: .whitespaces)
         return snapshot.projects.compactMap { project in
-            var threads = snapshot.threads.filter { $0.projectId == project.id }
+            var threads = snapshot.threads.filter { $0.projectId == project.id && listed($0, searching: !query.isEmpty) }
             if !query.isEmpty {
                 threads = threads.filter {
                     $0.title.localizedStandardContains(query) || ($0.preview?.localizedStandardContains(query) ?? false)

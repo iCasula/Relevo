@@ -18,6 +18,8 @@ export const app = {
   sel: load('selection', null), // { host, thread }
   expanded: new Set(load('expandedProjects', null) ?? []), // host/project keys (absent = expanded)
   collapsedProjects: new Set(load('collapsedProjects2', [])),
+  /** The sidebar lists the threads and projects you hid as well (dimmed). */
+  showHidden: load('showHidden', false),
   /** Image previews you closed («itemId|path»). */
   hiddenImages: new Set(load('hiddenImages', [])),
   showTools: load('showTools', true),

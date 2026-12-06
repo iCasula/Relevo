@@ -120,6 +120,9 @@ code, pre, .mono { font-family: var(--mono); }
 .thread-row.selected .when, .thread-row.selected .ic.small { color: rgba(255, 255, 255, .8); }
 #sidebar:not(:focus-within) .thread-row.selected { background: rgba(var(--primary-base), .10); color: var(--text); }
 #sidebar:not(:focus-within) .thread-row.selected .when { color: var(--tertiary); }
+.hidden-item:not(.selected) { opacity: .55; }
+.side-hidden { display: flex; align-items: center; gap: 6px; background: none; border: 0; color: var(--tertiary); padding: 6px 8px 2px; font-size: 12px; }
+.side-hidden:hover { color: var(--secondary); }
 .start-thread { background: none; border: 0; color: var(--tertiary); padding: 4px 8px 4px 30px; font-size: 13px; }
 .spinner { width: 10px; height: 10px; border-radius: 50%; border: 1.6px solid var(--quaternary); border-top-color: var(--secondary); animation: spin .8s linear infinite; flex: none; display: inline-block; }
 .spinner.big { width: 16px; height: 16px; }

@@ -4,6 +4,17 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.88 — 2026-12-06
+
+### Added
+
+- **Hide threads and projects.** «Hide thread» and «Hide project» in their menus on the desktop (right click),
+  and on the iPhone (swipe a thread; touch and hold a project's +). Nothing is deleted or stopped: a hidden thread
+  keeps working and comes back to the list while it needs you (a question, a permission). «Show hidden», at the
+  end of the list, shows them dimmed, where «Show thread» and «Show project» bring them back; searching on the
+  iPhone finds them too. Adding a hidden project again shows it. The host keeps what you hid, so every app sees
+  the same list.
+
 ## 0.7.87 — 2026-12-06
 
 ### Fixed

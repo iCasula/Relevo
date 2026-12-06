@@ -66,6 +66,10 @@ public enum ClientMessage: Codable, Sendable {
     case setNotify(kind: String, on: Bool)
     /// An image for the agent, saved on the host (Relevo hosts that list "attachments"): `reply` gives its path there.
     case uploadImage(requestId: UUID, threadId: UUID, name: String, data: Data)
+    /// Hides a thread in the apps' lists, or shows it again (Relevo hosts that list "hideItems"). It keeps working.
+    case setThreadHidden(threadId: UUID, hidden: Bool)
+    /// Hides a project, with its threads, in the apps' lists, or shows it again (Relevo hosts that list "hideItems").
+    case setProjectHidden(projectId: UUID, hidden: Bool)
 }
 
 public enum LimitAction: String, Codable, Sendable {

@@ -100,37 +100,51 @@ function renderSidebar() {
     `<button class="side-action" data-cmd="addProject">${icon('folder.badge.plus', { size: 15 })}<span>${t('Add project')}</span><span class="hint">Ctrl+O</span></button>`,
   ];
   const several = app.hosts.size > 1;
+  // With nothing hidden left, «show hidden» goes off: what you hide next leaves the list.
+  if (app.showHidden && [...app.hosts.values()].every((h) => { const s = h.data.snapshot; return s && !s.threads.some((t) => t.hidden) && !s.projects.some((p) => p.hidden); })) {
+    app.showHidden = false;
+    save('showHidden', false);
+  }
   for (const [hostId, h] of app.hosts) {
     const s = h.data.snapshot;
     const state = h.info.state === 'connected' ? '' : h.info.state === 'connecting' ? ` · ${t('connecting…')}` : ` · ${h.info.reason ?? t('not connected')}`;
     out.push(`<div class="side-section" title="${esc(h.info.reason ?? '')}">${several || !h.info.local ? esc(nameOf(h)) : t('Projects')}<span class="host-state">${esc(state)}</span></div>`);
     if (!s) continue;
     if (!s.projects.length) { out.push(`<div class="side-empty">${t('No projects yet')}</div>`); continue; }
+    // What you hid stays out of the list, unless you ask to see it, it's open, or it needs you.
+    const showAll = app.showHidden;
+    const hiddenProject = new Set(s.projects.filter((p) => p.hidden).map((p) => p.id));
+    const isHidden = (th) => !!th.hidden || hiddenProject.has(th.projectId);
+    const listed = (th) => showAll || !isHidden(th) || !!th.attention || !!th.needsApproval
+      || (app.sel?.host === hostId && app.sel.thread === th.id);
+    const hiddenCount = s.projects.filter((p) => p.hidden && s.threads.some((t) => t.projectId === p.id)).length
+      + s.threads.filter((t) => t.hidden && !hiddenProject.has(t.projectId)).length;
     // A project without threads isn't listed: you start one there from New thread or by adding it again.
-    for (const p of s.projects.filter((x) => s.threads.some((t) => t.projectId === x.id))) {
+    for (const p of s.projects.filter((x) => s.threads.some((t) => t.projectId === x.id && listed(t)))) {
       const key = `${hostId}/${p.id}`;
       const open = !app.collapsedProjects.has(key);
-      out.push(`<div class="proj-row${open ? ' open' : ''}" data-project="${esc(p.id)}" data-host="${esc(hostId)}" title="${esc(p.path)}">`
+      out.push(`<div class="proj-row${open ? ' open' : ''}${p.hidden ? ' hidden-item' : ''}" data-project="${esc(p.id)}" data-host="${esc(hostId)}" title="${esc(p.path)}">`
         + `<button class="disclosure" data-toggle-project="${esc(key)}">${icon('chevron.right', { size: 10 })}</button>`
         + `${icon('folder', { size: 15, cls: 'folder' })}<span class="name">${esc(p.name)}</span>`
         + `<button class="new-in" data-new-in="${esc(p.id)}" data-host="${esc(hostId)}" title="${t('New thread in {project}', { project: esc(p.name) })}">${icon('square.and.pencil', { size: 11 })}</button></div>`);
       if (!open) continue;
-      const threads = s.threads.filter((t) => t.projectId === p.id).sort((a, b) => b.updatedAt - a.updatedAt);
+      const threads = s.threads.filter((t) => t.projectId === p.id && listed(t)).sort((a, b) => b.updatedAt - a.updatedAt);
       // A team's threads together, in the team's order, where its most recent one would be.
       const shown = new Set();
       for (const t of threads) {
         if (shown.has(t.id)) continue;
         const team = t.team && s.hostTeams?.find((x) => x.id === t.team.id);
         const group = team ? team.members.map((m) => threads.find((x) => x.id === m.threadId)).filter(Boolean) : [t];
-        for (const x of group) { shown.add(x.id); out.push(threadRowHTML(hostId, s, x, team && x !== group[0])); }
+        for (const x of group) { shown.add(x.id); out.push(threadRowHTML(hostId, s, x, team && x !== group[0], isHidden(x))); }
       }
     }
+    if (hiddenCount) out.push(`<button class="side-hidden" data-cmd="toggleHidden">${icon(showAll ? 'eye.slash' : 'eye', { size: 12 })}<span>${showAll ? t("Don't show hidden") : tn(hiddenCount, 'Show 1 hidden', 'Show {n} hidden')}</span></button>`);
   }
   if (!app.hosts.size) out.push(`<div class="side-section">${t('Projects')}</div><div class="side-empty">${t('No projects yet')}</div>`);
   $('#side-list').innerHTML = out.join('');
 }
 
-function threadRowHTML(hostId, s, th, nested = false) {
+function threadRowHTML(hostId, s, th, nested = false, hidden = false) {
   const selected = app.sel?.host === hostId && app.sel.thread === th.id;
   const acct = s.accounts.find((a) => a.id === th.accountId);
   const ran = !!th.preview;
@@ -147,7 +161,7 @@ function threadRowHTML(hostId, s, th, nested = false) {
       : th.isWaiting ? `<span class="muted" title="${t('Waiting for a background task')}">${icon('clock', { size: 10 })}</span>`
         : `<span class="when">${esc(relative(th.updatedAt))}</span>`;
   const chip = th.team ? `<span class="role-chip r-${esc(th.team.role)}" title="${t('{member} of a team', { member: esc(th.team.name) })}">${esc(th.team.role === 'executor' ? th.team.name.replace(/^(?:Ejecutor|Executor)\b/, t('Ex.')) : t(ROLE[th.team.role]?.short ?? ''))}</span>` : '';
-  return `<button class="thread-row${selected ? ' selected' : ''}${nested ? ' nested' : ''}" data-thread="${esc(th.id)}" data-host="${esc(hostId)}" title="${esc(th.title)}">${dot}${chip}<span class="title">${esc(th.team ? th.title.replace(/^[^·]+·\s*/, '') : th.title)}</span>${extra}${status}</button>`;
+  return `<button class="thread-row${selected ? ' selected' : ''}${nested ? ' nested' : ''}${hidden ? ' hidden-item' : ''}" data-thread="${esc(th.id)}" data-host="${esc(hostId)}" title="${esc(th.title)}">${dot}${chip}<span class="title">${esc(th.team ? th.title.replace(/^[^·]+·\s*/, '') : th.title)}</span>${extra}${status}</button>`;
 }
 
 // MARK: - «Limits» footer (UsageFooter) — always visible
@@ -1272,6 +1286,9 @@ function projectContextMenu(x, y, hostId, projectId) {
   if (has(hostId, 'worktrees')) items.push({ label: t('New thread in a worktree'), action: () => newThread(hostId, projectId, true) });
   if (has(hostId, 'teams')) items.push({ label: t('New team of agents…'), action: () => sheets.openNewTeam(hostId, projectId) });
   items.push(...projectMenuItems(hostId, projectId));
+  if (has(hostId, 'hideItems')) items.push('-', p.hidden
+    ? { label: t('Show project'), action: () => setHidden(hostId, { setProjectHidden: { projectId, hidden: false } }) }
+    : { label: t('Hide project'), action: () => setHidden(hostId, { setProjectHidden: { projectId, hidden: true } }, t('“{name}” hidden, with its threads. «Show hidden», at the end of the list, brings it back.', { name: p.name })) });
   if (has(hostId, 'projects')) items.push('-', { label: t('Remove from Relevo…'), danger: true, action: async () => {
     const ok = await alertSheet({ title: t('Remove “{project}” from Relevo?', { project: p.name }), message: t("The project's folder isn't touched; only the threads saved in Relevo are deleted."), buttons: [{ label: t('Remove and delete its threads'), role: 'destructive' }, { label: t('Cancel'), role: 'cancel' }] });
     if (!ok) return;
@@ -1280,6 +1297,18 @@ function projectContextMenu(x, y, hostId, projectId) {
     if (app.sel?.host === hostId && summaryOf(hostId, app.sel.thread)?.projectId === projectId) select(null, null);
   } });
   showMenu({ x, y }, items);
+}
+
+/** Hides or shows a thread or project; what you hide, if open, is closed so it leaves the list. */
+async function setHidden(hostId, req, done) {
+  const r = await request(hostId, req);
+  if (!r.ok) { toast(r.error); return; }
+  const hid = req.setThreadHidden?.hidden ?? req.setProjectHidden?.hidden;
+  if (hid && !app.showHidden && app.sel?.host === hostId) {
+    const open = summaryOf(hostId, app.sel.thread);
+    if (open && (open.id === req.setThreadHidden?.threadId || open.projectId === req.setProjectHidden?.projectId)) select(null, null);
+  }
+  if (done) toast(done);
 }
 
 function threadContextMenu(x, y, hostId, threadId) {
@@ -1297,6 +1326,9 @@ function threadContextMenu(x, y, hostId, threadId) {
       if (!r.ok) toast(r.error);
     } },
     '-',
+    ...(has(hostId, 'hideItems') ? [th.hidden
+      ? { label: t('Show thread'), action: () => setHidden(hostId, { setThreadHidden: { threadId, hidden: false } }) }
+      : { label: t('Hide thread'), action: () => setHidden(hostId, { setThreadHidden: { threadId, hidden: true } }, t('“{name}” hidden. It keeps working, and comes back to the list when it needs you. «Show hidden», at the end of the list, shows it.', { name: th.title })) }] : []),
     { label: t('Delete thread'), danger: true, disabled: !has(hostId, 'threads'), action: async () => {
       const r = await request(hostId, { deleteThread: { threadId } });
       if (!r.ok) { toast(r.error); return; }
@@ -1363,6 +1395,7 @@ const commands = {
   },
   newThread: () => newThread(),
   addProject: () => sheets.openNewProject(),
+  toggleHidden: () => { app.showHidden = !app.showHidden; save('showHidden', app.showHidden); render(); },
   pairWelcome: () => {
     const link = $('#welcome-link')?.value.trim();
     if (!/^relevocompanion:\/\/pair\?/.test(link ?? '')) { toast(t('Paste a relevocompanion://pair?… link')); return; }

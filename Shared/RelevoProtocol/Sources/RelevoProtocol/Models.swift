@@ -110,11 +110,14 @@ public struct RemoteProject: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
     public var path: String
+    /// You hid it in the apps' lists, with its threads (Relevo hosts that list "hideItems").
+    public var hidden: Bool?
 
-    public init(id: UUID, name: String, path: String) {
+    public init(id: UUID, name: String, path: String, hidden: Bool? = nil) {
         self.id = id
         self.name = name
         self.path = path
+        self.hidden = hidden
     }
 }
 
@@ -134,9 +137,13 @@ public struct RemoteThreadSummary: Codable, Hashable, Identifiable, Sendable {
     public var team: RemoteTeamRef?
     /// Something in it waits for you: the orchestrator talking to you, a question… (Relevo hosts only).
     public var attention: RemoteAttention?
+    /// You hid it in the apps' lists; it keeps working (Relevo hosts that list "hideItems").
+    public var hidden: Bool?
 
     public init(id: UUID, projectId: UUID, title: String, updatedAt: Date, isRunning: Bool, needsApproval: Bool,
-                accountId: UUID?, preview: String?, isWaiting: Bool? = nil, team: RemoteTeamRef? = nil, attention: RemoteAttention? = nil) {
+                accountId: UUID?, preview: String?, isWaiting: Bool? = nil, team: RemoteTeamRef? = nil, attention: RemoteAttention? = nil,
+                hidden: Bool? = nil) {
+        self.hidden = hidden
         self.isWaiting = isWaiting
         self.team = team
         self.attention = attention

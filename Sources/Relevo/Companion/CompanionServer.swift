@@ -318,6 +318,8 @@ final class CompanionPeer {
             break   // Relevo hosts only: the Mac app updates itself
         case .setNotify:
             break   // Relevo hosts only: the Mac app has no "Notifications" switches
+        case .setThreadHidden, .setProjectHidden:
+            break   // Relevo hosts only: the Mac app doesn't list "hideItems"
         }
     }
 

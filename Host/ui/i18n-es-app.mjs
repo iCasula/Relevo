@@ -327,6 +327,16 @@ export const ES_APP = {
   'Title': 'Título',
   'Regenerate title with AI': 'Regenerar título con IA',
   'Delete thread': 'Eliminar hilo',
+  // Hiding threads and projects
+  'Hide thread': 'Ocultar hilo',
+  'Show thread': 'Mostrar hilo',
+  'Hide project': 'Ocultar proyecto',
+  'Show project': 'Mostrar proyecto',
+  'Show 1 hidden': 'Mostrar 1 oculto',
+  'Show {n} hidden': 'Mostrar {n} ocultos',
+  "Don't show hidden": 'No mostrar los ocultos',
+  '“{name}” hidden, with its threads. «Show hidden», at the end of the list, brings it back.': '«{name}» oculto, con sus hilos. «Mostrar ocultos», al final de la lista, lo trae de vuelta.',
+  '“{name}” hidden. It keeps working, and comes back to the list when it needs you. «Show hidden», at the end of the list, shows it.': '«{name}» oculto. Sigue trabajando y vuelve a la lista cuando te necesite. «Mostrar ocultos», al final de la lista, lo enseña.',
   // Menu bar
   'About Relevo': 'Acerca de Relevo',
   'Settings…': 'Ajustes…',

@@ -60,9 +60,12 @@ struct ThreadListView: View {
                             NavigationLink(value: thread.id) {
                                 ThreadRow(thread: thread, account: viewModel.account(for: thread), isLive: viewModel.client.isConnected)
                             }
+                            .modifier(HideActions(viewModel: viewModel, thread: thread))
                         }
                     } header: {
-                        ProjectHeader(project: section.project, isCreating: viewModel.creatingIn == section.project.id) {
+                        ProjectHeader(project: section.project, isCreating: viewModel.creatingIn == section.project.id,
+                                      canHide: viewModel.client.hidesItems && viewModel.client.isConnected,
+                                      setHidden: { viewModel.setHidden(section.project, $0) }) {
                             Task { await viewModel.newThread(in: section.project) }
                         }
                     }
@@ -73,18 +76,30 @@ struct ThreadListView: View {
                                     ThreadRow(thread: thread, account: viewModel.account(for: thread), isLive: viewModel.client.isConnected,
                                               task: group.team.members.first { $0.threadId == thread.id }?.task)
                                 }
+                                .modifier(HideActions(viewModel: viewModel, thread: thread))
                             }
                         } header: {
                             TeamHeader(team: group.team, projectName: section.project.name)
                         }
                     }
                 }
+                if viewModel.hiddenCount > 0 && viewModel.searchText.isEmpty {
+                    Section {
+                        Button(viewModel.showHidden ? String(localized: "Don't show hidden") : String(localized: "Show hidden (\(viewModel.hiddenCount))"),
+                               systemImage: viewModel.showHidden ? "eye.slash" : "eye") {
+                            withAnimation { viewModel.showHidden.toggle() }
+                        }
+                        .font(.subheadline)
+                    }
+                }
             }
+            // With nothing hidden left, «show hidden» goes off: what you hide next leaves the list.
+            .onChange(of: viewModel.hiddenCount) { _, count in if count == 0 { viewModel.showHidden = false } }
             .listStyle(.insetGrouped)
             .searchable(text: $viewModel.searchText, prompt: "Search threads")
             .refreshable { await viewModel.refresh() }
             .overlay {
-                if viewModel.sections.isEmpty {
+                if viewModel.sections.isEmpty && (viewModel.hiddenCount == 0 || !viewModel.searchText.isEmpty) {
                     if viewModel.searchText.isEmpty {
                         ContentUnavailableView("No projects", systemImage: "folder",
                                                description: Text("Add a project on \(viewModel.client.snapshot?.macName ?? String(localized: "the Mac")) and it will show up here."))
@@ -145,9 +160,41 @@ struct ThreadListView: View {
     }
 }
 
+/// Swipe a thread (or touch and hold it) to hide it, or to show it again.
+private struct HideActions: ViewModifier {
+    let viewModel: ThreadListViewModel
+    let thread: RemoteThreadSummary
+
+    func body(content: Content) -> some View {
+        let hidden = viewModel.isHidden(thread)
+        if viewModel.client.hidesItems && viewModel.client.isConnected {
+            content
+                .opacity(hidden ? 0.55 : 1)
+                .swipeActions(edge: .trailing) { button(hidden) }
+                .contextMenu { button(hidden) }
+        } else {
+            content.opacity(hidden ? 0.55 : 1)
+        }
+    }
+
+    @ViewBuilder
+    private func button(_ hidden: Bool) -> some View {
+        // A thread hidden with its project is shown again by showing the project.
+        if thread.hidden == true {
+            Button("Show thread", systemImage: "eye") { viewModel.setHidden(thread, false) }
+                .tint(.blue)
+        } else if !hidden {
+            Button("Hide thread", systemImage: "eye.slash") { viewModel.setHidden(thread, true) }
+                .tint(.gray)
+        }
+    }
+}
+
 private struct ProjectHeader: View {
     let project: RemoteProject
     let isCreating: Bool
+    var canHide = false
+    var setHidden: (Bool) -> Void = { _ in }
     let newThread: () -> Void
 
     var body: some View {
@@ -162,11 +209,27 @@ private struct ProjectHeader: View {
             Spacer()
             if isCreating {
                 ProgressView()
+            } else if canHide {
+                // A tap starts a thread; touch and hold for the project's menu (a section header takes no context menu).
+                Menu {
+                    Button("New thread in \(project.name)", systemImage: "square.and.pencil", action: newThread)
+                    if project.hidden == true {
+                        Button("Show project", systemImage: "eye") { setHidden(false) }
+                    } else {
+                        Button("Hide project", systemImage: "eye.slash") { setHidden(true) }
+                    }
+                } label: {
+                    Label("New thread in \(project.name)", systemImage: "plus")
+                        .labelStyle(.iconOnly)
+                } primaryAction: {
+                    newThread()
+                }
             } else {
                 Button("New thread in \(project.name)", systemImage: "plus", action: newThread)
                     .labelStyle(.iconOnly)
             }
         }
+        .opacity(project.hidden == true ? 0.55 : 1)
     }
 }
 
