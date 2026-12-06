@@ -4,6 +4,23 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.91 — 2026-12-06
+
+### Fixed
+
+- **Claude Code on a server of your own keeps working through a long task.** Since Claude Code 2.1.304 its tool
+  search is on behind any Anthropic-compatible server too: some tools come only after a search, whose answer
+  carries a `tool_reference` block that only Anthropic's API takes. A local llama.cpp server's chat template refuses
+  it with a 500, and Claude Code drops the block only after a 400 or 422, so every later request of that session
+  failed the same way until it was replaced. An API account on another provider's server now runs Claude Code
+  without tool search (all its tools come upfront), and one on a server of your own without pre-release fields
+  either; the host's environment can still set both.
+- **A session the server no longer takes starts over.** When a server refuses something already in a session,
+  Relevo leaves that session with a notice, and the next message starts a new one with the thread's context,
+  instead of failing every request after it.
+- **A turn Relevo cut is not an error.** When you stop a Claude Code agent, or an urgent message interrupts it,
+  Claude Code ends the turn as an error during execution, and Relevo showed it as one. It's what was asked.
+
 ## 0.7.90 — 2026-12-06
 
 ### Fixed

@@ -256,6 +256,7 @@ export const ES_HOST = {
   'Finished in the background: {task}. The agent resumes.': 'Terminó en segundo plano: {task}. El agente retoma.',
   'a task': 'una tarea',
   'Retrying the API call…': 'Reintentando la llamada a la API…',
+  "The server doesn't take something that is already in this session: the next message starts a new one with the thread's context": 'El servidor no acepta algo que ya está en esta sesión: el siguiente mensaje empieza una nueva con el contexto del hilo',
   'The run ended with an error ({subtype}).': 'La ejecución terminó con error ({subtype}).',
   'limit|usage': 'uso',
   "You've reached Claude's {type} limit.": 'Has alcanzado el límite de {type} de Claude.',

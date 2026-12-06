@@ -64,12 +64,16 @@ export function resetFromText(message, from = Date.now()) {
   return from / 1000 + secs;
 }
 const UNAVAILABLE_RE = /overloaded_error|\boverloaded\b|\b529\b|over capacity|capacity constraints/i;
+// A server that can't take something already in the session: a llama.cpp chat template refusing a content type
+// Claude Code sent (the tool_reference of its tool search) fails every later request of that session the same way.
+const BAD_HISTORY_RE = /unexpected content part type|unsupported content (?:block |part )?type|jinja exception/i;
 
 export function classify(message) {
   const text = String(message ?? '').slice(-2000);
   if (AUTH_RE.test(text)) return 'auth';
   if (LIMIT_RE.test(text)) return 'limit';
   if (UNAVAILABLE_RE.test(text)) return 'unavailable';
+  if (BAD_HISTORY_RE.test(text)) return 'badHistory';
   return 'other';
 }
 
@@ -152,6 +156,7 @@ export class ClaudeSession extends EventEmitter {
     if (!this.alive) this.start();
     this.turnActive = true;
     this.pendingLimit = null;
+    this.interrupted = false;
     this.lastActive = Date.now();
     this.emit('status', t('{agent} is working…', { agent: 'Claude' }));
     this._write({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } });
@@ -168,7 +173,7 @@ export class ClaudeSession extends EventEmitter {
     return true;
   }
 
-  interrupt() { if (this.alive) this._control({ subtype: 'interrupt' }); }
+  interrupt() { if (this.alive) { this.interrupted = true; this._control({ subtype: 'interrupt' }); } }
 
   setMode(mode) {
     this.mode = mode;
@@ -290,7 +295,11 @@ export class ClaudeSession extends EventEmitter {
       case 'result': {
         this.turnActive = false;
         const failed = o.is_error || (o.subtype && o.subtype !== 'success');
-        if (failed) {
+        // The turn Relevo cut (you stopped it, or an urgent message came): Claude Code ends it as an error during
+        // execution («[ede_diagnostic] … stop_reason=tool_use»), which is what was asked, not a failure.
+        const cut = failed && this.interrupted && o.subtype === 'error_during_execution';
+        this.interrupted = false;
+        if (failed && !cut) {
           const text = o.result || (o.errors ?? []).join('\n') || t('The run ended with an error ({subtype}).', { subtype: o.subtype });
           const failure = { kind: classify(text), message: text, resetsAt: null };
           if (this.pendingLimit && failure.kind !== 'auth') { failure.kind = 'limit'; failure.resetsAt = this.pendingLimit.resetsAt; }

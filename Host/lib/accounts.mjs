@@ -133,6 +133,12 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
         Object.assign(env, { ANTHROPIC_BASE_URL: baseURL, ANTHROPIC_AUTH_TOKEN: def.apiKey ?? '' });
         if (main) Object.assign(env, { ANTHROPIC_MODEL: main, ANTHROPIC_DEFAULT_OPUS_MODEL: main, ANTHROPIC_DEFAULT_SONNET_MODEL: main });
         if (fast) Object.assign(env, { ANTHROPIC_DEFAULT_HAIKU_MODEL: fast, ANTHROPIC_SMALL_FAST_MODEL: fast });
+        // No tool search on another provider's server: its tool_reference blocks are Anthropic's own, and Claude Code
+        // drops them only after a 400 or 422, while a llama.cpp server answers 500 and fails every later request of
+        // the session. A server of your own gets no pre-release fields either (they also keep tool search off). The
+        // host's environment can still set both.
+        env.ENABLE_TOOL_SEARCH ??= 'false';
+        if (p === API_PRESETS.custom) env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS ??= '1';
       } else env.ANTHROPIC_API_KEY = def.apiKey ?? '';
       return { ...base, kind: `api:${def.preset ?? 'custom'}`, agentName: `Claude Code + ${def.name}`, symbol: p.symbol, tint: p.tint, Session: ClaudeSession,
         probe: () => apiProbe(def, p), bin: bins.claude, env, home, usesAPIKey: true, models: [{ id: 'default', name: t('Default ({model})', { model: models.find((m) => m.id === main)?.name ?? main }) }, ...models] };

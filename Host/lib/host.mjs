@@ -2046,11 +2046,16 @@ export class Host {
         r.limit = { accountId: account.id, message: f.message, resetsAt: f.resetsAt ?? null, isCapacity: f.kind === 'unavailable', isNoPlan: false };
         if (f.kind === 'limit') { r.limitHit = true; this._noteLimit(account, t.model, f.resetsAt); }
       }
-      if (f.kind === 'sessionLost') {
-        // The CLI lost its session: a fresh one gets the thread's context instead.
+      if (f.kind === 'sessionLost' || f.kind === 'badHistory') {
+        // The CLI lost its session, or the server can't take something already in it (every later request would
+        // fail the same way): a fresh one gets the thread's context instead.
         t.sessionId = null;
         t.handoffPending = this._known(t).some((i) => i.kind === 'user');
-        this.agents.delete(t.id);
+        if (this.agents.get(t.id) === s) this.agents.delete(t.id);
+        if (f.kind === 'badHistory') {
+          setImmediate(() => s.close?.()); // once this turn has ended: its process is still running
+          this._append(t, { id: uuid(), kind: 'notice', text: i18n.t("The server doesn't take something that is already in this session: the next message starts a new one with the thread's context") });
+        }
       }
       if (t.queued.length) t.queuePaused = true;
       this._changed(t);
