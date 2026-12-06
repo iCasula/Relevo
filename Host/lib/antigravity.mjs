@@ -60,12 +60,15 @@ export function ensureLeanAgent(home, env = process.env) {
 const AGENT_REFUSED = /unknown component|failed to resolve components|unknown agent/i;
 
 /**
- * In full access agy runs its commands outside its own terminal sandbox, as Codex does in full access
- * (danger-full-access). On a Windows host that sandbox can fail to start any program (exit code -1073741502,
- * STATUS_DLL_INIT_FAILED), and only some models get the BypassSandbox parameter that steps out of it: with the others
- * the agent can't run a single command. Passed with --settings, which applies to that run only and is never saved.
+ * In full access agy runs in its Default agent mode (agentMode ""), where commands run outside its terminal sandbox,
+ * as Codex does in full access (danger-full-access). Since agy 1.5.7 a run with no saved mode, headless ones
+ * included, starts in Auto, which runs every command in that sandbox. On a Windows host the sandbox can fail to start
+ * any program (exit code -1073741502, STATUS_DLL_INIT_FAILED), and only some models get the BypassSandbox parameter
+ * that steps out of it: with the others the agent can't run a single command. In Default a headless agy denies a
+ * command it would ask about, and that comes to Relevo's guard as before (_offerRetry). (enableTerminalSandbox: false
+ * doesn't do it: Auto still runs the command in the sandbox.) Passed with --settings, for that run only, never saved.
  */
-export const FULL_ACCESS_SETTINGS = { enableTerminalSandbox: false };
+export const FULL_ACCESS_SETTINGS = { agentMode: '' };
 export const fullAccessSettingsText = () => `${JSON.stringify(FULL_ACCESS_SETTINGS)}\n`;
 
 /**

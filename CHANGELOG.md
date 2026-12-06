@@ -4,6 +4,17 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.87 — 2026-12-06
+
+### Fixed
+
+- **Antigravity agents in full access run their commands outside agy's sandbox, for real this time.** The
+  setting 0.7.86 passed (`enableTerminalSandbox: false`) didn't do it: since agy 1.5.7 a headless run starts in
+  Auto mode, which runs every command in the sandbox whatever that setting says. In full access agy now runs in its
+  Default mode (`agentMode: ""`), as before agy changed its default: a command runs outside the sandbox, and under the
+  guard the first one in a turn comes to Relevo, which lets it through and goes on without asking again in that
+  turn.
+
 ## 0.7.86 — 2026-12-06
 
 ### Fixed

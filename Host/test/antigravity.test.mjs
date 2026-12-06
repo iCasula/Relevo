@@ -203,12 +203,12 @@ process.stdin.on('end', () => {
   const home = path.join(dir, 'home');
   const file = ensureFullAccessSettings(home);
   assert.equal(file, path.join(home, '.gemini', 'config', 'relevo-full-access.json'));
-  assert.deepEqual(FULL_ACCESS_SETTINGS, { enableTerminalSandbox: false });
+  assert.deepEqual(FULL_ACCESS_SETTINGS, { agentMode: '' }, 'agy\'s Default mode, not Auto');
 
   // Full access under the guard, as a team's agents run: the settings go with every run.
   const full = new AntigravitySession({ bin, cwd: dir, env: process.env, model: 'gemini-4-hydrogen-medium', mode: 'full', guarded: true, fullAccessSettings: file });
   await turn(full, 'hola');
-  assert.deepEqual(runs()[0].settings, { enableTerminalSandbox: false });
+  assert.deepEqual(runs()[0].settings, { agentMode: '' });
   assert.ok(!runs()[0].args.includes('--dangerously-skip-permissions'), 'the guard still sees what agy denies');
   // Another mode keeps agy's sandbox.
   const edits = new AntigravitySession({ bin, cwd: dir, env: process.env, model: 'gemini-4-hydrogen-medium', mode: 'autoEdit', fullAccessSettings: file });
