@@ -1483,6 +1483,17 @@ export class Host {
   _touch(t, item) { this._rt(t).dirty.add(item.id); }
 
   /**
+   * What happened while a thread was on another model: the items since it left its own session (catchUpFrom, a
+   * date). Not a position in the list: that moves whenever the thread is saved, since it keeps only its newest
+   * items. A small number is such a position, kept by an older host.
+   */
+  _awayItems(t) {
+    const from = t.catchUpFrom ?? 0;
+    const away = from > 1e6 ? t.items.filter((i) => (i.date ?? 0) >= from) : t.items.slice(from);
+    return away.filter((i) => !t.contextFrom || (i.date ?? 0) >= t.contextFrom);
+  }
+
+  /**
    * A team agent's message stuck in a loop (the same order hundreds of times: «buscar 1, 2, 3…»): it's cut where the
    * loop starts and the agent stopped there; the turn ends as usual, so what it said before still goes out.
    */
@@ -1698,7 +1709,7 @@ export class Host {
     if (effort === undefined) effort = this._carriedEffort(t, target, model);
     // Its session stays available: coming back to this provider resumes it instead of a full handoff.
     t.sessions ??= {};
-    if (t.sessionId && RESUMABLE(from)) t.sessions[from.id] = { sessionId: t.sessionId, model: fromModel, at: now(), upTo: t.items.length };
+    if (t.sessionId && RESUMABLE(from)) t.sessions[from.id] = { sessionId: t.sessionId, model: fromModel, at: now() };
     t.accountId = target.id;
     t.model = model || 'default';
     t.effort = effort || null;
@@ -1707,10 +1718,11 @@ export class Host {
     const saved = t.sessions[target.id];
     delete t.sessions[target.id];
     let resumed = false;
-    if (saved && t.handoffPending && RESUMABLE(target) && now() - saved.at < RESUME_WITHIN && saved.upTo <= t.items.length) {
+    if (saved && t.handoffPending && RESUMABLE(target) && now() - saved.at < RESUME_WITHIN) {
       t.sessionId = saved.sessionId;
       t.handoffPending = false;
-      t.catchUpFrom = saved.upTo;
+      // What it hears is what happened since it left, by date (_awayItems).
+      t.catchUpFrom = saved.at;
       resumed = true;
     }
     r.limit = null;
@@ -1830,7 +1842,7 @@ export class Host {
     } else if (t.catchUpFrom != null) {
       // Back in its own session: only what happened while it was away.
       const accounts = new Map(this.accounts.map((a) => [a.id, a]));
-      const away = t.items.slice(t.catchUpFrom).filter((i) => !t.contextFrom || (i.date ?? 0) >= t.contextFrom);
+      const away = this._awayItems(t);
       const workState = this._workState(t.projectPath);
       const traceFile = saveTrace({ dir: this._traceDir(t), threadId: t.id, title: t.title, items: away, accounts, workState });
       prompt = catchUpText({ items: away, accounts, workState, pendingRequest, traceFile, fromTeam: !!meta.from }) + prompt;
@@ -2117,8 +2129,12 @@ export class Host {
       t.updatedAt = now();
       this._changed(t);
       // A model change waiting for this turn to end doesn't make it any less finished: it reports, then switches.
-      // Only what's new since the last report (a turn the agent resumed by itself continues the same request).
-      const start = Math.max(userItem ? t.items.indexOf(userItem) + 1 : 0, r.reportedUpTo?.get(userItem?.id) ?? 0);
+      // Only what's new since the last report (a turn the agent resumed by itself continues the same request, as
+      // agy does after a command Relevo let through), found by the last item reported: a position in the list
+      // moves whenever the thread is saved, since it keeps only its newest items (_saveThread).
+      const lastReported = r.reported?.get(userItem?.id);
+      const after = lastReported ? t.items.findIndex((i) => i.id === lastReported) + 1 : 0;
+      const start = Math.max(userItem ? t.items.indexOf(userItem) + 1 : 0, after);
       const turn = t.items.slice(start);
       // Out of quota only if this turn really ended on an error: a stale flag must never swallow a report.
       if (r.limitHit && !turn.some((i) => i.kind === 'error')) { this.log(i18n.t('team: “{thread}” had a limit marked with no error in this turn; it is reported all the same', { thread: t.title })); r.limitHit = false; }
@@ -2134,11 +2150,10 @@ export class Host {
         if (member?.noteRequested) member.noteRequested = false;
         // Stopped by you or out of quota: deliberately not reported (nor its orders sent). The others carry on.
         for (const i of turn) if (i.kind === 'assistant') i.teamSkip = true;
-        if (r.stopRequested || r.limitHit) t.teamReportedUpTo = t.items.length;
         // Why its orchestrator heard nothing: if it then sits idle with its task open, the watchdog says so.
         t.teamSkipped = { why: skip, at: now() };
       } else if (t.team) {
-        r.reportedUpTo = new Map([[userItem?.id, t.items.length]]);
+        r.reported = new Map([[userItem?.id, t.items.at(-1)?.id]]);
         try {
           this.teams.onTurnFinished(t, {
             items: turn.filter((i) => i.kind === 'assistant' && i.text),
@@ -2154,7 +2169,6 @@ export class Host {
             silent: !turn.some((i) => (i.kind === 'assistant' && i.text?.trim()) || i.kind === 'tool' || i.kind === 'error') && r.stallCutFor !== r.turnStartedAt,
             input: userItem ?? null,
           });
-          t.teamReportedUpTo = t.items.length;
         } catch (e) {
           this.log(i18n.t('team: failed to report the turn of “{thread}”: {error}', { thread: t.title, error: e?.stack ?? e }));
         }

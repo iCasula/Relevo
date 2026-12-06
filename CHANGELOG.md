@@ -4,6 +4,20 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.90 — 2026-12-06
+
+### Fixed
+
+- **A team's Antigravity agents report as soon as their turn ends.** Since 0.7.87 agy goes on in a second run after
+  the first command Relevo lets through, and on a long thread Relevo lost track of where that second part began: a
+  thread keeps only its newest 1,500 items when it's saved, and Relevo remembered a position in that list. An
+  executor's or the researcher's report came out empty and reached the orchestrator about a minute later, from the
+  safety net; an orchestrator on Antigravity was told its turn had ended without an answer, and answered the same
+  message twice. Relevo now remembers the last item it reported, not its position.
+- **Back in its own session, an agent hears what happened while it was away.** Coming back to a provider's session
+  within 12 hours, what it was told was counted from a position in the thread's list, which saving had moved, so it
+  could hear nothing of what happened meanwhile. It's now counted from the time it left.
+
 ## 0.7.89 — 2026-12-06
 
 ### Changed
