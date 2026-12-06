@@ -619,14 +619,17 @@ public struct RemoteRuntime: Codable, Hashable, Sendable {
     public var resumeAt: Date?
     /// You asked for a fresh session while the agent worked: it is renewed when its turn ends (`renewNow`).
     public var renewWanted: Bool?
+    /// You asked for a clean session while the agent worked: it starts one when its turn ends (`renewNow` with `clean`).
+    public var cleanWanted: Bool?
 
     public init(isRunning: Bool, statusLine: String?, limit: RemoteLimit?, suggestion: RemoteSuggestion?, mode: RemoteMode,
                 selectedAccountId: UUID?, selectedModel: String?, selectedEffort: String?, relayCandidates: [RemoteCandidate],
                 queued: [RemoteQueuedMessage]? = nil, queuePaused: Bool? = nil, usage: [RemoteWindow]? = nil, usageNote: String? = nil,
                 backgroundTasks: [RemoteBackgroundTask]? = nil, limitPlan: RemoteLimitPlan? = nil, defaultLimitPlan: RemoteLimitPlan? = nil,
                 pendingRelay: RemotePendingRelay? = nil, resumeAt: Date? = nil, canWait: Bool? = nil, resumeUnknown: Bool? = nil,
-                renewWanted: Bool? = nil) {
+                renewWanted: Bool? = nil, cleanWanted: Bool? = nil) {
         self.renewWanted = renewWanted
+        self.cleanWanted = cleanWanted
         self.canWait = canWait
         self.resumeUnknown = resumeUnknown
         self.backgroundTasks = backgroundTasks

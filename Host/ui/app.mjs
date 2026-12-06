@@ -1176,6 +1176,18 @@ function modelMenu(anchor) {
       }),
     });
   }
+  if (rt && has(hostId, 'cleanSession')) {
+    const waiting = !!rt.cleanWanted;
+    items.push({
+      label: waiting ? t('Clean session pending: cancel') : t('Start a new session'),
+      help: waiting ? t('It starts a clean session when the agent finishes its turn.') : t("A clean session, with nothing handed over: no handoff note, summary or trace, so it costs no tokens. What was said stays here for you. In a team, the agent gets the team's memory and its task. If it is working, this is done when it finishes its turn."),
+      action: () => request(hostId, { renewNow: { threadId, on: !waiting, clean: !waiting } }).then((r) => {
+        if (!r.ok) toast(r.error);
+        else toast(waiting ? t('Clean session cancelled') : r.started ? t('The next message starts a clean session') : t('It starts a clean session when it finishes its turn'));
+      }),
+    });
+    items.push({ label: t('Switch to this model in a new session'), help: t('The model you choose starts a clean session, with nothing handed over.'), submenu: (snap(hostId)?.accounts ?? []).filter((a) => !a.hidden && a.status?.loggedIn !== false).flatMap((a) => [{ section: a.name }, ...visibleModels(a).map((m) => ({ label: m.name, action: () => { dropSwitch(`${hostId}/${threadId}`); sendTo(hostId, Client.select(threadId, a.id, m.id, true)); toast(t('{model} starts a clean session', { model: `${a.name} · ${m.name}` })); } }))]) });
+  }
   items.push('-', { label: t('Manage subscriptions…'), action: () => sheets.openSettings('accounts', hostId) });
   showMenu(anchor, items);
 }

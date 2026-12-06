@@ -253,6 +253,24 @@ export class CodexSession extends EventEmitter {
       return true;
     } catch { return false; }
   }
+  /**
+   * Codex's own compaction (app-server `thread/compact/start`): it summarises the thread in place, as a turn of its
+   * own (turn/started, a contextCompaction item, turn/completed). False when there is no thread or this Codex
+   * refuses: the caller then renews the session its own way.
+   */
+  async compact() {
+    if (!this.rpc || !this.ready || !this.threadId || this.turnActive) return false;
+    this.compacting = true;
+    this.turnActive = true;
+    this.reported = false;
+    try {
+      const r = await this.rpc.request('thread/compact/start', { threadId: this.threadId });
+      if (!r?.error) return true;
+    } catch {}
+    this.compacting = false;
+    this.turnActive = false;
+    return false;
+  }
   setMode(mode) { this.mode = mode; }
   _policy() { return this.mode === 'full' && this.guarded ? 'guarded' : this.mode; }
   setModel(model) { this.model = model === 'default' ? '' : model; }
@@ -292,6 +310,7 @@ export class CodexSession extends EventEmitter {
       case 'item/completed': this._itemCompleted(p.item ?? {}); break;
       case 'turn/completed': {
         if (p.turn?.status === 'failed') this._turnError(p.turn.error);
+        if (this.compacting) { this.compacting = false; this.emit('compacted', { ok: p.turn?.status !== 'failed' }); }
         this.turnActive = false;
         this._tokens();
         this.emit('turnFinished');
@@ -320,9 +339,17 @@ export class CodexSession extends EventEmitter {
         if (windows.length) this.emit('usage', { windows, plan: planName(p.rateLimits?.planType) });
         break;
       }
-      case 'thread/compacted': this.emit('notice', t('{agent} compacted the context', { agent: 'Codex' })); break;
+      case 'thread/compacted': this._compacted(); break;
       case 'model/rerouted': if (p.toModel ?? p.model) this.emit('notice', t('Codex switched to the model {model}', { model: p.toModel ?? p.model })); break;
     }
+  }
+
+  /** It compacted: what Relevo asked for (said once, as the turn ends), or by itself (a notice, once per turn). */
+  _compacted() {
+    if (this.compacting) { this.compacting = false; this.compactNoted = this.turnId; this.emit('compacted', { ok: true }); return; }
+    if (this.compactNoted === this.turnId) return;
+    this.compactNoted = this.turnId;
+    this.emit('notice', t('{agent} compacted the context', { agent: 'Codex' }));
   }
 
   _turnError(err) {
@@ -379,7 +406,7 @@ export class CodexSession extends EventEmitter {
       case 'mcpToolCall': this.emit('toolFinished', item.id, !item.error, cap(JSON.stringify(item.error ?? item.result?.content ?? ''))); break;
       case 'dynamicToolCall': this.emit('toolFinished', item.id, item.success !== false, ''); break;
       case 'webSearch': this.emit('toolFinished', item.id, true, ''); break;
-      case 'contextCompaction': this.emit('notice', t('{agent} compacted the context', { agent: 'Codex' })); break;
+      case 'contextCompaction': this._compacted(); break;
     }
   }
 

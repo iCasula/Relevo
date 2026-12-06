@@ -12,6 +12,8 @@ import path from 'node:path';
 
 /** Characters for the whole brief (≈ 3–4k tokens). */
 export const BRIEF_BUDGET = 14_000;
+/** A team member's renewed session: the rest comes with the team's instructions (≈ 1.5k tokens). */
+export const SLIM_BUDGET = 6_000;
 const GOAL_MAX = 1_500;
 const PLAN_MAX = 1_500;
 const STATE_MAX = 2_500;
@@ -208,7 +210,12 @@ ${closing(pendingRequest, fromTeam)}
 `;
 }
 
-export function handoffText({ items, accounts, projectPath, target, pendingRequest, workState = null, traceFile = null, budget = BRIEF_BUDGET, fresh = false, background = [], note = null, fromTeam = false }) {
+/**
+ * `slim`: a team member's renewed session. Its handoff note, its task, the decisions and your latest messages come
+ * with the team's instructions; this adds only the git state and its last exchange.
+ */
+export function handoffText({ items, accounts, projectPath, target, pendingRequest, workState = null, traceFile = null, budget = BRIEF_BUDGET, fresh = false, background = [], note = null, fromTeam = false, slim = false }) {
+  if (slim) budget = Math.min(budget, SLIM_BUDGET);
   const agents = [...new Set(items.filter((i) => i.kind === 'assistant').map((i) => accounts.get(i.accountId)?.agentName).filter(Boolean))].join(', ');
   const intro = fresh
     ? 'Sigues con tu propio trabajo en una sesión nueva: Relevo la ha renovado porque la anterior se había hecho muy larga. Esto es un resumen de lo que llevabas, no la conversación entera.'
@@ -217,8 +224,8 @@ export function handoffText({ items, accounts, projectPath, target, pendingReque
 ${intro}
 - Proyecto: ${projectPath}
 - El código y los cambios ya están en disco: léelos de los ficheros (git status, git diff), no esperes encontrarlos aquí.
-- Comprueba lo que quedó a medias antes de repetirlo y no rehagas lo que ya está hecho.${traceFile ? `\n- Si te falta algún detalle, la conversación completa está en ${traceFile} (léela solo si hace falta).` : ''}${backgroundBlock(background)}${note?.text ? `\n\nTu nota de traspaso (la escribiste tú justo antes de renovar la sesión; fíate de ella):\n${note.text}` : ''}`;
-  const body = threadBrief({ items, accounts, pendingRequest, workState, traceFile, budget: budget - head.length });
+- Comprueba lo que quedó a medias antes de repetirlo y no rehagas lo que ya está hecho.${traceFile ? `\n- Si te falta algún detalle, ${fresh ? 'tu sesión anterior entera' : 'la conversación completa'} está en ${traceFile} (léela solo si hace falta).` : ''}${backgroundBlock(background)}${note?.text ? `\n\nTu nota de traspaso (la escribiste tú justo antes de renovar la sesión; fíate de ella):\n${note.text}` : ''}`;
+  const body = threadBrief({ items, accounts, pendingRequest, workState, traceFile, budget: budget - head.length, slim });
   return `${head}
 
 ${body}
@@ -234,15 +241,21 @@ ${closing(pendingRequest, fromTeam)}
  * (newest first while they fit) and the latest exchange in more detail. For handoffs and for an orchestrator
  * joining a thread that already did work.
  */
-export function threadBrief({ items, accounts, pendingRequest = false, workState = null, traceFile = null, budget = BRIEF_BUDGET }) {
+export function threadBrief({ items, accounts, pendingRequest = false, workState = null, traceFile = null, budget = BRIEF_BUDGET, slim = false }) {
   const turns = turnsOf(items);
   const sections = [];
   const goal = turns[0]?.user.text;
-  if (goal) sections.push(`<objetivo>\n${clip(elideCode(goal, 15), GOAL_MAX)}\n</objetivo>`);
-  const plan = latestPlan(items);
+  if (goal && !slim) sections.push(`<objetivo>\n${clip(elideCode(goal, 15), GOAL_MAX)}\n</objetivo>`);
+  const plan = slim ? null : latestPlan(items);
   if (plan) sections.push(`<plan>\n${clip(plan, PLAN_MAX)}\n</plan>`);
-  if (workState) sections.push(`<estado_de_trabajo>\n${clip(workState, STATE_MAX)}\n</estado_de_trabajo>`);
-  const last = turns.length ? `<ultimo_intercambio>\n${lastExchange(turns[turns.length - 1], accounts, pendingRequest)}\n</ultimo_intercambio>` : '';
+  if (workState) sections.push(`<estado_de_trabajo>\n${clip(workState, slim ? Math.floor(budget / 3) : STATE_MAX)}\n</estado_de_trabajo>`);
+  const exchange = turns.length ? lastExchange(turns[turns.length - 1], accounts, pendingRequest) : '';
+  if (slim) {
+    const room = Math.max(1_000, budget - sections.join('\n\n').length - 60);
+    if (exchange) sections.push(`<ultimo_intercambio>\n${clip(exchange, room)}\n</ultimo_intercambio>`);
+    return sections.join('\n\n');
+  }
+  const last = exchange ? `<ultimo_intercambio>\n${exchange}\n</ultimo_intercambio>` : '';
 
   // The earlier turns, newest first, as long as they fit; the oldest left out are only counted.
   let room = budget - sections.join('\n\n').length - last.length - 400;
@@ -306,12 +319,19 @@ const KEEP_TRACES = 8;
  * Writes the whole conversation to `dir` (a folder the agent can read) and returns its path. Keeps the latest
  * few per folder. Errors are not fatal: the brief just goes without the pointer.
  */
-export function saveTrace({ dir, threadId, title, items, accounts, workState }) {
+/**
+ * `previous`: the trace of the session before (a renewed session's trace holds only the one that just ended); it is
+ * named at the top while it is still kept.
+ */
+export function saveTrace({ dir, threadId, title, items, accounts, workState, previous = null }) {
   try {
     fs.mkdirSync(dir, { recursive: true });
-    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-    const file = path.join(dir, `${String(threadId).slice(0, 8).toLowerCase()}-${stamp}.md`);
-    const doc = `# Relevo · ${title ?? 'hilo'}\n\n${workState ? `## Estado de trabajo\n\n${workState}\n\n` : ''}## Conversación\n\n${transcript(items, accounts)}\n`;
+    const stamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 23); // to the millisecond: one per session
+    const base = path.join(dir, `${String(threadId).slice(0, 8).toLowerCase()}-${stamp}`);
+    let file = `${base}.md`;
+    for (let n = 2; fs.existsSync(file); n++) file = `${base}-${n}.md`;
+    const before = previous && previous !== file && fs.existsSync(previous) ? `La sesión anterior a esta está en ${previous}.\n\n` : '';
+    const doc = `# Relevo · ${title ?? 'hilo'}\n\n${before}${workState ? `## Estado de trabajo\n\n${workState}\n\n` : ''}## Conversación\n\n${transcript(items, accounts)}\n`;
     fs.writeFileSync(file, doc);
     const old = fs.readdirSync(dir).filter((f) => f.endsWith('.md'))
       .map((f) => ({ f, t: fs.statSync(path.join(dir, f)).mtimeMs })).sort((a, b) => b.t - a.t).slice(KEEP_TRACES);

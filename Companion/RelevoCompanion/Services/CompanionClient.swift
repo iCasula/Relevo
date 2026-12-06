@@ -643,6 +643,7 @@ final class CompanionClient {
 
     /// The host renews an agent's session when you ask (Relevo hosts from 0.7.60).
     var renewsOnRequest: Bool { snapshot?.hostFeatures?.contains("renewNow") == true }
+    var startsCleanSessions: Bool { snapshot?.hostFeatures?.contains("cleanSession") == true }
 
     /// The host keeps images for the agent (Relevo hosts; the Mac app doesn't).
     var acceptsImages: Bool { snapshot?.hostFeatures?.contains("attachments") == true }

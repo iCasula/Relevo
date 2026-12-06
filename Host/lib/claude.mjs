@@ -157,6 +157,17 @@ export class ClaudeSession extends EventEmitter {
     this._write({ type: 'user', message: { role: 'user', content: [{ type: 'text', text }] } });
   }
 
+  /**
+   * Claude Code's own compaction: /compact as a message (the CLI runs it, says compact_boundary and ends the turn).
+   * False when there is no session to compact.
+   */
+  compact() {
+    if (this.turnActive || (!this.alive && !this.resumeId)) return false;
+    this.compacting = true;
+    this.send('/compact');
+    return true;
+  }
+
   interrupt() { if (this.alive) this._control({ subtype: 'interrupt' }); }
 
   setMode(mode) {
@@ -237,7 +248,10 @@ export class ClaudeSession extends EventEmitter {
             this.emit('backgroundTasks', this.background);
           }
         } else if (o.subtype === 'api_retry') this.emit('status', t('Retrying the API call…'));
-        else if (o.subtype === 'compact_boundary') this.emit('notice', t('{agent} compacted the context', { agent: 'Claude' }));
+        else if (o.subtype === 'compact_boundary') {
+          if (this.compacting) { this.compacting = false; this.emit('compacted', { ok: true }); }
+          else this.emit('notice', t('{agent} compacted the context', { agent: 'Claude' }));
+        }
         break;
       case 'stream_event': {
         const ev = o.event;
@@ -283,6 +297,8 @@ export class ClaudeSession extends EventEmitter {
           this.emit('failure', failure);
         } else if (this.pendingLimit) this.emit('failure', this.pendingLimit);
         this.pendingLimit = null;
+        // A /compact that ended without compacting (too little to compact, or it failed).
+        if (this.compacting) { this.compacting = false; this.emit('compacted', { ok: false }); }
         this._tokens(o);
         this.emit('turnFinished');
         this.refreshUsage();

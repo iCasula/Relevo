@@ -20,11 +20,60 @@ const text = (v) => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify
 export const tokenFile = (home) => path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
 
 /**
+ * Where agy compacts a conversation (summarises its older steps). On its own it waits until the model's window is
+ * nearly full (a million tokens with Gemini 4), and every model call of every turn rereads the whole context: past
+ * this size an agent spends its quota rereading. A value set on the host (AGY_CLI_AUTO_COMPACT_OVERRIDE) wins.
+ */
+export const AGY_COMPACT_AT = '200K';
+
+/**
+ * The agent Relevo runs agy as: agy's own, without the tools a coding agent here doesn't use (a browser driven
+ * pixel by pixel, image generation, the plugin marketplace, its inbox, subagents and notebooks). Every model call
+ * carries the tool list: this one takes a call's fixed part from about 10 k tokens to 5.5 k.
+ */
+export const LEAN_AGENT = 'relevo';
+const LEAN_TOOLS = ['run_command', 'command_status', 'send_command_input', 'view_file', 'write_to_file', 'replace_file_content',
+  'multi_replace_file_content', 'grep_search', 'find_by_name', 'list_dir', 'search_web', 'read_url_content', 'manage_task',
+  'wait', 'schedule', 'finish', 'ask_permission', 'ask_custom_permission', 'ask_question'];
+export const leanAgentText = () => `---\nname: ${LEAN_AGENT}\ndescription: Coding agent run by Relevo, with the tools for code, the shell and reading the web.\ntools: [${LEAN_TOOLS.join(', ')}]\n---\n`;
+
+/**
+ * Writes that agent where agy finds the global ones (<home>/.gemini/config/agents) and returns its name. Null if it
+ * can't, or with RELEVO_AGY_ALL_TOOLS set on the host: agy then runs its default agent, with every tool.
+ */
+export function ensureLeanAgent(home, env = process.env) {
+  if (env.RELEVO_AGY_ALL_TOOLS || !home) return null;
+  try {
+    const dir = path.join(home, '.gemini', 'config', 'agents');
+    const file = path.join(dir, `${LEAN_AGENT}.md`);
+    const text = leanAgentText();
+    let current = null;
+    try { current = fs.readFileSync(file, 'utf8'); } catch {}
+    if (current !== text) { fs.mkdirSync(dir, { recursive: true }); fs.writeFileSync(file, text); }
+    return LEAN_AGENT;
+  } catch {
+    return null;
+  }
+}
+
+/** What agy says when it can't build an agent (a tool it no longer has, an agent it doesn't find). */
+const AGENT_REFUSED = /unknown component|failed to resolve components|unknown agent/i;
+
+/**
+ * agy's usage: input_tokens leaves out what the model read from its prompt cache (cache_read_tokens), output_tokens
+ * takes in the thinking, and total_tokens is input + output, so the cache is in neither. A step's usage (an
+ * agent_response) is that model call's; the result's is the conversation's running total. What a call processed
+ * (and, for the last one, the context it leaves) is the three added up.
+ */
+export const processedTokens = (u) => (u?.input_tokens ?? 0) + (u?.cache_read_tokens ?? 0) + (u?.output_tokens ?? 0);
+
+/**
  * The environment for an account: its own HOME when isolated (a second Google login), with the user's git
  * identity copied in so commands the agent runs still commit as them.
  */
 export function antigravityEnv(baseEnv, home, isolated) {
   const env = { ...baseEnv, ...NO_KEYCHAIN };
+  if (!env.AGY_CLI_AUTO_COMPACT_OVERRIDE) env.AGY_CLI_AUTO_COMPACT_OVERRIDE = AGY_COMPACT_AT;
   if (!isolated) return env;
   fs.mkdirSync(home, { recursive: true });
   for (const name of ['.gitconfig']) {
@@ -129,9 +178,9 @@ export async function antigravityProbe({ bin, env, cwd, home }) {
 }
 
 export class AntigravitySession extends EventEmitter {
-  constructor({ bin, cwd, env, model, effort, mode, resumeId, guarded = false }) {
+  constructor({ bin, cwd, env, model, effort, mode, resumeId, guarded = false, agent = null }) {
     super();
-    Object.assign(this, { bin, cwd, env, model: model === 'default' ? '' : model, effort, mode, conversationId: resumeId, guarded });
+    Object.assign(this, { bin, cwd, env, model: model === 'default' ? '' : model, effort, mode, conversationId: resumeId, guarded, agent });
     this.resumed = !!resumeId;
     this.proc = null;
     this.turn = 0;
@@ -145,11 +194,28 @@ export class AntigravitySession extends EventEmitter {
 
   // Under the guard it doesn't skip permissions: what agy denies comes to Relevo, which lets the safe steps through.
   send(prompt, skipPermissions = this.mode === 'full' && !this.guarded) {
+    this._run(prompt, skipPermissions, false);
+  }
+
+  /** agy's own compaction (/compact): it summarises the conversation's older steps in place and ends the turn. */
+  compact() {
+    this.compacting = true;
+    this._run('/compact', this.mode === 'full' && !this.guarded, true);
+    return true;
+  }
+
+  /**
+   * One turn. agy runs a slash command a message starts with («/clear …» empties the conversation): nothing
+   * Relevo sends is one, so they go as text, except its own /compact (`slash`).
+   */
+  _run(prompt, skipPermissions, slash) {
+    this.last = { prompt, skipPermissions, slash };
     this.turn++;
     this.turnActive = true;
     this.failed = false;
     this.streamed = new Set();
     this.anyText = false;
+    this.calls = { count: 0, tokens: 0, cache: 0 }; // this turn's model calls, added up
     this.lastActive = Date.now();
     this.emit('status', t('{agent} is working…', { agent: 'Gemini' }));
     const args = ['--output-format', 'stream-json'];
@@ -159,6 +225,8 @@ export class AntigravitySession extends EventEmitter {
     if (this.mode === 'autoEdit') args.push('--mode', 'accept-edits');
     if (this.mode === 'plan') args.push('--mode', 'plan');
     if (skipPermissions) args.push('--dangerously-skip-permissions');
+    if (!slash) args.push('--disable-slash-commands');
+    if (this.agent && !this.agentOff) args.push('--agent', this.agent);
     if (this.conversationId) args.push('--conversation', this.conversationId);
     // The message goes in on stdin, not as an argument: a handoff or a team brief (tens of thousands of
     // characters) is longer than a Windows command line takes (32,767; 8,191 through cmd.exe).
@@ -177,7 +245,15 @@ export class AntigravitySession extends EventEmitter {
   _key(step) { return `${this.nonce}-${this.turn}-${step}`; }
 
   _fail(kind, message) {
-    if (this.failed) return;
+    if (this.failed || this.retrying) return;
+    // agy couldn't build Relevo's agent (a newer agy without one of its tools): the same turn again, with agy's
+    // own agent from now on. Nothing ran yet: it fails before the first model call.
+    if (this.agent && !this.agentOff && AGENT_REFUSED.test(message)) {
+      this.agentOff = true;
+      this.retrying = true;
+      this.emit('notice', t("Antigravity didn't take Relevo's agent with fewer tools ({error}): it goes on with its own", { error: String(message).split('\n')[0].slice(0, 160) }));
+      return;
+    }
     this.failed = true;
     let resetsAt = kind === 'limit' ? resetFromText(message) : null;
     // Each model family has its own quota in Antigravity (Gemini's and Claude's run out separately): the
@@ -214,20 +290,23 @@ export class AntigravitySession extends EventEmitter {
         if (this.turn === 1 && this.resumed && /not found|conversation.*invalid/i.test(message)) this._fail('sessionLost', message);
         else this._fail(AUTH_MARKER.test(message) ? 'auth' : classify(message), message);
       }
+      if (this.retrying) return; // the same turn goes again when this process exits (_exited)
       const u = r.usage;
       if (u) {
-        // agy reports the conversation's running totals: this turn is the difference with the last result.
-        const total = u.total_tokens ?? ((u.input_tokens ?? 0) + (u.output_tokens ?? 0));
-        const prev = this.lastUsage && this.lastUsage.conversation === this.conversationId ? this.lastUsage : { total: 0, input: 0, cache: 0 };
-        const grew = total >= prev.total;
-        const tokens = grew ? total - prev.total : total;
-        const input = grew ? (u.input_tokens ?? 0) - prev.input : (u.input_tokens ?? 0);
-        const cache = grew ? (u.cache_read_tokens ?? 0) - prev.cache : (u.cache_read_tokens ?? 0);
-        this.lastUsage = { conversation: this.conversationId, total, input: u.input_tokens ?? 0, cache: u.cache_read_tokens ?? 0 };
-        // A resumed conversation's first result has no previous total here: it only sets the baseline.
-        const baselineOnly = prev.total === 0 && this.resumed && this.turn === 1;
-        if (tokens > 0 && !baselineOnly) this.emit('tokens', { tokens, cacheShare: input > 0 ? Math.min(1, Math.max(0, cache / input)) : null, cost: null, conversationTotal: total });
+        // The result says the conversation's running totals: this turn is the difference with the last result.
+        // Without one here (a conversation resumed after a restart) or if they shrank, this turn's model calls
+        // added up say it; a new conversation's totals are its first turn.
+        const total = processedTokens(u);
+        const cacheTotal = u.cache_read_tokens ?? 0;
+        const prev = this.lastUsage && this.lastUsage.conversation === this.conversationId ? this.lastUsage : null;
+        let tokens = 0, cache = 0;
+        if (prev && total >= prev.total) { tokens = total - prev.total; cache = cacheTotal - prev.cache; }
+        else if (this.calls?.count) { tokens = this.calls.tokens; cache = this.calls.cache; }
+        else if (prev || !this.resumed) { tokens = total; cache = cacheTotal; }
+        this.lastUsage = { conversation: this.conversationId, total, cache: cacheTotal };
+        if (tokens > 0) this.emit('tokens', { tokens, cacheShare: Math.min(1, Math.max(0, cache / tokens)), cost: null, conversationTotal: total });
       }
+      if (this.compacting) { this.compacting = false; this.emit('compacted', { ok: !this.failed }); }
       this.turnActive = false;
       this.emit('turnFinished');
       const denied = r.denied_actions ?? [];
@@ -241,6 +320,20 @@ export class AntigravitySession extends EventEmitter {
     if (s.step_type === 'agent_response') {
       if (s.text_delta) { this.streamed.add(index); this.anyText = true; this.emit('textDelta', this._key(index), s.text_delta); }
       else if (state === 'DONE' && !this.streamed.has(index) && s.text) { this.anyText = true; this.emit('textFinal', this._key(index), s.text); }
+      // A model call done: its usage is that call's, and what it read and wrote is the context the conversation
+      // has now (agy doesn't say it otherwise, and without it Relevo never renews an Antigravity session). Not a
+      // subagent's, which has a conversation of its own.
+      const own = !s.conversation_id || !this.conversationId || s.conversation_id === this.conversationId;
+      if (state === 'DONE' && s.usage && own) {
+        const used = processedTokens(s.usage);
+        this.calls ??= { count: 0, tokens: 0, cache: 0 };
+        this.calls.count++; this.calls.tokens += used; this.calls.cache += s.usage.cache_read_tokens ?? 0;
+        if (used > 0) this.emit('context', used, null);
+      }
+    } else if (s.step_type === 'checkpoint') {
+      // agy compacted the conversation (its /compact, or by itself past AGY_COMPACT_AT): the size it had is gone,
+      // and the next model call says the new one.
+      if (state === 'DONE' && !this.compacting) this.emit('notice', t('{agent} compacted the context', { agent: 'Antigravity' }));
     } else if (s.step_type === 'tool') {
       const info = s.tool_info ?? {};
       const name = s.tool_name ?? info.name ?? t('tool');
@@ -275,12 +368,19 @@ export class AntigravitySession extends EventEmitter {
     if (this.closed) return;
     const stopped = this.interrupted;
     this.interrupted = false;
+    // Its refusal of Relevo's agent can come only on stderr: the same check as for a result's error.
+    if (!stopped && code !== 0 && !this.retrying && !this.failed && this.agent && !this.agentOff && AGENT_REFUSED.test(tail ?? '')) this._fail('other', tail);
+    if (this.retrying) {
+      this.retrying = false;
+      if (!stopped && this.last) { this._run(this.last.prompt, this.last.skipPermissions, this.last.slash); return; }
+    }
     if (/root agent idle; waiting for \d+ background task/i.test(tail ?? '')) {
       this.emit('notice', t('Antigravity ended the turn with a timer or a background task pending'));
     } else if (!stopped && code !== 0 && code !== 2 && code !== 15 && code !== null && !this.failed) {
       const message = tail || t('Antigravity exited with code {code}.', { code });
       this._fail(AUTH_MARKER.test(message) ? 'auth' : classify(message), message.slice(-1200));
     }
+    if (this.compacting) { this.compacting = false; this.emit('compacted', { ok: false }); }
     if (this.turnActive) { this.turnActive = false; this.emit('turnFinished'); }
   }
 

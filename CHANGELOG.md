@@ -4,6 +4,54 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.85 — 2026-12-06
+
+### Added
+
+- **A clean session, with nothing handed over.** «Start a new session» in a thread's model menu (desktop and
+  iPhone) starts the agent over at once: no handoff note turn, no summary and no trace, so it costs nothing. What
+  was said stays in the thread for you, and no agent is told of it again, not even after a switch. «Switch to this
+  model in a new session» does the same with another model or provider. In a team, the agent gets the team's
+  instructions and memory and its task, and the orchestrator can ask for it with `sesion="limpia"` on a task.
+- **Native compaction before a handoff note.** A long session of an agent whose CLI can compact its own context
+  (Claude Code's `/compact`, Codex's `thread/compact/start`, Antigravity's `/compact`) is compacted in place, with
+  no note turn and nothing handed over; the turn isn't reported to the team, and what waits goes right after it.
+  If it can't, or the context is still too big a few minutes later, the handoff note and the fresh session follow
+  as before. A renewal you ask for always writes the note.
+- **Antigravity runs as Relevo's own agent**, without the tools a coding agent here doesn't use (a browser driven
+  pixel by pixel, image generation, the plugin marketplace, subagents): each model call carries about 5 k tokens
+  fewer. It is written to agy's global agents folder; an agy that refuses it gets the same turn again with its
+  own agent, and `RELEVO_AGY_ALL_TOOLS=1` in the host's environment keeps agy's default.
+
+### Changed
+
+- **Shorter handoffs for team members.** A renewed member already gets its note, its task, the decisions and your
+  latest messages with the team's instructions; the handoff now adds only the git state and its last exchange
+  (about 6,000 characters at most, from 14,000). The trace file a renewed session gets holds only the session
+  that ended, and names the trace of the one before.
+- **Idle renewal waits for the provider's cache.** With «Renew when idle too» on, an agent on Claude Code with a
+  subscription (an hour of prompt cache) is compacted or renewed shortly before the hour, not after four minutes.
+
+### Fixed
+
+- **A message to Antigravity that starts with a slash is no longer run as a command.** agy ran it («/clear …»
+  would empty the conversation, «/usage es…» failed); Relevo's messages, and yours in the Mac app, now go as
+  text (`--disable-slash-commands`).
+
+- **Antigravity agents spend less quota rereading.** agy compacts a conversation at 200 k tokens instead of near
+  the model's window (a million with Gemini 4), so no model call rereads more than that; a threshold you set in
+  the host's environment (`AGY_CLI_AUTO_COMPACT_OVERRIDE`) still wins. Relevo now knows the context of an
+  Antigravity session (from each model call's usage, which agy reports), so it renews it like any other: a task
+  the orchestrator gives in a fresh session (`sesion="nueva"`) gets one. Before, Relevo never knew the size,
+  ignored that request, and executors piled task after task into one conversation that every step reread.
+- **A fresh session the orchestrator asks for is no longer skipped when the size of the agent's context is
+  unknown** (no model call yet since the host started, or a CLI that doesn't say it): an agent with a session
+  writes its handoff note and takes the task in a new one.
+- **What an Antigravity turn spends counts what the model read from its prompt cache.** agy leaves the cache out
+  of `input_tokens` and `total_tokens`, and Relevo took it as already in: a turn of 30 steps that reread
+  millions of tokens showed a few thousand, with the cache always at 100 %. The Mac app also added the whole
+  conversation's running total to every turn; it now counts each model call once.
+
 ## 0.7.84 — 2026-12-06
 
 ### Added

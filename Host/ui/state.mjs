@@ -136,7 +136,7 @@ export const Client = {
   stop: (threadId) => ({ stop: { threadId } }),
   approve: (threadId, itemId, optionId) => ({ approve: { threadId, itemId, optionId } }),
   answer: (threadId, itemId, answers) => ({ answer: { threadId, itemId, answers } }),
-  select: (threadId, accountId, model) => ({ select: { threadId, accountId, model } }),
+  select: (threadId, accountId, model, clean = false) => ({ select: { threadId, accountId, model, ...(clean ? { clean: true } : {}) } }),
   relay: (threadId, accountId, model) => ({ relay: { threadId, accountId, model } }),
   setEffort: (threadId, effort) => ({ setEffort: effort ? { threadId, effort } : { threadId } }),
   setMode: (threadId, mode) => ({ setMode: { threadId, mode } }),

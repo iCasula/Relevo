@@ -406,6 +406,9 @@ final class ThreadViewModel {
 
     /// A fresh session now (the agent writes its handoff note first), or take back one that was still waiting.
     func renewNow(_ on: Bool = true) { client.send(.renewNow(threadId: threadId, on: on)) }
+    var canStartClean: Bool { client.startsCleanSessions }
+    /// A clean session: no handoff note, summary or trace (`on: false` takes back one still waiting).
+    func startClean(_ on: Bool = true) { client.send(.renewNow(threadId: threadId, on: on, clean: on ? true : nil)) }
 
     /// nil = the Mac's default.
     func setLimitPlan(_ plan: RemoteLimitPlan?) { client.send(.setLimitPlan(threadId: threadId, plan: plan)) }

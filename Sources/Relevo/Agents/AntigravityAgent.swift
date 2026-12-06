@@ -20,6 +20,22 @@ final class AntigravityAgent: AgentSession {
     private let nonce = String(UUID().uuidString.prefix(4))
     private var turn = 0
     private var effort: String?
+    /// This turn's model calls with their usage, and the conversation's running totals from the last result
+    /// (for an agy that doesn't say a call's usage).
+    private var turnCalls = 0
+    private var lastTotals: (conversation: String?, usage: TokenUsage)?
+
+    static let compactKey = "AGY_CLI_AUTO_COMPACT_OVERRIDE"
+    /// Where agy compacts a conversation, as the host does (AGY_COMPACT_AT in Host/lib/antigravity.mjs).
+    static let compactAt = "200K"
+
+    /// agy's counts: input_tokens leaves out what the model read from its prompt cache (cache_read_tokens),
+    /// output_tokens takes in the thinking, and total_tokens is input + output, so it says nothing of the cache.
+    private func agyUsage(_ u: JSONObject) -> TokenUsage {
+        TokenUsage.normalized(model: model.isEmpty ? nil : model, input: u.int("input_tokens") ?? 0,
+                              cacheRead: u.int("cache_read_tokens") ?? 0, output: u.int("output_tokens") ?? 0,
+                              reasoning: u.int("thinking_tokens") ?? 0, total: nil, inputIncludesCache: false)
+    }
 
     init(account: Account, cwd: String, model: String, mode: PermissionMode, resumeId: String?) {
         self.account = account
@@ -51,6 +67,7 @@ final class AntigravityAgent: AgentSession {
         failureReported = false
         streamedSteps.removeAll()
         anyText = false
+        turnCalls = 0
         onEvent?(.status(String(localized: "Gemini is working…")))
         let home = AntigravityRuns.home(of: launch)
         let account = account, turnNumber = turn
@@ -88,9 +105,15 @@ final class AntigravityAgent: AgentSession {
         case .ask, .full: break
         }
         if skipPermissions { args.append("--dangerously-skip-permissions") }
+        // agy runs a slash command a message starts with («/clear …» empties the conversation): what you write goes as text.
+        args.append("--disable-slash-commands")
         if let conversationId { args += ["--conversation", conversationId] }
         args.append("-p=" + text)
-        let p = LineProcess(executable: launch.executable, arguments: args, cwd: cwd, environment: launch.environment)
+        // On its own agy compacts a conversation only when the model's window is nearly full (a million tokens
+        // with Gemini 4), and every model call rereads the whole context. A threshold set in the environment wins.
+        var environment = launch.environment
+        if environment[Self.compactKey]?.isEmpty ?? true { environment[Self.compactKey] = Self.compactAt }
+        let p = LineProcess(executable: launch.executable, arguments: args, cwd: cwd, environment: environment)
         p.onLine = { [weak self] line in self?.handle(line) }
         p.onExit = { [weak self, weak p] code in
             AntigravityRuns.endTurn(home: home)
@@ -166,11 +189,18 @@ final class AntigravityAgent: AgentSession {
             }
             let denied = r.objs("denied_actions")
             if let u = r.obj("usage") {
-                // Gemini counts cached tokens inside input_tokens and thinking inside output_tokens.
-                let usage = TokenUsage.normalized(model: model.isEmpty ? nil : model, input: u.int("input_tokens") ?? 0,
-                                                  cacheRead: u.int("cache_read_tokens") ?? 0, output: u.int("output_tokens") ?? 0,
-                                                  reasoning: u.int("thinking_tokens") ?? 0, total: u.int("total_tokens"), inputIncludesCache: true)
-                if !usage.isEmpty { onEvent?(.tokens([usage])) }
+                // The result says the conversation's running totals, not this turn's: with its model calls already
+                // counted it only sets the baseline. An agy that didn't say them gets the difference with the last
+                // result; a new conversation's totals are its first turn, and a resumed one's first result only
+                // sets the baseline.
+                let totals = agyUsage(u)
+                if turnCalls == 0 {
+                    var part: TokenUsage?
+                    if let lastTotals, lastTotals.conversation == conversationId { part = totals - lastTotals.usage }
+                    else if !resumedConversation || turn > 1 { part = totals }
+                    if let part, !part.isEmpty { onEvent?(.tokens([part])) }
+                }
+                lastTotals = (conversationId, totals)
             }
             turnActive = false
             onEvent?(.turnFinished)
@@ -192,6 +222,17 @@ final class AntigravityAgent: AgentSession {
             } else if state == "DONE", !streamedSteps.contains(index), let text = s.str("text"), !text.isEmpty {
                 anyText = true
                 onEvent?(.textFinal(key: key(index), text: text))
+            }
+            // A model call done: its usage is that call's, and what it read and wrote is the context the
+            // conversation has now. Not a subagent's, which has a conversation of its own.
+            let own = s.str("conversation_id").map { conversationId == nil || $0 == conversationId } ?? true
+            if state == "DONE", own, let u = s.obj("usage") {
+                let usage = agyUsage(u)
+                if !usage.isEmpty {
+                    turnCalls += 1
+                    onEvent?(.tokens([usage]))
+                    onEvent?(.context(used: usage.total, window: nil))
+                }
             }
         case "tool":
             let info = s.obj("tool_info") ?? [:]

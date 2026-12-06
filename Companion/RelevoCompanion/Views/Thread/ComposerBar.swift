@@ -282,6 +282,19 @@ private struct ModelPickerSheet: View {
                              : "The agent writes its handoff note and continues in a new session with the note, a summary and the trace. If it's working, this happens when its turn ends.")
                     }
                 }
+                if viewModel.canStartClean {
+                    let waiting = viewModel.runtime?.cleanWanted == true
+                    Section {
+                        Button(waiting ? "Clean session pending: cancel" : "Start a new session") {
+                            viewModel.startClean(!waiting)
+                            dismiss()
+                        }
+                    } footer: {
+                        Text(waiting
+                             ? "It starts a clean session when the agent finishes its turn."
+                             : "A clean session, with nothing handed over: no handoff note, summary or trace, so it costs no tokens. What was said stays here for you. In a team, the agent gets the team's memory and its task.")
+                    }
+                }
                 ForEach(viewModel.accounts) { account in
                     Section {
                         ForEach(account.models.filter { $0.hidden != true }) { model in

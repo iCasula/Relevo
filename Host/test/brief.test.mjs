@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { handoffText, saveTrace, transcript, elideCode, BRIEF_BUDGET } from '../lib/handoff.mjs';
+import { handoffText, saveTrace, transcript, elideCode, BRIEF_BUDGET, SLIM_BUDGET } from '../lib/handoff.mjs';
 
 const accounts = new Map([['A', { name: 'Claude', agentName: 'Claude Code' }], ['B', { name: 'Codex', agentName: 'Codex' }]]);
 const target = { agentName: 'Antigravity' };
@@ -92,4 +92,36 @@ test('the trace keeps everything, code included, and only the latest few files',
   } finally {
     fs.rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test('a team member renewed gets a short handoff (git state and its last exchange), and a trace of only the session that ended, pointing to the one before', () => {
+  const accounts = new Map([['A', { id: 'A', name: 'Codex', agentName: 'Codex' }]]);
+  const items = [];
+  for (let i = 1; i <= 30; i++) {
+    items.push({ kind: 'user', text: i === 1 ? 'Objetivo: portar el juego a la consola' : `Tarea ${i}: ${'detalle '.repeat(60)}` });
+    items.push({ kind: 'assistant', accountId: 'A', text: `Hecho el paso ${i}. ${'explicación '.repeat(80)}` });
+    items.push({ kind: 'tool', toolName: 'Bash', title: `make paso-${i}`, output: '$ make' });
+  }
+  const workState = `Rama: e1/t98\n${' M src/fichero.c\n'.repeat(400)}`;
+  const args = { items, accounts, projectPath: '/p', target: { agentName: 'Codex' }, pendingRequest: false, workState, traceFile: '/p/.relevo/trazas/t.md', fresh: true, fromTeam: true };
+  const full = handoffText(args);
+  const slim = handoffText({ ...args, slim: true });
+  assert.match(full, /<objetivo>[\s\S]*<historial>/);
+  assert.doesNotMatch(slim, /<objetivo>|<historial>|<plan>/, 'the team\'s instructions bring the rest');
+  assert.match(slim, /<estado_de_trabajo>\nRama: e1\/t98/);
+  assert.match(slim, /<ultimo_intercambio>[\s\S]*Tarea 30[\s\S]*Hecho el paso 30[\s\S]*<\/ultimo_intercambio>/);
+  assert.match(slim, /tu sesión anterior entera está en \/p\/\.relevo\/trazas\/t\.md/);
+  assert.ok(slim.length < SLIM_BUDGET + 1_500, `short: ${slim.length}`);
+  assert.ok(slim.length < full.length / 2);
+
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relevo-trace-'));
+  const first = saveTrace({ dir, threadId: 'ABCDEF12-0000', title: 'E1', items: items.slice(0, 30), accounts });
+  const second = saveTrace({ dir, threadId: 'ABCDEF12-0000', title: 'E1', items: items.slice(30), accounts, previous: first });
+  const doc = fs.readFileSync(second, 'utf8');
+  assert.match(doc, new RegExp(`La sesión anterior a esta está en ${first.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}`));
+  assert.doesNotMatch(doc, /Tarea 2:/, 'only the session that ended');
+  assert.match(doc, /Tarea 30:/);
+  const gone = saveTrace({ dir, threadId: 'ABCDEF12-0000', title: 'E1', items: items.slice(-3), accounts, previous: path.join(dir, 'borrada.md') });
+  assert.doesNotMatch(fs.readFileSync(gone, 'utf8'), /sesión anterior/, 'not one that is no longer kept');
+  fs.rmSync(dir, { recursive: true, force: true });
 });

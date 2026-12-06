@@ -44,7 +44,7 @@ language the apps are shown in:
 
 | Tag | Meaning |
 |---|---|
-| `<relevo:tarea para="…">` | Give a task to an executor (optionally in a fresh session, or with a reasoning level) |
+| `<relevo:tarea para="…">` | Give a task to an executor (optionally in a fresh session after its handoff note, `sesion="nueva"`, or a clean one at once, `sesion="limpia"`, or with a reasoning level) |
 | `<relevo:urgente para="…">` | Interrupt what an agent is doing |
 | `<relevo:investigar>` | Ask the researcher |
 | `<relevo:pregunta>` / `<relevo:respuesta para="…">` | A question to the orchestrator, and its answer |
@@ -86,7 +86,13 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
 - notices an agent that stopped with its task in progress, and an orchestrator turn that has gone quiet while
   someone waits for it;
 - cuts a message where an agent starts repeating the same order in a loop;
-- renews long sessions with the agent's own handoff note, so a full context doesn't burn quota;
+- keeps sessions short, so a full context doesn't burn quota: an agent whose CLI can compact its context does it
+  in place, with no note turn; otherwise it writes its own handoff note and goes on in a fresh session. A renewed
+  member gets its note, its task, the team's memory and your latest messages with the team's instructions, plus
+  only the git state and its last exchange (agy also compacts Antigravity conversations at 200 k tokens, which
+  `AGY_CLI_AUTO_COMPACT_OVERRIDE` in the host's environment changes);
+- lets the orchestrator start a task in a clean session (`sesion="limpia"`): no note and no summary, just the
+  team's memory and the task, for work that doesn't need what the agent had in mind;
 - carries on after a host restart or an update without losing queued messages.
 
 ## Permissions and safety

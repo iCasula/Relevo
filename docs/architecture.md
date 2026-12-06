@@ -106,7 +106,19 @@ arrives.
   needs a detail (`Host/lib/handoff.mjs`).
 - Each thread says what to do **when its quota runs out**: ask you, move to the subscription with most quota
   left, move to given ones in order, or wait for the reset and carry on.
-- Long sessions **renew themselves**: the agent writes its own handoff note and continues in a fresh session.
+- Long sessions **compact or renew themselves**. An agent whose CLI has its own compaction (Claude Code's
+  `/compact`, Codex's `thread/compact/start`, Antigravity's `/compact`) runs it in place: no note turn and nothing
+  handed over. Otherwise, or if the context is still too big right after one, the agent writes its own handoff
+  note and continues in a fresh session, whose trace file holds only the session that ended and names the one
+  before. With `renewIdle` on, an idle agent does it shortly before its provider's prompt cache expires (five
+  minutes; an hour for Claude Code with a subscription).
+- **A clean session** («Start a new session», or a model chosen «in a new session») starts over with nothing
+  handed over: no note, no summary, no trace. What was said stays in the thread for you, and no agent is told of
+  it again.
+- Relevo's messages to Antigravity go as text even when they start with a slash (`--disable-slash-commands`), and
+  agy runs as Relevo's own agent, without the tools a coding agent here doesn't use (a browser driven pixel by
+  pixel, image generation, the plugin marketplace), so each model call carries about 5 k tokens fewer.
+  `RELEVO_AGY_ALL_TOOLS=1` in the host's environment keeps agy's default agent.
 
 ## Teams
 

@@ -171,6 +171,10 @@
 "If the quota runs out" = "Si se acaba la cuota";
 "Renewal pending: cancel" = "Renovación pendiente: cancelar";
 "Renew the session now" = "Renovar la sesión ahora";
+"Start a new session" = "Empezar sesión nueva";
+"Clean session pending: cancel" = "Sesión en limpio pendiente: cancelar";
+"It starts a clean session when the agent finishes its turn." = "Empezará una sesión en limpio cuando el agente acabe su turno.";
+"A clean session, with nothing handed over: no handoff note, summary or trace, so it costs no tokens. What was said stays here for you. In a team, the agent gets the team's memory and its task." = "Una sesión en limpio, sin traspaso: ni nota, ni resumen, ni traza, así que no gasta tokens. Lo hablado sigue aquí para ti. En un equipo, el agente recibe la memoria del equipo y su tarea.";
 "It will be renewed when the agent finishes its turn." = "Se renovará cuando el agente termine su turno.";
 "The agent writes its handoff note and continues in a new session with the note, a summary and the trace. If it's working, this happens when its turn ends." = "El agente escribe su nota de traspaso y sigue en una sesión nueva con la nota, un resumen y la traza. Si está trabajando, se hace cuando termine su turno.";
 "Model" = "Modelo";

@@ -56,7 +56,8 @@ public enum ClientMessage: Codable, Sendable {
     case teamAsk(teamId: String, id: Int, action: String)
     /// A fresh session for this agent now, whatever the size of its context (Relevo hosts that list "renewNow"):
     /// it writes its handoff note first; mid-turn, when the turn ends. `on: false` takes back one still waiting.
-    case renewNow(threadId: UUID, on: Bool)
+    /// `clean: true` (hosts that list "cleanSession"): a clean session instead, with nothing handed over.
+    case renewNow(threadId: UUID, on: Bool, clean: Bool? = nil)
     /// The host's own program (Relevo hosts that list "hostUpdate"): action "check" looks for a new version,
     /// "apply" installs it (the host restarts when its agents are idle), "restartNow" doesn't wait for them.
     case hostUpdate(action: String)

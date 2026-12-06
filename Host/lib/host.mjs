@@ -80,10 +80,19 @@ export function modelScore(m, tier) {
 /** What this host does beyond the shared protocol; clients show those controls only when listed. */
 /**
  * Idle renewal: seconds an agent must have been idle, the end of the window in which its context is still in the
- * provider's prompt cache (five minutes at the shortest), and how big the context must be to be worth it (this
- * share of the size at which it would be renewed anyway, never under `minContext` tokens).
+ * provider's prompt cache (for a five-minute cache: later by as much as a longer one lasts, see _cacheTtl), and
+ * how big the context must be to be worth it (this share of the size at which it would be renewed anyway, never
+ * under `minContext` tokens).
  */
 export const IDLE_RENEW = { after: 210, until: 290, share: 0.5, minContext: 60_000 };
+/** How long a provider keeps a prompt in its cache, in seconds: Claude with a subscription, the rest (see _cacheTtl). */
+export const CACHE_TTL = { claudePlan: 3600, other: 300 };
+/**
+ * Compacting a session with the agent's own command (see _compact): not again within this many seconds of the last
+ * one (a context still too big after it gets a handoff note and a fresh session instead), and given up after this
+ * long without its end.
+ */
+export const COMPACT = { again: 600, timeout: 600 };
 /**
  * What reaches you as a notification (your iPhone, the desktop), by the «Notifications» switches of each host. On unless
  * you turn it off: what asks you for something, and a team stopped for good. The rest is news for when you come in.
@@ -103,7 +112,7 @@ export function notifyGroup(kind) {
 }
 
 export const HOST_FEATURES = ['notifyKinds', 'hostUpdate', 'teamChores', 'steer', 'renewIdle', 'askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'grok', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
-  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks', 'sendAck', 'editQueued'];
+  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks', 'sendAck', 'editQueued', 'cleanSession'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
  * the agent writes a handoff note and goes on in a fresh session. 0: only when it's nearly full (REFRESH.cap).
@@ -537,7 +546,7 @@ export class Host {
       case 'stop': if (t) this.stop(t); break;
       case 'approve': if (t) this._resolve(t, a.itemId, a.optionId, null); break;
       case 'answer': if (t) this._resolve(t, a.itemId, 'answer', a.answers ?? {}); break;
-      case 'select': if (t) this.select(t, accountId, a.model, false); break;
+      case 'select': if (t) this.select(t, accountId, a.model, false, false, undefined, a.clean === true); break;
       case 'relay': if (t) this.select(t, accountId, a.model, true); break;
       case 'setEffort': if (t) { t.effort = a.effort ?? null; this.agents.get(t.id)?.setEffort(t.effort); this._changed(t); } break;
       case 'setMode': if (t) {
@@ -639,7 +648,7 @@ export class Host {
         t.renewAt = at; // null: as in the host's settings
         this._changed(t); this._saveThread(t); return {};
       }); break;
-      case 'renewNow': if (t) run(() => this.renewNow(t, a.on !== false)); break;
+      case 'renewNow': if (t) run(() => this.renewNow(t, a.on !== false, a.clean === true)); break;
       case 'setEarlySwitch': if (t) run(() => { t.earlySwitch = a.on === false ? false : null; this._changed(t); this._saveThread(t); return {}; }); break;
       case 'setGuard': if (t) run(() => { this.setGuard(t, a.on); return {}; }); else if (a.teamId) run(() => this.teams.setGuard(String(a.teamId).toUpperCase(), a.on)); break;
       case 'setLeadApproves': run(() => this.teams.setLeadApproves(String(a.teamId).toUpperCase(), a.on)); break;
@@ -868,7 +877,7 @@ export class Host {
     t.projectPath = repo;
     t.worktree = null;
     t.sessionId = null;
-    t.handoffPending = t.items.some((i) => i.kind === 'user');
+    t.handoffPending = this._known(t).some((i) => i.kind === 'user');
     if (notice) this._append(t, { id: uuid(), kind: 'notice', text: deleteBranch ? i18n.t('Worktree removed and branch {branch} deleted: the thread carries on in the project folder', { branch }) : i18n.t('Worktree removed: the thread carries on in the project folder') });
     this._changed(t);
     return {};
@@ -1591,10 +1600,10 @@ export class Host {
       const last = t.items[t.items.length - 1];
       if ((last?.date ?? 0) > now() - wait + 0.5) { this._switchWhenIdle(t, wait); return; }
       if (t.team) { try { this.teams.flushUnreported(t); } catch (e) { this.log(i18n.t('team: {error}', { error: e.message })); } }
-      const { accountId, model, carryOn, auto, effort } = r.pendingSwitch;
+      const { accountId, model, carryOn, auto, effort, clean } = r.pendingSwitch;
       r.pendingSwitch = null;
       r.statusLine = null;
-      this.select(t, accountId, model, carryOn, auto, effort);
+      this.select(t, accountId, model, carryOn, auto, effort, clean);
       if (!r.isRunning && !r.pendingSwitch) this._next(t);
     }, wait * 1000);
     r.switchTimer.unref?.();
@@ -1619,8 +1628,11 @@ export class Host {
     return taskEffortFor(level, 'max', to.efforts);
   }
 
-  /** `effort`: the reasoning effort with the new model (undefined: keeps it on the same provider; on another, see _carriedEffort). */
-  select(t, accountId, model, carryOn, auto = false, effort = undefined) {
+  /**
+   * `effort`: the reasoning effort with the new model (undefined: keeps it on the same provider; on another, see
+   * _carriedEffort). `clean`: the new model starts a clean session, with nothing handed over (see cleanStart).
+   */
+  select(t, accountId, model, carryOn, auto = false, effort = undefined, clean = false) {
     const target = this.accountsById.get(accountId) ?? this._account(t);
     const r = this._rt(t);
     // You chose: no going back to the earlier model by itself, and no more waiting for the old one.
@@ -1633,6 +1645,7 @@ export class Host {
       if (effortChanged) { t.effort = effort || null; this.agents.get(t.id)?.setEffort(t.effort); }
       if ((before !== t.model || effortChanged) && t.items.length) this._append(t, { id: uuid(), kind: 'notice', text: `${i18n.t('Model changed to {model}', { model: this._modelName(target, t.model) })}${t.effort ? ` · ${i18n.t('effort {effort}', { effort: t.effort })}` : ''}` });
       this._changed(t);
+      if (clean) { this.cleanStart(t); return; }
       if (carryOn && !r.isRunning) this._startTurn(t, 'Sigue con la tarea donde lo dejaste.');
       return;
     }
@@ -1641,7 +1654,7 @@ export class Host {
     // pick up what that work gives anyway, and the switch would hang on it (a `find /` can take an hour).
     const cut = !auto && !r.isRunning && r.backgroundTasks?.length && this._outOfQuota(t) ? r.backgroundTasks : null;
     if (r.isRunning || (r.backgroundTasks?.length && !cut)) {
-      r.pendingSwitch = { accountId: target.id, model, carryOn, auto, effort };
+      r.pendingSwitch = { accountId: target.id, model, carryOn, auto, effort, clean };
       r.statusLine = r.isRunning ? i18n.t('It will switch to {account} when this turn ends', { account: target.name }) : i18n.t('It will switch to {account} when what runs in the background ends', { account: target.name });
       if (!r.isRunning) this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('The switch to {account} · {model} waits for what runs in the background to end (switching now would cut it)', { account: target.name, model: this._modelName(target, model || 'default') }) });
       this._changed(t);
@@ -1664,7 +1677,7 @@ export class Host {
     t.model = model || 'default';
     t.effort = effort || null;
     t.sessionId = null;
-    t.handoffPending = t.items.some((i) => i.kind === 'user');
+    t.handoffPending = !clean && this._known(t).some((i) => i.kind === 'user');
     const saved = t.sessions[target.id];
     delete t.sessions[target.id];
     let resumed = false;
@@ -1681,9 +1694,10 @@ export class Host {
     // new account's badge on a notice that starts so.
     this._append(t, {
       id: uuid(), kind: 'notice', accountId: target.id,
-      text: `Relevo: ${from.name} · ${this._modelName(from, fromModel)} → ${target.name} · ${this._modelName(target, t.model)}${t.effort ? ` (${i18n.t('effort {effort}', { effort: t.effort })})` : ''}${resumed ? ` · ${i18n.t('it resumes its earlier session and gets only what is new')}` : t.handoffPending ? ` · ${i18n.t('context and trace handed over')}` : ''}`,
+      text: `Relevo: ${from.name} · ${this._modelName(from, fromModel)} → ${target.name} · ${this._modelName(target, t.model)}${t.effort ? ` (${i18n.t('effort {effort}', { effort: t.effort })})` : ''}${resumed ? ` · ${i18n.t('it resumes its earlier session and gets only what is new')}` : clean ? ` · ${i18n.t('in a clean session, with nothing handed over')}` : t.handoffPending ? ` · ${i18n.t('context and trace handed over')}` : ''}`,
     });
     this._changed(t);
+    if (clean) { this.cleanStart(t, { quiet: true }); return; }
     if (carryOn && (t.handoffPending || t.catchUpFrom != null)) this._startTurn(t, 'Sigue con la tarea donde lo dejó el agente anterior.', true);
   }
 
@@ -1703,8 +1717,9 @@ export class Host {
 
   _startTurn(t, text, pendingRequest = false, meta = {}) {
     const r = this._rt(t);
-    // What arrives in those seconds (from you or from its team) waits and goes to the new model, right after.
-    if (this._switchSoon(t)) {
+    // What arrives in those seconds (from you or from its team) waits and goes to the new model, right after. And
+    // what arrives while it compacts its context, as soon as it is done.
+    if (r.compacting || this._switchSoon(t)) {
       t.queued.push({ id: uuid(), text, prompt: meta.prompt, from: meta.from, team: !!meta.from });
       this._changed(t);
       return;
@@ -1759,27 +1774,37 @@ export class Host {
     let prompt = meta.prompt ?? text;
     // What this message carries only once (the handoff, the team's instructions): if the agent never gets to read
     // it (it fails to start, or has no quota), the next message carries it again (see «carry» in _agent).
-    const carry = { handoffPending: !!t.handoffPending, freshSession: !!t.freshSession, handoffNote: t.handoffNote ?? null, catchUpFrom: t.catchUpFrom ?? null, unprimed: !!t.team && !t.teamPrimed };
+    const carry = { handoffPending: !!t.handoffPending, freshSession: !!t.freshSession, handoffNote: t.handoffNote ?? null, catchUpFrom: t.catchUpFrom ?? null, unprimed: !!t.team && !t.teamPrimed, sessionFrom: t.sessionFrom ?? null, lastTrace: t.lastTrace ?? null, clean: !!t.cleanSession };
     // Back in its own session after a while on another model: what it knew is old, so a team member gets the
-    // team's memory again (decisions, library, board), as a fresh session would.
-    const teamPrefix = this.teams.promptPrefix(t, t.handoffPending || t.catchUpFrom != null);
+    // team's memory again (decisions, library, board), as a fresh session would. Started clean: the team's memory
+    // and its task, nothing else.
+    const teamPrefix = this.teams.promptPrefix(t, t.cleanSession ? 'clean' : t.handoffPending || t.catchUpFrom != null, meta.from);
+    t.cleanSession = false;
     if (t.handoffPending) {
       const accounts = new Map(this.accounts.map((a) => [a.id, a]));
       const workState = this._workState(t.projectPath);
-      const traceFile = saveTrace({ dir: this._traceDir(t), threadId: t.id, title: t.title, items: t.items, accounts, workState });
+      const known = this._known(t);
+      // The trace a renewed session gets is the session that just ended (it points to the one before, and so on):
+      // the earlier ones went into earlier traces. Another agent taking over gets all the thread since its clean start.
+      const renewed = !!t.freshSession;
+      const traced = renewed && t.sessionFrom ? known.filter((i) => (i.date ?? 0) >= t.sessionFrom) : known;
+      const traceFile = saveTrace({ dir: this._traceDir(t), threadId: t.id, title: t.title, items: traced, accounts, workState, previous: renewed ? t.lastTrace : null });
       const background = (t.bgLog ?? []).filter((b) => now() - (b.endedAt ?? now()) < 3 * 3600);
       const note = !t.team && t.freshSession ? t.handoffNote : null;
       // The message as it was written for this agent (a team's task goes with its header, its task number and
-      // the team's status), not only its bare text.
-      prompt = handoffText({ items: t.items, accounts, projectPath: t.projectPath, target: account, pendingRequest, workState, traceFile, fresh: !!t.freshSession, background, note, fromTeam: !!meta.from }) + prompt;
+      // the team's status), not only its bare text. A team member renewed already gets its note, its task and the
+      // team's memory with the team's instructions: here only the git state and its last exchange.
+      prompt = handoffText({ items: known, accounts, projectPath: t.projectPath, target: account, pendingRequest, workState, traceFile, fresh: renewed, background, note, fromTeam: !!meta.from, slim: renewed && !!t.team }) + prompt;
       t.freshSession = false;
       t.handoffNote = null;
       t.handoffPending = false;
       t.catchUpFrom = null;
+      t.sessionFrom = now();
+      t.lastTrace = traceFile;
     } else if (t.catchUpFrom != null) {
       // Back in its own session: only what happened while it was away.
       const accounts = new Map(this.accounts.map((a) => [a.id, a]));
-      const away = t.items.slice(t.catchUpFrom);
+      const away = t.items.slice(t.catchUpFrom).filter((i) => !t.contextFrom || (i.date ?? 0) >= t.contextFrom);
       const workState = this._workState(t.projectPath);
       const traceFile = saveTrace({ dir: this._traceDir(t), threadId: t.id, title: t.title, items: away, accounts, workState });
       prompt = catchUpText({ items: away, accounts, workState, pendingRequest, traceFile, fromTeam: !!meta.from }) + prompt;
@@ -1852,7 +1877,7 @@ export class Host {
     s = new Session({
       bin: account.bin, args: account.args, cwd: t.projectPath, env: account.env, model: t.model, effort: t.effort, mode: t.mode,
       resumeId: t.sessionId, agentName: account.agentName, loginHint: account.loginHint, guarded: this._guarded(t), authenticate: account.authenticate,
-      cyber: () => this._cyber(t),
+      cyber: () => this._cyber(t), agent: this.config.fakeAgent ? null : account.leanAgent?.() ?? null,
     });
     this.agents.set(t.id, s);
     const r = this._rt(t);
@@ -1971,6 +1996,7 @@ export class Host {
       if (!list.length && r.pendingSwitch && !r.isRunning) this._switchWhenIdle(t, SWITCH_AFTER_JOB);
     });
     s.on('context', (used, window) => { r.context = { used, window: window ?? null }; });
+    s.on('compacted', (c) => { if (r.compacting) r.compacting.ok = c?.ok !== false; });
     s.on('failure', (f) => {
       this._append(t, { id: uuid(), kind: 'error', text: f.message, accountId: account.id });
       if (f.kind === 'auth') {
@@ -1984,7 +2010,7 @@ export class Host {
       if (f.kind === 'sessionLost') {
         // The CLI lost its session: a fresh one gets the thread's context instead.
         t.sessionId = null;
-        t.handoffPending = t.items.some((i) => i.kind === 'user');
+        t.handoffPending = this._known(t).some((i) => i.kind === 'user');
         this.agents.delete(t.id);
       }
       if (t.queued.length) t.queuePaused = true;
@@ -2012,13 +2038,23 @@ export class Host {
       this._changed(t);
     });
     s.on('turnFinished', () => {
+      // Its own compaction ended (_compact): not a turn of work, so not reported to a team. Out of quota on it: the
+      // limit is handled as after any turn.
+      if (r.compacting) {
+        const limited = !!r.limitHit;
+        r.limitHit = false;
+        this._compactDone(t, !!r.compacting.ok && !limited, { goOn: !limited });
+        if (limited) this._onLimit(t);
+        return;
+      }
       // It never got to read the handoff or the team's instructions: they go again with the next message.
       if (r.carry) {
         const c = r.carry;
         r.carry = null;
-        if (c.handoffPending) { t.handoffPending = true; t.freshSession ||= c.freshSession; t.handoffNote ??= c.handoffNote; }
+        if (c.handoffPending) { t.handoffPending = true; t.freshSession ||= c.freshSession; t.handoffNote ??= c.handoffNote; t.sessionFrom = c.sessionFrom; t.lastTrace = c.lastTrace; }
         if (c.catchUpFrom != null && t.catchUpFrom == null && !t.handoffPending) t.catchUpFrom = c.catchUpFrom;
         if (c.unprimed) t.teamPrimed = false;
+        if (c.clean) t.cleanSession = true;
         const what = c.handoffPending ? i18n.t("The handoff didn't reach it: the next message sends it again") : c.catchUpFrom != null ? i18n.t("What happened while it was away didn't reach it: the next message sends it again") : i18n.t("The team's instructions didn't reach it: the next message sends them again");
         this._append(t, { id: uuid(), kind: 'notice', text: what });
       }
@@ -2104,12 +2140,13 @@ export class Host {
         return;
       }
       if (r.pendingSwitch) {
-        const { accountId, model, carryOn, auto } = r.pendingSwitch;
+        const { accountId, model, carryOn, auto, effort, clean } = r.pendingSwitch;
         r.pendingSwitch = null;
-        this.select(t, accountId, model, carryOn, auto);
+        this.select(t, accountId, model, carryOn, auto, effort, clean);
         if (r.pendingSwitch || r.isRunning) return; // still waiting for its background work, or carrying on
       }
       if (!t.team && t.noteRequested) this._renewSolo(t, turn);
+      if (t.cleanWanted) this.cleanStart(t);
       if (r.sendNow) { const text = r.sendNow, meta = r.sendNowMeta ?? {}; r.sendNow = null; r.sendNowMeta = null; this._startTurn(t, text, false, meta); return; }
       this._checkRestart();
       if (r.limitHit) { r.limitHit = false; this._onLimit(t); return; }
@@ -2213,6 +2250,8 @@ export class Host {
     const idle = !asked && !!t.renewIdle; // sitting idle with a big context (watchIdleRenew)
     t.renewIdle = false;
     if (!asked && !idle && used <= this._renewLimit(r, t)) return false;
+    // Its own compaction where it has one: no note turn and nothing handed over. Not when you asked for a renewal.
+    if (!asked && this._compact?.(t, idle ? i18n.t('Idle for a few minutes with {k} k tokens of context, while the cache is warm', { k: Math.round(used / 1000) }) : i18n.t('The session is at {k} k tokens of context', { k: Math.round(used / 1000) }))) return true;
     t.renewWanted = false;
     t.noteRequested = true;
     this._append(t, { id: uuid(), kind: 'notice', text: idle ? i18n.t('It has been idle for a few minutes with {k} k tokens of context: it is renewed now, while rereading it is still cheap; first, the agent writes its handoff note', { k: Math.round(used / 1000) }) : asked ? (used ? i18n.t('You asked to renew the session (it is at {k} k tokens of context): first, the agent writes its handoff note', { k: Math.round(used / 1000) }) : i18n.t('You asked to renew the session: first, the agent writes its handoff note')) : i18n.t('The session is at {k} k tokens of context: before renewing it, the agent writes its handoff note', { k: Math.round(used / 1000) }) });
@@ -2237,7 +2276,68 @@ export class Host {
     const used = r.context?.used ?? 0;
     if (used < Math.max(IDLE_RENEW.minContext, this._renewLimit(r, t) * IDLE_RENEW.share)) return false;
     const idle = at - (t.items?.at(-1)?.date ?? 0);
-    return idle >= IDLE_RENEW.after && idle < IDLE_RENEW.until;
+    const later = (this._cacheTtl ? this._cacheTtl(t) : CACHE_TTL.other) - CACHE_TTL.other;
+    return idle >= IDLE_RENEW.after + later && idle < IDLE_RENEW.until + later;
+  }
+
+  /**
+   * How long the provider keeps this thread's prompt in its cache: an hour for Claude Code with a subscription,
+   * five minutes for an API key and for the others (as far as they say).
+   */
+  _cacheTtl(t) {
+    const a = this._account(t);
+    return a?.kind === 'claude' && !a.usesAPIKey && isSubscription(a) ? CACHE_TTL.claudePlan : CACHE_TTL.other;
+  }
+
+  /**
+   * The agent's own compaction (Claude Code's /compact, Codex's thread/compact/start, agy's /compact): it summarises
+   * its older context in place and keeps its session, with no note turn and nothing handed over. Its turn isn't
+   * work: it isn't reported to a team, and what waits goes after it. False if this agent can't (no session, a CLI
+   * without it) or compacted a moment ago: then the caller renews with a handoff note.
+   */
+  _compact(t, why) {
+    const s = this.agents.get(t.id);
+    const r = this._rt(t);
+    if (!s?.compact || !t.sessionId || r.isRunning || r.compacting || this.settings.compact === false) return false;
+    if (t.noCompact === t.sessionId || (t.compactedAt && now() - t.compactedAt < COMPACT.again)) return false;
+    const used = r.context?.used ?? 0;
+    r.compacting = { at: now(), used };
+    r.isRunning = true;
+    r.turnStartedAt = now();
+    r.turnItems = [];
+    r.statusLine = i18n.t('Compacting the context…');
+    t.compactedAt = now();
+    this._append(t, { id: uuid(), kind: 'notice', text: `${why}: ${i18n.t('the agent compacts its context with its own command, without a handoff note')}` });
+    this._changed(t);
+    clearTimeout(r.compactTimer);
+    r.compactTimer = setTimeout(() => { if (r.compacting) { try { s.interrupt?.(); } catch {} this._compactDone(t, false); } }, COMPACT.timeout * 1000);
+    r.compactTimer.unref?.();
+    Promise.resolve().then(() => s.compact()).then((ok) => { if (!ok && r.compacting) this._compactDone(t, false); }, () => { if (r.compacting) this._compactDone(t, false); });
+    return true;
+  }
+
+  /**
+   * A compaction ended (`ok`: the agent says it compacted): the thread goes on with what waits for it. If it
+   * couldn't, this session doesn't try again, and one with its context full is renewed with its handoff note.
+   */
+  _compactDone(t, ok, { goOn = true } = {}) {
+    const r = this._rt(t);
+    const c = r.compacting;
+    if (!c) return;
+    r.compacting = null;
+    clearTimeout(r.compactTimer);
+    r.isRunning = false;
+    r.statusLine = null;
+    r.finishedAt = Date.now();
+    if (ok) { r.context = null; r.sessionTokens = 0; }
+    else t.noCompact = t.sessionId ?? true;
+    this._append(t, { id: uuid(), kind: 'notice', text: ok ? `${i18n.t('Context compacted')}${c.used ? ` (${i18n.t('it was at {k} k tokens', { k: Math.round(c.used / 1000) })})` : ''}` : i18n.t("The agent couldn't compact its context: it is renewed with its handoff note when its context is full") });
+    this._changed(t);
+    this._saveThread(t);
+    if (!goOn) return;
+    if (!ok && (t.team ? this.teams.renewIfFull(t) : this._maybeRenewSolo(t))) return;
+    this._checkRestart();
+    this._next(t);
   }
 
   watchIdleRenew(at = now()) {
@@ -2256,14 +2356,60 @@ export class Host {
    * You ask for a fresh session now (the button), whatever the size of this one: at once if the agent is idle,
    * else when its turn ends. `on: false` takes back a renewal that was still waiting.
    */
-  renewNow(t, on = true) {
-    if (!on) { t.renewWanted = false; this._changed(t); return { started: false }; }
+  renewNow(t, on = true, clean = false) {
+    if (!on) { t.renewWanted = false; t.cleanWanted = false; this._changed(t); return { started: false }; }
+    if (clean) return this.cleanStart(t);
     if (t.noteRequested || this.teams.memberOf(t)?.noteRequested) throw new Error(i18n.t('This agent is already renewing its session'));
     if (!t.sessionId) throw new Error(i18n.t("This agent doesn't have a session to renew yet"));
     t.renewWanted = true;
     const started = t.team ? this.teams.renewNow(t) : this._maybeRenewSolo(t);
     this._changed(t);
     return { started };
+  }
+
+  /** What the agents may be told of this thread: everything since it was last started clean (cleanStart). */
+  _known(t) {
+    return t.contextFrom ? t.items.filter((i) => (i.date ?? 0) >= t.contextFrom) : t.items;
+  }
+
+  /**
+   * A clean session: the agent starts over with nothing handed over, no note turn, no summary and no trace (what
+   * came before stays in the thread for you to read, and no agent is told of it again). A team member gets the
+   * team's instructions and memory and its task. If it is working, when its turn ends.
+   */
+  cleanStart(t, { quiet = false } = {}) {
+    const r = this._rt(t);
+    if (r.isRunning) {
+      t.cleanWanted = true;
+      t.renewWanted = false;
+      r.statusLine = i18n.t('It starts a clean session when this turn ends');
+      this._changed(t);
+      return { started: false };
+    }
+    const member = this.teams.memberOf(t);
+    const used = r.context?.used ?? 0;
+    this.agents.get(t.id)?.close();
+    this.agents.delete(t.id);
+    t.cleanWanted = false;
+    t.renewWanted = false;
+    t.noteRequested = false;
+    if (member) { member.noteRequested = false; member.renewedForTask = member.renewedByUser = member.renewedIdle = false; }
+    t.sessionId = null;
+    t.sessions = {};
+    t.handoffPending = false;
+    t.freshSession = false;
+    t.handoffNote = null;
+    t.catchUpFrom = null;
+    t.lastTrace = null;
+    t.contextFrom = t.sessionFrom = now();
+    if (t.team) { t.teamPrimed = false; t.cleanSession = true; }
+    r.carry = null;
+    r.context = null;
+    r.sessionTokens = 0;
+    if (!quiet) this._append(t, { id: uuid(), kind: 'notice', text: `${i18n.t('New session, started clean')}${used ? ` (${i18n.t('the last one was at {k} k tokens of context', { k: Math.round(used / 1000) })})` : ''}: ${t.team ? i18n.t("the next message carries only the team's instructions and memory and its task") : i18n.t('the agent starts without what was said before, which stays here for you')}` });
+    this._changed(t);
+    this._saveThread(t);
+    return { started: true };
   }
 
   /** The note turn ended: keep the note and start over (the next message carries it). */
@@ -2703,7 +2849,7 @@ export class Host {
       usage: windowsFor(account, t.model).map(remoteWindow), backgroundTasks: (r.backgroundTasks ?? []).map((b) => ({ id: b.id, description: b.description, startedAt: b.startedAt })),
       limitPlan: t.limitPlan ? { ...t.limitPlan, summary: this._planSummary(t.limitPlan) } : null,
       defaultLimitPlan: { ...this.settings.limitPlan, summary: this._planSummary(this.settings.limitPlan) },
-      earlySwitch: t.earlySwitch !== false, renewAt: t.renewAt ?? null, renewWanted: t.renewWanted || undefined, hostRenewAt: Number(this.settings.renewAt ?? RENEW_DEFAULT),
+      earlySwitch: t.earlySwitch !== false, renewAt: t.renewAt ?? null, renewWanted: t.renewWanted || undefined, cleanWanted: t.cleanWanted || undefined, hostRenewAt: Number(this.settings.renewAt ?? RENEW_DEFAULT),
       pendingRelay: r.pendingRelay ?? null, resumeAt: r.resumeAt ?? null, resumeUnknown: r.resumeUnknown || undefined, canWait: true,
       // Where it goes back to once that quota returns (it is on a fallback now).
       home: t.home && this.accountsById.has(t.home.accountId) ? { accountId: t.home.accountId, model: t.home.model || 'default' } : undefined,

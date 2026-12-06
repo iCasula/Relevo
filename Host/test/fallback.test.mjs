@@ -22,7 +22,7 @@ function stand(accounts, extra = {}) {
     select(t, accountId, model, carryOn, auto) { selects.push({ accountId, model, auto }); t.accountId = accountId; t.model = model; },
     _clearLimitTimers() {}, ...extra,
   };
-  for (const k of ['_carriedEffort', '_outOfQuota', '_account', '_exhausted', '_used', '_usableTarget', '_extraSubscription', '_limitedUntil', '_noteLimit', '_smartTarget', '_planTarget', '_onLimit', '_preTurnSwitch', '_relayNow', '_waitForQuota', '_checkQuotaBack', '_limitAction']) h[k] = P[k];
+  for (const k of ['_known', '_carriedEffort', '_outOfQuota', '_account', '_exhausted', '_used', '_usableTarget', '_extraSubscription', '_limitedUntil', '_noteLimit', '_smartTarget', '_planTarget', '_onLimit', '_preTurnSwitch', '_relayNow', '_waitForQuota', '_checkQuotaBack', '_limitAction']) h[k] = P[k];
   return { h, notices, selects };
 }
 const acct = (id, kind, models, percent = 10) => ({ id, kind, name: id, models: models.map((m) => ({ id: m, name: m })), defaultModel: models[0], status: { loggedIn: true, windows: [{ percent }] } });
@@ -902,3 +902,53 @@ test('a relay to another provider keeps the level the agent worked at, not the n
   assert.equal(t.effort, null);
 });
 
+
+test('a clean session: nothing handed over, no note turn, and what came before is never told to an agent again', () => {
+  const closed = [], saved = [];
+  const { h, notices } = stand([acct('CX', 'codex', ['terra', 'luna']), acct('AG', 'gemini', ['neon'])]);
+  h.teams = { memberOf: () => null };
+  h.agents = new Map([['S', { close: () => closed.push(1), setModel() {} }]]);
+  h._saveThread = (t) => saved.push(t.id);
+  h._startTurn = () => { throw new Error('a clean start asks for no note'); };
+  for (const k of ['cleanStart', '_known', 'renewNow', 'select']) h[k] = P[k];
+  const old = Date.now() / 1000 - 600;
+  const t = { id: 'S', accountId: 'CX', model: 'terra', sessionId: 's1', sessions: { AG: { sessionId: 'g1' } }, handoffNote: { text: 'vieja' }, catchUpFrom: 2, queued: [],
+    items: [{ kind: 'user', text: 'lo de antes', date: old }, { kind: 'assistant', text: 'hecho', date: old }] };
+  const r = h._rt(t);
+  r.context = { used: 210_000, window: 400_000 };
+
+  // Mid-turn: when the turn ends.
+  r.isRunning = true;
+  assert.deepEqual(h.renewNow(t, true, true), { started: false });
+  assert.equal(t.cleanWanted, true);
+  assert.equal(closed.length, 0);
+  r.isRunning = false;
+  assert.deepEqual(h.cleanStart(t), { started: true }, 'what the end of the turn calls');
+  assert.equal(closed.length, 1);
+  assert.equal(t.sessionId, null);
+  assert.deepEqual(t.sessions, {}, 'no older session to go back to either');
+  assert.equal(t.handoffPending, false);
+  assert.equal(t.handoffNote, null);
+  assert.equal(t.catchUpFrom, null);
+  assert.equal(t.cleanWanted, false);
+  assert.equal(r.context, null);
+  assert.match(notices.at(-1), /Sesión nueva, en limpio \(la anterior iba por 210 k tokens de contexto\)/);
+  assert.deepEqual(saved, ['S']);
+  assert.deepEqual(h._known(t), [], 'what came before stays in the thread, for you only');
+  t.items.push({ kind: 'user', text: 'lo nuevo', date: Date.now() / 1000 });
+  assert.deepEqual(h._known(t).map((i) => i.text), ['lo nuevo']);
+
+  // Another provider in a clean session: no handoff, not even of what was said since.
+  t.sessionId = 'c2';
+  h.select(t, 'AG', 'neon', false, false, undefined, true);
+  assert.equal(t.accountId, 'AG');
+  assert.equal(t.handoffPending, false);
+  assert.equal(t.sessionId, null);
+  assert.match(notices.at(-1), /CX · terra → AG · neon · en una sesión nueva, sin traspaso/);
+  // The same subscription, another model: a clean session too.
+  t.sessionId = 'g2';
+  h.agents.set('S', { close: () => closed.push(2), setModel() {} });
+  h.select(t, 'AG', 'neon', false, false, undefined, true);
+  assert.equal(t.sessionId, null);
+  assert.equal(closed.at(-1), 2);
+});

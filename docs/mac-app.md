@@ -104,7 +104,7 @@ Relevo records what every turn consumes, per model, from what each CLI reports:
 |---|---|---|
 | Claude Code | `result` (`model_usage_since_last_result`, else the change in `modelUsage`) | input, cache read/write, output, thinking and its list-price `costUSD`, per model (subagents included) |
 | Codex | `thread/tokenUsage/updated` (cumulative: the turn's share is the change since it started) | input (cached included), output (reasoning included), context window |
-| Antigravity | `result.usage` | input, cache read, output, thinking |
+| Antigravity | each model call's `usage` (on its `agent_response` step; `result.usage` is the conversation's running total) | input (cache read not included), cache read, output (thinking included), and the context the call leaves |
 | ZCode (Z.ai) | `turn.completed.usage` (or `tokenCount`) | input, cache, output, reasoning |
 | ACP (Kimi) | `usage_update`, prompt `usage` when present | context size only (Kimi sends no per-turn tokens) |
 

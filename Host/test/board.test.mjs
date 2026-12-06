@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Teams, parseOrders, looksLikeRecord, milestonesBlock, decisionsBlock, currentMilestone } from '../lib/team.mjs';
+import { Teams, parseOrders, looksLikeRecord, milestonesBlock, decisionsBlock, currentMilestone, preamble } from '../lib/team.mjs';
 import { openLedger } from '../lib/ledger.mjs';
 import { Host, NOTIFY_DEFAULTS, notifyGroup } from '../lib/host.mjs';
 
@@ -330,6 +330,37 @@ test('a new task in a fresh session (sesion="nueva"): the agent writes its hando
   E.queued = [];
   teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'sigue', attrs: { hito: '2', sesion: 'nueva' } });
   assert.equal(started.at(-1).label, 'tarea T2', 'no handoff turn: straight to the task');
+});
+
+test('sesion="nueva" with the context size unknown: an agent with a session is renewed anyway, one without goes straight to the task', () => {
+  // What happened on Antigravity, whose CLI said no context size: 28 tasks in a fresh session, none renewed.
+  const { teams, team, lead } = stand();
+  teams._deliver = Teams.prototype._deliver;
+  const rts = new Map();
+  const rt = (t) => { if (!rts.has(t.id)) rts.set(t.id, { isRunning: false, approvals: new Map(), backgroundTasks: [], context: null }); return rts.get(t.id); };
+  const started = [];
+  Object.assign(teams.host, {
+    _rt: rt, _renewLimit: () => 400_000, agents: new Map(), accountsById: new Map(), _switchSoon: () => false,
+    _startTurn: (t, text, x, meta) => { started.push({ t: t.id, label: meta?.from?.label }); rt(t).isRunning = true; },
+  });
+  const E = teams.host.threads.get('E');
+  E.sessionId = 'agy-conversation-1';
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'compón el control desde fuentes', attrs: { hito: '2', sesion: 'nueva' } });
+  assert.equal(started.at(-1).label, 'traspaso', 'first its handoff note, as with a known big context');
+  assert.equal(E.queued.length, 1, 'the task waits for its new session');
+
+  // No session yet: nothing to renew.
+  const { teams: t2, team: team2, lead: lead2 } = stand();
+  t2._deliver = Teams.prototype._deliver;
+  const started2 = [];
+  Object.assign(t2.host, {
+    _rt: rt, _renewLimit: () => 400_000, agents: new Map(), accountsById: new Map(), _switchSoon: () => false,
+    _startTurn: (t, text, x, meta) => { started2.push({ t: t.id, label: meta?.from?.label }); },
+  });
+  t2.host.threads.get('E').sessionId = null;
+  rts.clear();
+  t2._order(team2, lead2, { type: 'tarea', to: 'Ejecutor 1', body: 'sigue', attrs: { hito: '2', sesion: 'nueva' } });
+  assert.match(started2.at(-1).label, /^tarea T/, 'straight to the task');
 });
 
 test("an agent that writes in the user's mailbox speaks as itself, not as the user, and is told not to", () => {
@@ -1339,4 +1370,35 @@ test('«Avisos»: each push goes out only if its switch is on; what asks you and
   // One switch at a time, as the iPhone sends it.
   Host.prototype.setSettings.call(host, { notify: { pedir: true } });
   assert.deepEqual(host.settings.notify, { ...NOTIFY_DEFAULTS, hito: true });
+});
+
+test('sesion="limpia": no handoff note, a clean session at once with the team\'s memory and the task, not the task twice', () => {
+  const { teams, team, lead, exec } = stand();
+  teams._deliver = Teams.prototype._deliver;
+  const rts = new Map();
+  const rt = (t) => { if (!rts.has(t.id)) rts.set(t.id, { isRunning: false, approvals: new Map(), backgroundTasks: [], context: { used: 320_000, window: 475000 } }); return rts.get(t.id); };
+  const started = [], cleaned = [];
+  Object.assign(teams.host, {
+    _rt: rt, _renewLimit: () => 400_000, agents: new Map(), accountsById: new Map(), _switchSoon: () => false,
+    _startTurn: (t, text, x, meta) => { started.push({ t: t.id, label: meta?.from?.label, from: meta?.from }); rt(t).isRunning = true; },
+    cleanStart: (t) => { cleaned.push(t.id); t.sessionId = null; t.teamPrimed = false; t.cleanSession = true; },
+  });
+  const E = teams.host.threads.get('E');
+  E.sessionId = 'cx-thread-1';
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'mide el decodificador en consola', attrs: { hito: '2', sesion: 'limpia' } });
+  assert.deepEqual(cleaned, ['E']);
+  assert.equal(started.length, 1);
+  assert.match(started[0].label, /^tarea T/, 'no note turn: straight to the task');
+  // Its new session: the team's memory and a word that it starts clean; the task is the message itself.
+  exec.task = { text: 'mide el decodificador en consola', state: 'en curso' };
+  exec.handoffNote = { text: 'una nota vieja', at: Date.now() / 1000 };
+  const withTask = preamble(teams.host, team, exec, 'clean', { taskInMessage: true });
+  assert.match(withTask, /Empiezas una sesión nueva en limpio/);
+  assert.doesNotMatch(withTask, /mide el decodificador/);
+  assert.doesNotMatch(withTask, /nota de traspaso \(|una nota vieja/);
+  assert.match(preamble(teams.host, team, exec, 'clean'), /en limpio[^\n]*Tu tarea actual \(en curso\): mide el decodificador/, 'started clean by you: its task, so it knows what it was on');
+  // An agent with no session yet just gets the task.
+  E.sessionId = null; E.handoffPending = false; cleaned.length = 0; rt(E).isRunning = false;
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'otra', attrs: { hito: '2', sesion: 'limpia' } });
+  assert.deepEqual(cleaned, []);
 });
