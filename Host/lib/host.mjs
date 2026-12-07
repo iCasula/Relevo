@@ -2034,7 +2034,7 @@ export class Host {
       // up to say what came of it, and that has to be said (and reach its team) on the model that did it.
       if (!list.length && r.pendingSwitch && !r.isRunning) this._switchWhenIdle(t, SWITCH_AFTER_JOB);
     });
-    s.on('context', (used, window) => { r.context = { used, window: window ?? null }; });
+    s.on('context', (used, window) => { r.context = { used, window: this._contextWindow(account, window) }; });
     s.on('compacted', (c) => { if (r.compacting) r.compacting.ok = c?.ok !== false; });
     s.on('failure', (f) => {
       this._append(t, { id: uuid(), kind: 'error', text: f.message, accountId: account.id });
@@ -2264,6 +2264,20 @@ export class Host {
     this.modelLimits ??= new Map();
     const key = account.kind === 'gemini' ? `${account.id}|${model || 'default'}` : `${account.id}|*`;
     this.modelLimits.set(key, { until: resetsAt ?? now() + 3600, at: now() });
+  }
+
+  /**
+   * The window a session works in: what its agent reports, never past what the account's own server gives a
+   * request. A local llama.cpp started with -c 131072 takes 131 k while Claude Code reports 1M for a model it
+   * doesn't know, so its sessions are renewed at 75 % of the 131 k, whatever renewal the thread has. A server
+   * that wasn't reached is asked again (at most once a minute) and counts from the next turn.
+   */
+  _contextWindow(account, reported) {
+    const a = this.accountsById?.get(account.id) ?? account;
+    const server = a.status?.contextWindow;
+    if (a.readsServerWindow && server === undefined && !a.refreshing && now() - (a.status?.updatedAt ?? 0) > 60) this._refreshAccount(a)?.catch?.(() => {});
+    if (!(server > 0)) return reported ?? null;
+    return reported > 0 ? Math.min(reported, server) : server;
   }
 
   /** Where this agent's session is renewed: its own choice, else the host's (0: only when nearly full). */
@@ -2767,6 +2781,8 @@ export class Host {
     cur.status = {
       loggedIn: result.loggedIn, plan: result.plan, email: result.email, windows: result.windows ?? [],
       error: result.error, note: result.note ?? null, payPerUse: result.payPerUse || undefined, updatedAt: now(),
+      // What a server of your own gives a request (serverContextWindow): null, it didn't say; absent, not reached.
+      contextWindow: result.contextWindow,
     };
     this._saveState();
     this._broadcastSnapshot();

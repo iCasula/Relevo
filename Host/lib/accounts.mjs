@@ -141,7 +141,9 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
         if (p === API_PRESETS.custom) env.CLAUDE_CODE_DISABLE_EXPERIMENTAL_BETAS ??= '1';
       } else env.ANTHROPIC_API_KEY = def.apiKey ?? '';
       return { ...base, kind: `api:${def.preset ?? 'custom'}`, agentName: `Claude Code + ${def.name}`, symbol: p.symbol, tint: p.tint, Session: ClaudeSession,
-        probe: () => apiProbe(def, p), bin: bins.claude, env, home, usesAPIKey: true, models: [{ id: 'default', name: t('Default ({model})', { model: models.find((m) => m.id === main)?.name ?? main }) }, ...models] };
+        probe: () => apiProbe(def, p), bin: bins.claude, env, home, usesAPIKey: true, models: [{ id: 'default', name: t('Default ({model})', { model: models.find((m) => m.id === main)?.name ?? main }) }, ...models],
+        // A server of your own (llama.cpp, vLLM) tells how much context it gives a request: the probe reads it.
+        readsServerWindow: p === API_PRESETS.custom && !!baseURL };
     }
     case 'acp': {
       if (def.preset && !ACP_PRESETS[def.preset]) return null;
@@ -157,10 +159,41 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
   }
 }
 
+/**
+ * The context a server of your own gives each request, for an Anthropic-compatible API such as a local llama.cpp
+ * server: llama.cpp tells it in /props (the size of a slot, from -c and -np), vLLM in /v1/models (max_model_len).
+ * Claude Code doesn't know it for a model it doesn't know and reports a 1M window, so a session would only be
+ * renewed past what the server takes, and from then on every request fails.
+ * The tokens; null when the server answered without telling; undefined when it couldn't be reached.
+ */
+export async function serverContextWindow(baseURL, apiKey, model, timeout = 5_000) {
+  const headers = apiKey ? { Authorization: `Bearer ${apiKey}`, 'x-api-key': apiKey } : {};
+  const get = async (route) => {
+    const r = await fetch(new URL(route, baseURL), { headers, signal: AbortSignal.timeout(timeout) });
+    return r.ok ? r.json().catch(() => null) : null;
+  };
+  let reached = false;
+  try {
+    const props = await get('/props');
+    reached = true;
+    const n = Number(props?.default_generation_settings?.n_ctx);
+    if (n > 0) return n;
+  } catch {}
+  try {
+    const list = await get('/v1/models');
+    reached = true;
+    const data = Array.isArray(list?.data) ? list.data : [];
+    const n = Number((data.find((m) => m?.id === model) ?? data[0])?.max_model_len);
+    if (n > 0) return n;
+  } catch {}
+  return reached ? null : undefined;
+}
+
 /** A pay-per-use API: signed in when it has a key; its balance when the provider tells (DeepSeek). */
 async function apiProbe(def, preset) {
   if (!def.apiKey) return { loggedIn: false, windows: [], error: t('The API key is missing: Settings › Subscriptions') };
   const status = { loggedIn: true, windows: [], note: t('Pay-per-use'), error: null };
+  if (preset === API_PRESETS.custom && def.baseURL) status.contextWindow = await serverContextWindow(def.baseURL, def.apiKey, def.main);
   try {
     if (preset.balance === 'deepseek') {
       const r = await fetch(`${preset.apiRoot}/user/balance`, { headers: { Authorization: `Bearer ${def.apiKey}` }, signal: AbortSignal.timeout(15_000) });

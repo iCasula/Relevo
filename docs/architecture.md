@@ -113,7 +113,10 @@ arrives.
   before. With `renewIdle` on, an idle agent does it shortly before its provider's prompt cache expires (five
   minutes; an hour for Claude Code with a subscription). A team member does it too when it gets a new task once
   its last one is done, with 60 k tokens of context or more (see [teams](teams.md)). After a compaction Relevo
-  starts, a team member's next message brings the team's instructions again: the summary may not keep them.
+  starts, a team member's next message brings the team's instructions again: the summary may not keep them. The
+  window a session is measured against is what its agent reports, never past what an Anthropic-compatible server
+  of your own gives a request (llama.cpp tells it in `/props`, vLLM in `/v1/models`): Claude Code reports 1M for a
+  model it doesn't know.
 - **A clean session** («Start a new session», or a model chosen «in a new session») starts over with nothing
   handed over: no note, no summary, no trace. What was said stays in the thread for you, and no agent is told of
   it again.

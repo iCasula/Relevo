@@ -4,6 +4,18 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.92 — 2026-12-07
+
+### Fixed
+
+- **A session on a server of your own is renewed before the server's context is full.** Claude Code doesn't know
+  the size of a model it doesn't know and reports a window of 1M tokens, so a session on a local llama.cpp server
+  started with `-c 131072` was renewed only at 400 k, long after the server had stopped taking its requests. For an
+  «Anthropic-compatible API» account with an address of its own, Relevo now asks the server how much context it
+  gives a request (llama.cpp's `/props`, vLLM's `/v1/models`) and counts the session against that: it's renewed
+  at 75 % of it, whatever renewal the thread has, and the thread shows the server's size. A server not reached yet
+  (still loading its model) is asked again at most once a minute.
+
 ## 0.7.91 — 2026-12-06
 
 ### Fixed
