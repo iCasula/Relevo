@@ -4,6 +4,16 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- **A command run can go in any folder of the project.** `<relevo:ejecutar en="…">` took only a member, for its
+  own worktree, so a team whose main branch lives in a worktree no member has as its own (one shared for
+  integrating) couldn't build there, and `commit="…"` checked the project folder instead. `en=` now also takes a
+  folder of the project, relative or absolute (`en=".relevo/worktrees/t12"`); one outside it, even through a
+  link, runs nothing.
+
 ## 0.7.93 — 2026-12-09
 
 ### Added

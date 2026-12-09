@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { commandLines, runMinutes, refusal, shellFor, runLines, runText, checkText, tailOf, sourceText, sourceRefusal, RUN_MAX_LINES } from '../lib/run.mjs';
 import { sourceAsync } from '../lib/gitops.mjs';
-import { Teams, parseOrders } from '../lib/team.mjs';
+import { Teams, parseOrders, projectFolder } from '../lib/team.mjs';
 
 const unix = process.platform !== 'win32';
 
@@ -171,7 +171,7 @@ test("ejecutar: in an executor's worktree, one order after another, and never wh
   teams._order(team, lead, { type: 'ejecutar', to: null, body: Array.from({ length: RUN_MAX_LINES + 1 }, (_, i) => `echo ${i}`).join('\n') });
   assert.match(delivered.at(-1).text, /son 13 comandos y caben 12/);
   teams._order(team, lead, { type: 'ejecutar', to: null, body: 'ls', attrs: { en: 'Ejecutor 9' } });
-  assert.match(delivered.at(-1).text, /no sé quién es «Ejecutor 9»/);
+  assert.match(delivered.at(-1).text, /«Ejecutor 9» no es nadie del equipo/);
   teams._order(team, lead, { type: 'ejecutar', to: null, body: 'ls', attrs: { en: 'Ejecutor 4' } });
   assert.match(delivered.at(-1).text, /Ejecutor 4 no trabaja en un worktree propio/);
   await tick();
@@ -366,4 +366,47 @@ test("a task's check says on what code it ran: a task done with its work uncommi
   ran[0].end(passed(ran[0].lines));
   await tick(); await tick();
   assert.match(delivered.find((d) => d.to === 'Orquestador').text, /\(Comprobación de Relevo al terminar T1, en \/work\/p\/\.relevo\/worktrees\/t1, rama t1-x en 4b74d515a, con 2 ficheros cambiados sin commit: bien, en 1,0 s:/);
+});
+
+test('en= a folder of the project: a worktree no member has as its own, never one outside the project', async () => {
+  const root = fs.mkdtempSync(path.join(os.tmpdir(), 'relevo-proj-'));
+  const away = fs.mkdtempSync(path.join(os.tmpdir(), 'relevo-away-'));
+  try {
+    const shared = path.join(root, '.relevo', 'worktrees', 't3794-integration-me1');
+    fs.mkdirSync(shared, { recursive: true });
+    fs.writeFileSync(path.join(root, 'notes.txt'), 'x');
+    fs.symlinkSync(away, path.join(root, 'fuera'));
+    assert.deepEqual(projectFolder(root, '.relevo/worktrees/t3794-integration-me1'), { path: shared });
+    assert.deepEqual(projectFolder(root, shared), { path: shared }, 'absolute, inside');
+    assert.equal(projectFolder(root, '../x').error, 'outside');
+    assert.equal(projectFolder(root, away).error, 'outside');
+    assert.equal(projectFolder(root, 'fuera').error, 'outside', 'not through a link either');
+    assert.equal(projectFolder(root, 'no/existe').error, 'missing');
+    assert.equal(projectFolder(root, 'notes.txt').error, 'missing', 'a file is no folder');
+
+    const { teams, team, delivered, ran, passed, L, lead } = stand();
+    L.projectPath = root;
+    teams._source = async (cwd, want) => (cwd === shared ? { branch: 'integration/me1', head: OTHER, changed: 0, ...(want ? { wanted: want === 'integration/me1' ? OTHER : null } : {}) } : null);
+    teams._order(team, lead, { type: 'ejecutar', to: null, body: 'python build/build_nro.py --variants async --jobs 12', attrs: { en: '.relevo/worktrees/t3794-integration-me1', commit: 'integration/me1' } });
+    await tick(); await tick();
+    assert.equal(ran.length, 1);
+    assert.equal(ran[0].opts.cwd, shared);
+    ran[0].end(passed(ran[0].lines));
+    await tick(); await tick();
+    assert.match(delivered.at(-1).text, /^Ejecución n\.º 1 \(en .*t3794-integration-me1, rama integration\/me1 en 8ac35e8c3, sin cambios sin commit\): el comando ha ido bien/);
+    teams._order(team, lead, { type: 'ejecutar', to: null, body: 'ls', attrs: { en: '../' } });
+    assert.match(delivered.at(-1).text, /^No he ejecutado nada: «\.\.\/» está fuera del proyecto/);
+    teams._order(team, lead, { type: 'ejecutar', to: null, body: 'ls', attrs: { en: 'Ejecutor 7' } });
+    assert.match(delivered.at(-1).text, /^No he ejecutado nada: «Ejecutor 7» no es nadie del equipo \(Orquestador, Ejecutor 1, Ejecutor 4\) ni una carpeta que exista en el proyecto/);
+    teams._order(team, lead, { type: 'ejecutar', to: null, body: 'ls', attrs: { en: true } });
+    assert.match(delivered.at(-1).text, /^No he ejecutado nada: en en="…" va un miembro/);
+    // A member's name still means its worktree.
+    teams._order(team, lead, { type: 'ejecutar', to: null, body: 'ls', attrs: { en: 'Ejecutor 1' } });
+    await tick(); await tick();
+    assert.equal(ran.length, 2);
+    assert.equal(ran[1].opts.cwd, '/work/p/.relevo/worktrees/t1');
+  } finally {
+    fs.rmSync(root, { recursive: true, force: true });
+    fs.rmSync(away, { recursive: true, force: true });
+  }
 });

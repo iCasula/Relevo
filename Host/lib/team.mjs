@@ -40,7 +40,7 @@ export const ROLES = {
 const ROLE_WORDS = { orchestrator: ['orchestrator', 'orquestador'], executor: ['executor', 'ejecutor'], researcher: ['researcher', 'investigador'] };
 
 /** Bumped when the agents' instructions change: teams made before get them again. */
-const RULES_VERSION = 16;
+const RULES_VERSION = 17;
 /** Minutes a task's check may take (the orchestrator's <relevo:comprobar tiempo="…"> changes it). */
 const CHECK_MINUTES = 10;
 /** How often Relevo looks at the team's branches and worktrees besides after each turn (seconds). */
@@ -272,6 +272,23 @@ const roleWord = (n) => {
 };
 
 /** The member an order names: «Executor 1», «ejecutor1», «1», «researcher», «investigador»… */
+/**
+ * A folder the orchestrator names for a command run (en="…"): relative to the project or absolute, and only inside
+ * it, through links too. → { path } or { error: 'outside' | 'missing', root }.
+ */
+export function projectFolder(root, name) {
+  if (!root || !name) return { error: 'missing', root };
+  const dir = path.resolve(root, name);
+  const real = (p) => { try { return fs.realpathSync.native(p); } catch { return null; } };
+  const within = (base, p) => { const rel = path.relative(base, p); return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel)); };
+  if (!within(path.resolve(root), dir)) return { error: 'outside', root };
+  const [r, d] = [real(root), real(dir)];
+  if (!d) return { error: 'missing', root };
+  if (r && !within(r, d)) return { error: 'outside', root };
+  try { if (!fs.statSync(d).isDirectory()) return { error: 'missing', root }; } catch { return { error: 'missing', root }; }
+  return { path: dir };
+}
+
 export function findMember(team, name) {
   const n = norm(name);
   if (!n) return null;
@@ -505,7 +522,7 @@ Para dar órdenes, escríbelas tal cual en tu respuesta (fuera de bloques de có
   Añade sesion="nueva" cuando la tarea no necesita lo que ese ejecutor tiene en la cabeza (otro tema, o lo anterior ya cerrado y registrado): escribe su nota de traspaso y empieza la tarea en una sesión nueva. Si tampoco le hace falta esa nota (la tarea se explica sola y lo anterior ya está en el registro, las decisiones o el código), usa sesion="limpia": empieza al momento, sin nota ni resumen, solo con la memoria del equipo y la tarea; es lo que menos cuota gasta. Cada comando de un agente vuelve a leer toda su sesión, así que una sesión de 300 k gasta mucha más cuota que una nueva; el estado del equipo te dice el tamaño de la de cada uno. Sin sesion=, si ya terminó su tarea anterior y su sesión pasa de ${RENEW_FOR_TASK_MIN / 1000} k, Relevo la compacta antes de darle la nueva (le queda un resumen de lo que hizo); con sesion="sigue" sigue tal cual, para continuar lo que tenía a medias o apoyarse en los detalles de la tarea anterior.
 ${taskEffortCap(team) !== 'off' ? `  Añade esfuerzo="bajo|medio|alto${EFFORT_ORDER.indexOf(taskEffortCap(team)) >= EFFORT_ORDER.indexOf('xhigh') ? '|muy alto' : ''}${taskEffortCap(team) === 'max' ? '|máximo' : ''}" para que el ejecutor haga esa tarea con ese razonamiento (el usuario permite hasta ${EFFORT_ES[taskEffortCap(team)]}); al terminarla vuelve al suyo (el de la lista del equipo). Más esfuerzo gasta bastante más cuota: bajo para lo mecánico (compilar, mover, renombrar, aplicar un cambio ya decidido), alto solo para diagnósticos o diseños difíciles. Sin esfuerzo=, usa el suyo.\n` : ''}${researcher ? `<relevo:investigar para="${executors[0]?.name ?? 'Ejecutor 1'}">qué averiguar y para qué</relevo:investigar>  (para= es opcional: a quién más le llega el informe)\n` : ''}<relevo:respuesta para="${executors[0]?.name ?? 'Ejecutor 1'}">respuesta a su duda o cómo desbloquearse</relevo:respuesta>
 <relevo:integrar tarea="12"/>  fusiona en la rama principal la rama de la tarea T12 y retira su rama y su worktree (lo hace Relevo, sin que tú toques git). Antes comprueba que el trabajo está bien.
-${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:ejecutar>un comando por línea</relevo:ejecutar>  los comandos mecánicos que ya sabes escribir enteros (subir o bajar por FTP, listar, comprobar un fichero, un script del proyecto) los ejecuta Relevo, sin ningún agente: no gastan cuota. Van uno tras otro en la carpeta del proyecto (con en="${executors[0]?.name ?? 'Ejecutor 1'}", en su worktree), con ${process.platform === 'win32' ? 'PowerShell' : 'sh'}, y el primero que falla para los demás. Te llega el código de salida y las últimas líneas de cada uno, y la ruta del log entero. Hasta ${RUN_MAX_LINES} comandos y ${RUN_MINUTES} minutos por orden (tiempo="60" para más, hasta ${RUN_MINUTES_MAX}); tus órdenes de ejecutar van de una en una. Cada resultado dice en qué rama y commit estaba esa carpeta y si tenía cambios sin commit. Con commit="8ac35e8c3" (o el nombre de una rama) solo se ejecuta si la carpeta está justo en ese commit y sin cambios sin commit: úsalo al compilar o subir lo que tiene que salir de un commit concreto. Lo que el guardián de Relevo pararía (borrados, escribir fuera del proyecto) no se ejecuta: dáselo a un ejecutor. Si hay que decidir sobre la marcha o arreglar algo si falla, es una tarea, no esto.
+${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:ejecutar>un comando por línea</relevo:ejecutar>  los comandos mecánicos que ya sabes escribir enteros (subir o bajar por FTP, listar, comprobar un fichero, un script del proyecto) los ejecuta Relevo, sin ningún agente: no gastan cuota. Van uno tras otro en la carpeta del proyecto (con en="${executors[0]?.name ?? 'Ejecutor 1'}", en su worktree; con en=".relevo/worktrees/t12", en esa carpeta del proyecto), con ${process.platform === 'win32' ? 'PowerShell' : 'sh'}, y el primero que falla para los demás. Te llega el código de salida y las últimas líneas de cada uno, y la ruta del log entero. Hasta ${RUN_MAX_LINES} comandos y ${RUN_MINUTES} minutos por orden (tiempo="60" para más, hasta ${RUN_MINUTES_MAX}); tus órdenes de ejecutar van de una en una. Cada resultado dice en qué rama y commit estaba esa carpeta y si tenía cambios sin commit. Con commit="8ac35e8c3" (o el nombre de una rama) solo se ejecuta si la carpeta está justo en ese commit y sin cambios sin commit: úsalo al compilar o subir lo que tiene que salir de un commit concreto. Lo que el guardián de Relevo pararía (borrados, escribir fuera del proyecto) no se ejecuta: dáselo a un ejecutor. Si hay que decidir sobre la marcha o arreglar algo si falla, es una tarea, no esto.
 <relevo:comprobar>un comando por línea</relevo:comprobar>  la comprobación que Relevo ejecuta en la carpeta de un ejecutor cada vez que informa «hecho» de una tarea, antes de pasarte su informe: te llega con su resultado al lado, con la rama y el commit en que estaba esa carpeta, y no tienes que pedirla. {tarea} se cambia por el número de la tarea (p. ej. python tools/check.py out/t{tarea}). Con para="${executors[0]?.name ?? 'Ejecutor 1'}", solo para sus tareas; tiempo="…" en minutos (${CHECK_MINUTES} si no). En una tarea concreta, comprobar="otro comando" en su <relevo:tarea> la sustituye y comprobar="no" la salta. Para retirarla: <relevo:comprobar quitar/>.${team.check ? ` Ahora es: ${team.check.lines.join(' ; ')}${team.check.for?.length ? ` (solo para ${team.check.for.join(', ')})` : ''}.` : ''}
 <relevo:fin>resumen para el usuario</relevo:fin>  cuando el objetivo esté cumplido y revisado.
 <relevo:pedir>qué necesitas que haga el usuario y por qué, en una o dos frases</relevo:pedir>  la única forma de que al usuario le llegue un aviso: úsala para todo lo que necesites que haga él (decidir entre opciones, probar algo en su dispositivo —di qué versión y qué mirar—, darte un acceso o un archivo, desbloquear lo que el equipo no puede); una petición por etiqueta. Cada una queda numerada (P1, P2…) y fijada arriba de tu chat hasta que el usuario la responda («Sobre P7 …»), la dé por hecha o la descarte (te llega aviso), o tú la retires con <relevo:pedir quitar="7"/> cuando ya no haga falta (un NRO más nuevo sustituye la prueba, lo resolvisteis de otra forma). Lo que le pidas sin ella se pierde entre tus mensajes. No la uses para informar ni para resúmenes: lo que escribas sin ella lo lee cuando entre, sin aviso.
@@ -3846,11 +3863,18 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         if (!lines.length) { complain('Pon los comandos dentro, uno por línea: <relevo:ejecutar>python tools/x.py</relevo:ejecutar>.'); return; }
         if (lines.length > RUN_MAX_LINES) { complain(`No he ejecutado nada: son ${lines.length} comandos y caben ${RUN_MAX_LINES} por orden. Pártelos en varias, o junta los pasos en un script del proyecto.`); return; }
         // en="Ejecutor 1": in its worktree; para= naming a member reads the same (para="Relevo" is no one).
+        // en=".relevo/worktrees/t12": a folder of the project, such as a worktree no member has as its own.
         const where = o.attrs?.en ?? o.attrs?.carpeta ?? (o.to && findMember(team, o.to) ? o.to : null);
-        const m = where && where !== true ? findMember(team, where) : null;
-        if (where && !m) { complain(`No he ejecutado nada: no sé quién es «${where}» en en="…". El equipo: ${team.members.map((x) => x.name).join(', ')}.`); return; }
-        const worktree = m ? h.threads.get(m.threadId)?.worktree?.path ?? null : null;
-        if (m && !worktree) { complain(`No he ejecutado nada: ${m.name} no trabaja en un worktree propio. Sin en="…" se ejecuta en la carpeta del proyecto.`); return; }
+        if (where === true) { complain('No he ejecutado nada: en en="…" va un miembro del equipo o una carpeta del proyecto.'); return; }
+        const m = where ? findMember(team, where) : null;
+        let worktree = m ? h.threads.get(m.threadId)?.worktree?.path ?? null : null;
+        if (m && !worktree) { complain(`No he ejecutado nada: ${m.name} no trabaja en un worktree propio. Sin en="…" se ejecuta en la carpeta del proyecto; con en="carpeta" (dentro del proyecto), en esa.`); return; }
+        if (where && !m) {
+          const folder = projectFolder(h.threads.get(lead.threadId)?.projectPath, String(where).trim());
+          if (folder.error === 'outside') { complain(`No he ejecutado nada: «${where}» está fuera del proyecto (${folder.root}). Solo ejecuto en carpetas del proyecto.`); return; }
+          if (folder.error) { complain(`No he ejecutado nada: «${where}» no es nadie del equipo (${team.members.map((x) => x.name).join(', ')}) ni una carpeta que exista en el proyecto. En en="…" va un miembro, para su worktree, o una carpeta del proyecto, como .relevo/worktrees/t12.`); return; }
+          worktree = folder.path;
+        }
         // commit="8ac35e8c3" (or a branch): only over exactly that code, checked when its turn to run comes.
         const want = o.attrs?.commit ?? o.attrs?.rama ?? null;
         if (want != null && (want === true || !/^[A-Za-z0-9][\w./-]{0,199}$/.test(String(want).trim()))) { complain('No he ejecutado nada: en commit="…" va un commit (8ac35e8c3) o el nombre de una rama, sin espacios.'); return; }
