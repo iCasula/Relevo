@@ -141,6 +141,39 @@ export async function workStateAsync(cwd) {
   return lines.join('\n');
 }
 
+/**
+ * Where a folder's code stands, for what Relevo runs there: its branch (null when detached), the commit it's at,
+ * and how many tracked files differ from that commit, staged or not (null if git status didn't answer). Files git
+ * doesn't track aren't counted: a build's own outputs aren't its sources. With `want` (a commit, short or full, or
+ * a branch), also `wanted`: the commit that name gives in this folder, null if git doesn't know it here.
+ * → null for a folder that isn't in a repository.
+ */
+export async function sourceAsync(cwd, want = null) {
+  if (!cwd || !(await isRepoAsync(cwd))) return null;
+  // A name only: anything starting with «-» would be an option to git.
+  const named = want && /^[A-Za-z0-9][\w./-]*$/.test(want);
+  const [branch, head, st, wanted] = await Promise.all([
+    gitA(cwd, ['rev-parse', '--abbrev-ref', 'HEAD']),
+    gitA(cwd, ['rev-parse', '--verify', '--quiet', 'HEAD']),
+    gitA(cwd, ['status', '--porcelain=v1', '-z', '--untracked-files=no'], { timeout: 180_000 }),
+    named ? gitA(cwd, ['rev-parse', '--verify', '--quiet', `${want}^{commit}`]) : Promise.resolve(null),
+  ]);
+  let changed = 0;
+  const parts = st.out.split('\0');
+  for (let i = 0; i < parts.length; i++) {
+    if (parts[i].length < 4) continue;
+    if (parts[i][0] === 'R' || parts[i][0] === 'C') i++;
+    changed++;
+  }
+  const b = branch.out.trim();
+  return {
+    branch: b && b !== 'HEAD' ? b : null,
+    head: head.ok ? head.out.trim() : null,
+    changed: st.ok ? changed : null,
+    ...(want ? { wanted: wanted?.ok ? wanted.out.trim() : null } : {}),
+  };
+}
+
 export function isRepo(cwd) {
   return git(cwd, ['rev-parse', '--is-inside-work-tree']).out.trim() === 'true';
 }

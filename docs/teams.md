@@ -55,7 +55,7 @@ language the apps are shown in:
 | `<relevo:buscar>` | Search the board, the log, past reports and old decisions |
 | `<relevo:cerrar>` / `<relevo:pausar>` / `<relevo:reanudar>` | Close, park or resume a task |
 | `<relevo:integrar tarea="…"/>` | Merge a task's branch and retire its worktree |
-| `<relevo:ejecutar>` | Commands Relevo runs itself, with no agent and no model call: one per line, in turn, in the project folder or an executor's worktree (`en="…"`); what came of each goes back to the orchestrator |
+| `<relevo:ejecutar>` | Commands Relevo runs itself, with no agent and no model call: one per line, in turn, in the project folder or an executor's worktree (`en="…"`), only over the commit it names if `commit="…"`; what came of each, and the code it ran over, goes back to the orchestrator |
 | `<relevo:comprobar>` | The check Relevo runs where an executor worked each time it reports a task done; its result goes with the report (`comprobar="…"` on a task replaces it, `comprobar="no"` skips it) |
 | `<relevo:aprobar>` / `<relevo:denegar>` / `<relevo:consultar>` | Decide another agent's permission request, or pass it to you |
 | `<relevo:periodica cada="4h">` | A reminder Relevo sends the orchestrator on a schedule |
@@ -110,14 +110,17 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
 - runs itself what needs no model (`<relevo:ejecutar>`): commands the orchestrator already wrote in full, such as
   an upload, a listing or a project script. They run one per line, in turn (PowerShell on Windows, `sh`
   elsewhere), in the project folder or an executor's worktree; the first that fails stops the rest. The
-  orchestrator gets each one's exit code and last lines and the path of the whole log (`.relevo/ejecuciones/`).
+  orchestrator gets each one's exit code and last lines and the path of the whole log (`.relevo/ejecuciones/`),
+  and the branch and commit the folder was at, with how many tracked files had changes not committed. With
+  `commit="…"` (a commit or a branch) nothing runs unless the folder is at exactly that commit with nothing
+  changed over it, checked when the order's turn comes: a build or an upload can't go out of another tree.
   At most 12 commands and 20 minutes per order (`tiempo="…"`, up to 120), one order at a time. A line the guard
   would hold runs nothing: that goes to an executor, whose permission passes through the orchestrator as always.
   An agent that only copies commands rereads its whole session for each one;
 - checks a task when its executor reports it done, if the orchestrator set a check (`<relevo:comprobar>`, with
   `{tarea}` for the task's number, for every executor or the ones in `para="…"`): Relevo runs it where that
-  executor worked and passes on the report with the result, so the orchestrator neither asks for it nor takes
-  the agent's word. A task can carry its own (`comprobar="…"`) or none (`comprobar="no"`);
+  executor worked and passes on the report with the result and the branch and commit it ran over, so the
+  orchestrator neither asks for it nor takes the agent's word, and sees work left uncommitted. A task can carry its own (`comprobar="…"`) or none (`comprobar="no"`);
 - carries on after a host restart or an update without losing queued messages.
 
 ## Permissions and safety

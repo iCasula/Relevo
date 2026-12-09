@@ -12,12 +12,16 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
   command per line: an upload, a listing, a project script it already knows in full. Relevo runs them in turn in
   the project folder (or an executor's worktree, `en="…"`), with PowerShell on Windows and `sh` elsewhere, stops
   at the first that fails and tells the orchestrator each one's exit code and last lines, with the whole log in
-  `.relevo/ejecuciones/`. A line the guard would hold runs nothing and goes to an executor instead. On one host
+  `.relevo/ejecuciones/`, and the branch and commit the folder was at, with any changes not committed. With
+  `commit="…"` (a commit or a branch) nothing runs unless the folder is at exactly that commit with nothing
+  changed over it, so a build or an upload can't go out of another tree, as some had on one host. A line the
+  guard would hold runs nothing and goes to an executor instead. On one host
   an agent that only uploaded files by FTP went through 3.5 M tokens in a day on 82 commands it was handed word
   for word.
 - **A task is checked when it's done.** With `<relevo:comprobar>`, the orchestrator sets a check (`{tarea}` is the
   task's number) that Relevo runs where the executor worked each time it reports a task done; the report reaches
-  the orchestrator with the result, so it neither asks for the check nor takes the agent's word. A task can carry
+  the orchestrator with the result and the branch and commit it ran over, so it neither asks for the check nor
+  takes the agent's word, and sees a task done on another branch or with its work not committed. A task can carry
   its own (`comprobar="…"`) or none (`comprobar="no"`).
 
 ### Changed

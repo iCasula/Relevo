@@ -86,16 +86,45 @@ export const took = (ms) => (ms < 10_000 ? `${(ms / 1000).toFixed(1).replace('.'
 const stepState = (s) => (s.code === 0 ? 'bien' : s.code === -1 ? 'no se pudo ejecutar' : s.code === null ? (s.timedOut ? 'sin terminar: se acabó el tiempo' : 'detenido') : `FALLA con código ${s.code}`);
 const fenced = (text) => `\`\`\`\n${text.replace(/```/g, "'''")}\n\`\`\``;
 
+const short = (sha) => String(sha ?? '').slice(0, 9);
+
 /**
- * What came of an order to run commands, for the orchestrator (in Spanish, as all it reads): each command with
- * how it ended, the last lines of the one that failed or ended the run (three of the others), what didn't run
- * and where the whole log is.
+ * Where a folder's code stood when Relevo ran something there (gitops.sourceAsync), as the team reads it:
+ * «rama e1/t12-x en 4b74d515a, sin cambios sin commit». What a build or a check went over, in sight of whoever
+ * reads its result: the commit it was asked for or another one. → null outside a repository.
  */
-export function runText({ id, lines, cwd, minutes }, res, logFile) {
+export function sourceText(src) {
+  if (!src?.head) return null;
+  const at = `${src.branch ? `rama ${src.branch}` : 'sin rama (detached HEAD)'} en ${short(src.head)}`;
+  if (src.changed == null) return at;
+  return `${at}, ${src.changed ? `con ${src.changed === 1 ? '1 fichero cambiado' : `${src.changed} ficheros cambiados`} sin commit` : 'sin cambios sin commit'}`;
+}
+
+/**
+ * Why an order that names its commit (commit="8ac35e8c3", or a branch) doesn't run: the folder isn't exactly at
+ * that commit, with nothing changed over it. → null when it is.
+ */
+export function sourceRefusal(want, src, cwd) {
+  if (!src) return `${cwd} no es un repositorio git: no puedo comprobar que esté en ${want}.`;
+  if (!src.wanted) return `En ${cwd}, git no conoce «${want}»: si viene del remoto, falta un fetch; si no, revisa el nombre.`;
+  const named = short(src.wanted) === short(want) ? want : `${want} (${short(src.wanted)})`;
+  if (src.head !== src.wanted) return `${cwd} está en ${sourceText(src)}, no en ${named}. Ponlo en ese commit con una tarea a quien trabaja ahí, o ejecuta donde ya lo esté.`;
+  if (src.changed == null) return `no he podido ver si ${cwd} tiene cambios sin commit (git status no respondió).`;
+  if (src.changed) return `${cwd} está en ${named}, pero con ${src.changed === 1 ? '1 fichero cambiado' : `${src.changed} ficheros cambiados`} sin commit: no es exactamente ese commit. Que se haga commit o se descarten con una tarea, y vuelve a pedirlo.`;
+  return null;
+}
+
+/**
+ * What came of an order to run commands, for the orchestrator (in Spanish, as all it reads): where it ran and
+ * what code that folder had, each command with how it ended, the last lines of the one that failed or ended the
+ * run (three of the others), what didn't run and where the whole log is.
+ */
+export function runText({ id, lines, cwd, minutes }, res, logFile, src = null) {
   const ok = res.failed === null && !res.timedOut && !res.aborted && res.steps.length === lines.length;
   const how = ok ? (lines.length === 1 ? 'el comando ha ido bien' : `los ${lines.length} comandos han ido bien`)
     : res.timedOut ? `se acabó el tiempo (${minutes} min)` : res.aborted ? 'se detuvo' : `falla el ${res.failed + 1}.º de ${lines.length}`;
-  const out = [`Ejecución n.º ${id} (en ${cwd}): ${how}, en ${took(res.ms)}.`];
+  const code = sourceText(src);
+  const out = [`Ejecución n.º ${id} (en ${cwd}${code ? `, ${code}` : ''}): ${how}, en ${took(res.ms)}.`];
   res.steps.forEach((s, i) => {
     out.push(`${i + 1}. ${stepState(s)} (${took(s.ms)}): ${clip(s.line, 300)}`);
     const full = i === res.steps.length - 1 || s.code !== 0;
@@ -109,11 +138,15 @@ export function runText({ id, lines, cwd, minutes }, res, logFile) {
   return out.join('\n');
 }
 
-/** What a task's check found, as a line of its executor's report: short when it passes, with its output when not. */
-export function checkText(taskId, res, logFile, cwd) {
+/**
+ * What a task's check found, as a line of its executor's report: short when it passes, with its output when not;
+ * and the code it went over (src), so a task done on another branch or with its work not committed shows.
+ */
+export function checkText(taskId, res, logFile, cwd, src = null) {
   const ok = res.failed === null && !res.timedOut && !res.aborted;
   const last = res.steps[res.steps.length - 1];
-  const where = cwd ? `, en ${cwd}` : '';
+  const code = sourceText(src);
+  const where = `${cwd ? `, en ${cwd}` : ''}${code ? `, ${code}` : ''}`;
   if (ok) {
     const tail = last ? tailOf(last.output, 6, 800) : '';
     return `(Comprobación de Relevo al terminar T${taskId}${where}: bien, en ${took(res.ms)}: ${res.steps.map((s) => clip(s.line, 160)).join(' ; ')}${tail.trim() ? `\n${fenced(tail)}` : ''})`;

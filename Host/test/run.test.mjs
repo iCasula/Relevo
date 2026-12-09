@@ -8,7 +8,9 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { commandLines, runMinutes, refusal, shellFor, runLines, runText, checkText, tailOf, RUN_MAX_LINES } from '../lib/run.mjs';
+import { spawnSync } from 'node:child_process';
+import { commandLines, runMinutes, refusal, shellFor, runLines, runText, checkText, tailOf, sourceText, sourceRefusal, RUN_MAX_LINES } from '../lib/run.mjs';
+import { sourceAsync } from '../lib/gitops.mjs';
 import { Teams, parseOrders } from '../lib/team.mjs';
 
 const unix = process.platform !== 'win32';
@@ -114,6 +116,8 @@ function stand() {
   teams._deliver = (tm, m, text, from) => { delivered.push({ to: m.name, text, from }); return 'sent'; };
   // Each run waits until the test lets it end: { lines, opts, end(res) }.
   teams._runner = (lines, opts) => new Promise((end) => ran.push({ lines, opts, end }));
+  // No repository here unless a test gives one: { cwd → what gitops.sourceAsync would say }.
+  teams._source = async () => null;
   const passed = (lines) => ({ ms: 1000, failed: null, timedOut: false, aborted: false, steps: lines.map((line) => ({ line, code: 0, ms: 500, output: 'ok\n' })) });
   return { teams, team, delivered, notices, ran, passed, L, E, F, lead: team.members[0], exec: team.members[1], uploader: team.members[2] };
 }
@@ -274,4 +278,92 @@ test('the watchdog leaves a team alone while Relevo runs something for it', asyn
   const idle = quiet();
   idle.teams.watchIdle(100 + 3600);
   assert.equal(idle.delivered.length, 1);
+});
+
+const HEAD = '4b74d515a0c1e2f3a4b5c6d7e8f9a0b1c2d3e4f5';
+const OTHER = '8ac35e8c3f00112233445566778899aabbccddee';
+
+test('the code a folder had: its branch, commit and whether something was left uncommitted', () => {
+  assert.equal(sourceText(null), null);
+  assert.equal(sourceText({ branch: 'e1/t12-x', head: HEAD, changed: 0 }), 'rama e1/t12-x en 4b74d515a, sin cambios sin commit');
+  assert.equal(sourceText({ branch: null, head: HEAD, changed: 3 }), 'sin rama (detached HEAD) en 4b74d515a, con 3 ficheros cambiados sin commit');
+  assert.equal(sourceText({ branch: 'main', head: HEAD, changed: null }), 'rama main en 4b74d515a');
+  // commit="…": exactly that commit, nothing changed over it.
+  assert.equal(sourceRefusal('4b74d515a', { branch: 'e1/t12-x', head: HEAD, changed: 0, wanted: HEAD }, '/w'), null);
+  assert.equal(sourceRefusal('integration/me1', { branch: 'e1/t12-x', head: HEAD, changed: 0, wanted: HEAD }, '/w'), null, 'a branch: its tip');
+  assert.match(sourceRefusal('8ac35e8c3', { branch: 'e1/t12-x', head: HEAD, changed: 0, wanted: OTHER }, '/w'), /^\/w está en rama e1\/t12-x en 4b74d515a, sin cambios sin commit, no en 8ac35e8c3\./);
+  assert.match(sourceRefusal('integration/me1', { branch: 'e1/t12-x', head: HEAD, changed: 0, wanted: OTHER }, '/w'), /no en integration\/me1 \(8ac35e8c3\)\./);
+  assert.match(sourceRefusal('4b74d515a', { branch: 'e1/t12-x', head: HEAD, changed: 2, wanted: HEAD }, '/w'), /está en 4b74d515a, pero con 2 ficheros cambiados sin commit: no es exactamente ese commit/);
+  assert.match(sourceRefusal('4b74d515a', { branch: 'e1/t12-x', head: HEAD, changed: null, wanted: HEAD }, '/w'), /git status no respondió/);
+  assert.match(sourceRefusal('nada', { branch: 'main', head: HEAD, changed: 0, wanted: null }, '/w'), /git no conoce «nada»: si viene del remoto, falta un fetch/);
+  assert.match(sourceRefusal('4b74d515a', null, '/w'), /^\/w no es un repositorio git/);
+});
+
+const hasGit = spawnSync('git', ['--version']).status === 0;
+test('where a real folder stands: tracked changes count, a build\'s new files do not', { skip: !hasGit }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relevo-src-'));
+  try {
+    const git = (...a) => spawnSync('git', ['-c', 'user.name=t', '-c', 'user.email=t@example.invalid', '-c', 'commit.gpgsign=false', ...a], { cwd: dir, encoding: 'utf8' });
+    git('init', '-q', '-b', 'trabajo');
+    fs.writeFileSync(path.join(dir, 'a.c'), 'int a;\n');
+    git('add', 'a.c'); git('commit', '-q', '-m', 'a');
+    const head = git('rev-parse', 'HEAD').stdout.trim();
+    assert.deepEqual(await sourceAsync(dir), { branch: 'trabajo', head, changed: 0 });
+    fs.writeFileSync(path.join(dir, 'out.nro'), 'x');
+    assert.equal((await sourceAsync(dir)).changed, 0, 'an untracked output is not a change to the sources');
+    fs.writeFileSync(path.join(dir, 'a.c'), 'int b;\n');
+    const now = await sourceAsync(dir, head.slice(0, 9));
+    assert.equal(now.changed, 1);
+    assert.equal(now.wanted, head);
+    assert.equal((await sourceAsync(dir, 'trabajo')).wanted, head, 'a branch gives its tip');
+    assert.equal((await sourceAsync(dir, 'no-existe')).wanted, null);
+    assert.equal((await sourceAsync(dir, '--output=x')).wanted, null, 'never an option to git');
+    const bare = fs.mkdtempSync(path.join(os.tmpdir(), 'relevo-nogit-'));
+    try { assert.equal(await sourceAsync(bare), null, 'outside a repository'); } finally { fs.rmSync(bare, { recursive: true, force: true }); }
+  } finally { fs.rmSync(dir, { recursive: true, force: true }); }
+});
+
+test('ejecutar with commit=: runs only over exactly that code, and every result says what code it ran over', async () => {
+  const { teams, team, delivered, ran, passed, lead } = stand();
+  const at = { '/work/p/.relevo/worktrees/t1': { branch: 't1-x', head: HEAD, changed: 0 } };
+  teams._source = async (cwd, want) => {
+    const s = at[cwd];
+    return s && want ? { ...s, wanted: { '4b74d515a': HEAD, 'integration/me1': OTHER }[want] ?? null } : s ?? null;
+  };
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'python build/build_nro.py --variant B', attrs: { en: 'Ejecutor 1', commit: 'integration/me1' } });
+  await tick(); await tick();
+  assert.equal(ran.length, 0, 'not at that commit: nothing runs');
+  assert.match(delivered.at(-1).text, /^Ejecución n\.º 1: no he ejecutado nada\. \/work\/p\/\.relevo\/worktrees\/t1 está en rama t1-x en 4b74d515a, sin cambios sin commit, no en integration\/me1 \(8ac35e8c3\)\./);
+  assert.equal(teams._running(team), false);
+  assert.deepEqual(team.runsOpen, []);
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'python build/build_nro.py --variant B', attrs: { en: 'Ejecutor 1', commit: '4b74d515a' } });
+  await tick();
+  assert.equal(ran.length, 1);
+  ran[0].end(passed(ran[0].lines));
+  await tick(); await tick();
+  assert.match(delivered.at(-1).text, /^Ejecución n\.º 2 \(en \/work\/p\/\.relevo\/worktrees\/t1, rama t1-x en 4b74d515a, sin cambios sin commit\): el comando ha ido bien/);
+  // Uncommitted work over the right commit isn't that commit.
+  at['/work/p/.relevo/worktrees/t1'].changed = 4;
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'python build/build_nro.py --variant B', attrs: { en: 'Ejecutor 1', commit: '4b74d515a' } });
+  await tick(); await tick();
+  assert.equal(ran.length, 1);
+  assert.match(delivered.at(-1).text, /pero con 4 ficheros cambiados sin commit/);
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'ls', attrs: { commit: '--all' } });
+  assert.match(delivered.at(-1).text, /^No he ejecutado nada: en commit="…" va un commit/);
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'ls', attrs: { commit: true } });
+  assert.match(delivered.at(-1).text, /^No he ejecutado nada: en commit="…" va un commit/);
+  assert.equal(ran.length, 1);
+});
+
+test("a task's check says on what code it ran: a task done with its work uncommitted shows", async () => {
+  const { teams, team, delivered, ran, passed, E, lead } = stand();
+  teams._source = async (cwd) => (cwd === '/work/p/.relevo/worktrees/t1' ? { branch: 't1-x', head: HEAD, changed: 2 } : null);
+  teams._order(team, lead, { type: 'comprobar', to: null, body: 'python tools/gate.py out/t{tarea}' });
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'construye la B' });
+  delivered.length = 0;
+  teams.onTurnFinished(E, { text: 'ESTADO: hecho (T1)\nB construida.', messages: ['ESTADO: hecho (T1)\nB construida.'] });
+  await tick();
+  ran[0].end(passed(ran[0].lines));
+  await tick(); await tick();
+  assert.match(delivered.find((d) => d.to === 'Orquestador').text, /\(Comprobación de Relevo al terminar T1, en \/work\/p\/\.relevo\/worktrees\/t1, rama t1-x en 4b74d515a, con 2 ficheros cambiados sin commit: bien, en 1,0 s:/);
 });
