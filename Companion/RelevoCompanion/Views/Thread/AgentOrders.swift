@@ -29,6 +29,7 @@ struct AgentOrder: Hashable {
             return String(localized: "Removes \(list)")
         case "hito" where editar != nil: return String(localized: "Changes milestone #\(editar!.filter(\.isNumber))")
         case "hito" where padre != nil: return String(localized: "Sub-milestone of #\(padre!)")
+        case "pedir" where quitar != nil: return String(localized: "No longer asks you")
         default: return label + (to.map { " → \($0)" } ?? "") + (type == "tarea" ? hito.map { " · #\($0)" } ?? "" : "")
         }
     }
@@ -61,6 +62,8 @@ struct AgentOrder: Hashable {
         case "reanudar": String(localized: "Resume")
         case "auditor": String(localized: "To the auditor")
         case "objetivo": String(localized: "Team goal")
+        case "ejecutar": String(localized: "Run commands")
+        case "comprobar": String(localized: "Check when done")
         default: type.capitalized
         }
     }
@@ -81,7 +84,7 @@ struct AgentOrder: Hashable {
         case "aprobar": "checkmark.shield"
         case "denegar": "xmark.octagon"
         case "consultar": "hand.raised"
-        case "pedir": "hand.raised.fill"
+        case "pedir": quitar != nil ? "hand.raised" : "hand.raised.fill"
         case "cerrar": isDrop ? "xmark.circle" : "checkmark.circle"
         case "registro": "doc.text"
         case "buscar": "magnifyingglass"
@@ -91,15 +94,17 @@ struct AgentOrder: Hashable {
         case "reanudar": "play.circle"
         case "auditor": "eye"
         case "objetivo": "target"
+        case "ejecutar": "terminal"
+        case "comprobar": "checkmark.rectangle"
         default: "envelope"
         }
     }
 
-    /// What the orchestrator asks you: always open, in its own colour.
-    var isAsk: Bool { type == "pedir" }
+    /// What the orchestrator asks you: always open, in its own colour. One it withdraws (quitar="7") asks nothing.
+    var isAsk: Bool { type == "pedir" && quitar == nil }
 
     /// Team memory (milestones, decisions…), not a message to anyone.
-    var isMemo: Bool { ["fin", "decision", "decisión", "descartar", "hito", "objetivo", "hecho", "cerrar", "registro", "buscar", "fijar", "soltar", "pausar", "reanudar"].contains(type) }
+    var isMemo: Bool { ["fin", "decision", "decisión", "descartar", "hito", "objetivo", "hecho", "cerrar", "registro", "buscar", "fijar", "soltar", "pausar", "reanudar", "ejecutar", "comprobar"].contains(type) || (type == "pedir" && quitar != nil) }
 
     /// Who gets it: from the team when the name is known, else from the name or the kind.
     func recipient(_ roles: [String: RemoteTeamRole]) -> RemoteTeamRole {
@@ -124,7 +129,7 @@ struct AgentOrder: Hashable {
     }
 
     private static let tag = try! NSRegularExpression(
-        pattern: #"<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor|objetivo)\b([^>]*?)(?:/>|>([\s\S]*?)</relevo:\1\s*>)"#,
+        pattern: #"<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor|objetivo|ejecutar|comprobar)\b([^>]*?)(?:/>|>([\s\S]*?)</relevo:\1\s*>)"#,
         options: [.caseInsensitive])
     private static let fenced = try! NSRegularExpression(pattern: "```[\\s\\S]*?(?:```|$)")
     private static let attr = try! NSRegularExpression(pattern: #"\b(?:para|de)\s*=\s*(?:["“']([^"”']+)["”']|([^\s"”'>/]+))"#, options: [.caseInsensitive])

@@ -168,6 +168,8 @@ export const ES_APP = {
   'Pin': 'Fijar',
   'Unpin': 'Soltar',
   'To the auditor': 'Al auditor',
+  'Run commands': 'Ejecutar',
+  'Check when done': 'Comprobar al terminar',
   'T{task} moves to another milestone': 'T{task} pasa de hito',
   'Sub-milestone of #{parent}': 'Subhito del #{parent}',
   'Milestone pending again': 'Hito de nuevo pendiente',

@@ -55,6 +55,7 @@
 "Deny" = "Denegar";
 "Ask the user" = "Consultar al usuario";
 "Asks you" = "Te pide";
+"No longer asks you" = "Ya no te pide";
 "Log" = "Registro";
 "Search" = "Buscar";
 "Pin" = "Fijar";
@@ -62,6 +63,8 @@
 "Pause" = "Pausar";
 "Resume" = "Reanudar";
 "To the auditor" = "Al auditor";
+"Run commands" = "Ejecutar";
+"Check when done" = "Comprobar al terminar";
 "Expanded" = "Desplegado";
 "Collapsed" = "Plegado";
 "Working…" = "Trabajando…";

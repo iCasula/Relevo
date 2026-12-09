@@ -1,0 +1,277 @@
+// Commands Relevo runs itself, with no agent: the orchestrator's <relevo:ejecutar> (one command per line, in turn,
+// the first failure stops the rest, what came of each goes back to it) and the check a task runs when its executor
+// reports it done (<relevo:comprobar>), whose result goes with the report. What the guard would hold runs nothing.
+
+import './spanish.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
+import { commandLines, runMinutes, refusal, shellFor, runLines, runText, checkText, tailOf, RUN_MAX_LINES } from '../lib/run.mjs';
+import { Teams, parseOrders } from '../lib/team.mjs';
+
+const unix = process.platform !== 'win32';
+
+test('an order\'s commands: one per line, without prompts, comments or blank lines', () => {
+  assert.deepEqual(commandLines('$ python tools/ftp.py put out/a.nro /switch/\n\n# then the listing\n> python tools/ftp.py ls /switch\nPS V:\\p> git status --short'),
+    ['python tools/ftp.py put out/a.nro /switch/', 'python tools/ftp.py ls /switch', 'git status --short']);
+  assert.deepEqual(commandLines('```sh\nmake check\n```'), ['make check'], 'a code fence around them is no command');
+  assert.equal(runMinutes(undefined), 20);
+  assert.equal(runMinutes('45'), 45);
+  assert.equal(runMinutes('500'), 120, 'two hours at most');
+  assert.equal(runMinutes('', 10), 10);
+  assert.deepEqual(parseOrders('<relevo:ejecutar en="Ejecutor 1" tiempo="30">make</relevo:ejecutar>')[0], { type: 'ejecutar', to: null, body: 'make', attrs: { en: 'Ejecutor 1', tiempo: '30' } });
+  assert.deepEqual(parseOrders('<relevo:comprobar quitar/>')[0], { type: 'comprobar', to: null, body: '', attrs: { quitar: true } });
+});
+
+test('what the guard would hold for someone to decide is not run', () => {
+  const roots = ['/work/p'];
+  assert.equal(refusal(['python tools/check.py out/t12', 'git log -1'], { roots, cwd: '/work/p', platform: 'linux' }), null);
+  const no = refusal(['ls', 'rm -rf /work/p'], { roots, cwd: '/work/p', platform: 'linux' });
+  assert.equal(no.line, 'rm -rf /work/p');
+  assert.ok(no.reason);
+});
+
+test('PowerShell on Windows gets the line encoded, with its own exit code; sh elsewhere', () => {
+  const ps = shellFor('python tools/x.py "a b"', 'win32');
+  assert.equal(ps.bin, 'powershell.exe');
+  const script = Buffer.from(ps.args.at(-1), 'base64').toString('utf16le');
+  assert.match(script, /& \{\npython tools\/x\.py "a b"\n\}/);
+  assert.match(script, /exit \$global:LASTEXITCODE/);
+  assert.match(script, /UTF8Encoding/);
+  assert.deepEqual(shellFor('make', 'darwin'), { bin: '/bin/sh', args: ['-c', 'make'] });
+});
+
+test('lines run in turn and the first that fails stops the rest; the log has all they printed', { skip: !unix }, async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relevo-run-'));
+  const log = path.join(dir, 'logs', '1.log');
+  const res = await runLines(['echo uno', 'printf "a\\nb\\n"; echo mal >&2; exit 3', 'echo nunca'], { cwd: dir, logFile: log });
+  assert.equal(res.steps.length, 2);
+  assert.equal(res.failed, 1);
+  assert.deepEqual(res.steps.map((s) => s.code), [0, 3]);
+  assert.match(res.steps[1].output, /a\nb\n/);
+  assert.match(res.steps[1].output, /mal/, 'stderr too');
+  const text = fs.readFileSync(log, 'utf8');
+  assert.match(text, /\$ echo uno\nuno\n\[código 0/);
+  assert.match(text, /\[código 3/);
+  assert.doesNotMatch(text, /nunca/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a run past its time is stopped', { skip: !unix }, async () => {
+  const t0 = Date.now();
+  const res = await runLines(['sleep 5', 'echo after'], { cwd: os.tmpdir(), minutes: 0.005 });
+  assert.ok(Date.now() - t0 < 4000, 'not the whole sleep');
+  assert.equal(res.timedOut, true);
+  assert.equal(res.steps[0].code, null);
+  assert.equal(res.failed, 0);
+});
+
+test('what the orchestrator reads: how each command ended, the last lines, what did not run and the log', () => {
+  const job = { id: 7, lines: ['python ftp.py put a.nro', 'python ftp.py ls /switch', 'python ftp.py get log'], cwd: '/work/p', minutes: 20 };
+  const res = { ms: 47_000, failed: 1, timedOut: false, aborted: false, steps: [
+    { line: job.lines[0], code: 0, ms: 45_000, output: Array.from({ length: 10 }, (_, i) => `bloque ${i}`).join('\n') },
+    { line: job.lines[1], code: 1, ms: 2_000, output: 'Connection refused\r\n' },
+  ] };
+  const text = runText(job, res, '/work/p/.relevo/ejecuciones/7.log');
+  assert.match(text, /^Ejecución n\.º 7 \(en \/work\/p\): falla el 2\.º de 3, en 47 s\./);
+  assert.match(text, /1\. bien \(45 s\): python ftp\.py put a\.nro\n```\n…\nbloque 7\nbloque 8\nbloque 9\n```/, 'three lines of one that went well');
+  assert.match(text, /2\. FALLA con código 1 \(2,0 s\): python ftp\.py ls \/switch\n```\nConnection refused\n```/);
+  assert.match(text, /No se ejecutaron: python ftp\.py get log/);
+  assert.match(text, /Log entero: \/work\/p\/\.relevo\/ejecuciones\/7\.log$/);
+  const ok = runText({ ...job, lines: [job.lines[0]] }, { ms: 800, failed: null, steps: [{ line: job.lines[0], code: 0, ms: 800, output: '' }] }, null);
+  assert.equal(ok, 'Ejecución n.º 7 (en /work/p): el comando ha ido bien, en 0,8 s.\n1. bien (0,8 s): python ftp.py put a.nro\n(sin salida)');
+  assert.equal(tailOf('\x1b[32m50%\r100%\x1b[0m\nlisto'), '100%\nlisto', 'colours and a progress line as it was left');
+});
+
+test("a task's check, as its report carries it", () => {
+  const pass = checkText(12, { ms: 3_000, failed: null, steps: [{ line: 'python gate.py out/t12', code: 0, ms: 3_000, output: 'PASS 4/4\n' }] }, null, null);
+  assert.equal(pass, '(Comprobación de Relevo al terminar T12: bien, en 3,0 s: python gate.py out/t12\n```\nPASS 4/4\n```)');
+  const fail = checkText(12, { ms: 3_000, failed: 0, steps: [{ line: 'python gate.py out/t12', code: 2, ms: 3_000, output: 'FAIL: falta el NRO\n' }] }, '/p/.relevo/ejecuciones/T12-comprobacion.log', '/p/.relevo/worktrees/t12');
+  assert.match(fail, /^\(Comprobación de Relevo al terminar T12, en \/p\/\.relevo\/worktrees\/t12: FALLA con código 2 en «python gate\.py out\/t12», en 3,0 s\. No des la tarea por buena sin mirarlo\.\n```\nFAIL: falta el NRO\n```\nLog entero: .*T12-comprobacion\.log\)$/);
+});
+
+// MARK: - In a team
+
+function stand() {
+  const L = { id: 'L', title: 'Orquestador', queued: [], items: [], projectPath: '/work/p' };
+  const E = { id: 'E', title: 'Ejecutor 1', queued: [], items: [], projectPath: '/work/p/.relevo/worktrees/t1', worktree: { path: '/work/p/.relevo/worktrees/t1', repo: '/work/p', branch: 't1-x' }, team: { id: 'T1', role: 'executor', name: 'Ejecutor 1' } };
+  const F = { id: 'F', title: 'Ejecutor 4', queued: [], items: [], projectPath: '/work/p', team: { id: 'T1', role: 'executor', name: 'Ejecutor 4' } };
+  const delivered = [], notices = [], ran = [];
+  const teams = Object.create(Teams.prototype);
+  teams.host = {
+    threads: new Map([['L', L], ['E', E], ['F', F]]), projects: () => [],
+    _rt: () => ({ isRunning: false, approvals: new Map(), backgroundTasks: [] }),
+    _append: (th, it) => notices.push(it.text), _changed() {}, _uuid: () => 'u', log() {}, _saveState() {}, _broadcastSnapshot() {}, _renewLimit: () => 400_000,
+  };
+  const team = {
+    id: 'T1', projectId: 'P', goal: 'Objetivo', status: 'active', auto: 0, held: [], findings: [],
+    milestones: [{ id: 1, text: 'Primera escena', done: false }],
+    members: [{ threadId: 'L', role: 'orchestrator', name: 'Orquestador' }, { threadId: 'E', role: 'executor', name: 'Ejecutor 1' }, { threadId: 'F', role: 'executor', name: 'Ejecutor 4' }],
+  };
+  Object.defineProperty(teams, 'list', { value: [team] });
+  teams._deliver = (tm, m, text, from) => { delivered.push({ to: m.name, text, from }); return 'sent'; };
+  // Each run waits until the test lets it end: { lines, opts, end(res) }.
+  teams._runner = (lines, opts) => new Promise((end) => ran.push({ lines, opts, end }));
+  const passed = (lines) => ({ ms: 1000, failed: null, timedOut: false, aborted: false, steps: lines.map((line) => ({ line, code: 0, ms: 500, output: 'ok\n' })) });
+  return { teams, team, delivered, notices, ran, passed, L, E, F, lead: team.members[0], exec: team.members[1], uploader: team.members[2] };
+}
+const tick = () => new Promise((r) => setImmediate(r));
+
+test('ejecutar: Relevo runs the commands with no agent and tells the orchestrator what came of them', async () => {
+  const { teams, team, delivered, notices, ran, passed, lead } = stand();
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'python tools/ftp.py put-batch out/t9/manifest.json\npython tools/ftp.py ls /switch' });
+  await tick();
+  assert.equal(ran.length, 1);
+  assert.deepEqual(ran[0].lines, ['python tools/ftp.py put-batch out/t9/manifest.json', 'python tools/ftp.py ls /switch']);
+  assert.equal(ran[0].opts.cwd, '/work/p', 'in the project folder');
+  assert.equal(ran[0].opts.minutes, 20);
+  assert.equal(ran[0].opts.env.GIT_TERMINAL_PROMPT, '0');
+  assert.match(notices.at(-1), /Relevo ejecuta los 2 comandos de la orden n\.º 1/);
+  assert.equal(delivered.length, 0, 'nothing to tell until it ends');
+  assert.equal(teams._running(team), true);
+  ran[0].end(passed(ran[0].lines));
+  await tick(); await tick();
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].to, 'Orquestador');
+  assert.equal(delivered[0].from.label, 'ejecución');
+  assert.match(delivered[0].text, /^Ejecución n\.º 1 \(en \/work\/p\): los 2 comandos han ido bien/);
+  assert.equal(teams._running(team), false);
+  assert.deepEqual(team.runsOpen, []);
+});
+
+test("ejecutar: in an executor's worktree, one order after another, and never what the guard would hold", async () => {
+  const { teams, team, delivered, notices, ran, passed, lead } = stand();
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'make check', attrs: { en: 'Ejecutor 1', tiempo: '45' } });
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'make upload' });
+  await tick();
+  assert.equal(ran.length, 1, 'the second waits for the first');
+  assert.equal(ran[0].opts.cwd, '/work/p/.relevo/worktrees/t1');
+  assert.equal(ran[0].opts.minutes, 45);
+  assert.match(notices.at(-1), /La ejecución n\.º 2 espera a que acabe la anterior/);
+  ran[0].end(passed(['make check']));
+  await tick(); await tick();
+  assert.equal(ran.length, 2);
+  assert.equal(ran[1].opts.cwd, '/work/p');
+  ran[1].end(passed(['make upload']));
+  await tick(); await tick();
+  assert.deepEqual(delivered.map((d) => d.text.split(':')[0]), ['Ejecución n.º 1 (en /work/p/.relevo/worktrees/t1)', 'Ejecución n.º 2 (en /work/p)']);
+  // Held by the guard: nothing runs, and the orchestrator hears who can do it.
+  delivered.length = 0;
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'ls\nrm -rf /work/p/out' });
+  await tick();
+  assert.equal(ran.length, 2);
+  assert.match(delivered[0].text, /^No he ejecutado nada: «rm -rf \/work\/p\/out» tendría que decidirlo/);
+  // Too many, someone unknown, a member without a worktree.
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: Array.from({ length: RUN_MAX_LINES + 1 }, (_, i) => `echo ${i}`).join('\n') });
+  assert.match(delivered.at(-1).text, /son 13 comandos y caben 12/);
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'ls', attrs: { en: 'Ejecutor 9' } });
+  assert.match(delivered.at(-1).text, /no sé quién es «Ejecutor 9»/);
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'ls', attrs: { en: 'Ejecutor 4' } });
+  assert.match(delivered.at(-1).text, /Ejecutor 4 no trabaja en un worktree propio/);
+  await tick();
+  assert.equal(ran.length, 2);
+});
+
+test('an orchestrator you set to read-only runs no command, neither now nor as a check', async () => {
+  const { teams, team, delivered, ran, L, E, lead } = stand();
+  teams._order(team, lead, { type: 'comprobar', to: null, body: 'make check' });
+  L.mode = 'plan';
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'python tools/ftp.py ls /switch' });
+  await tick();
+  assert.equal(ran.length, 0);
+  assert.match(delivered.at(-1).text, /tu hilo está en modo solo lectura/);
+  teams._order(team, lead, { type: 'comprobar', to: null, body: 'make other' });
+  assert.match(delivered.at(-1).text, /^No la he guardado: tu hilo está en modo solo lectura/);
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'construye' });
+  delivered.length = 0;
+  teams.onTurnFinished(E, { text: 'ESTADO: hecho (T1)\nHecho.', messages: ['ESTADO: hecho (T1)\nHecho.'] });
+  assert.equal(delivered.filter((d) => d.to === 'Orquestador').length, 1, 'its report goes at once, unchecked');
+  assert.equal(ran.length, 0);
+});
+
+test('comprobar: a task reported done is checked where its executor worked, and the report goes with the result', async () => {
+  const { teams, team, delivered, notices, ran, E, lead, exec } = stand();
+  teams._order(team, lead, { type: 'comprobar', to: null, body: 'python tools/gate.py out/t{tarea}' });
+  assert.deepEqual(team.check.lines, ['python tools/gate.py out/t{tarea}']);
+  assert.equal(team.check.minutes, 10);
+  assert.match(notices.at(-1), /Cada tarea se comprueba al terminarla: python tools\/gate\.py out\/t\{tarea\}/);
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'construye la B' });
+  assert.equal(exec.taskId, 1);
+  delivered.length = 0;
+  const report = 'ESTADO: hecho (T1)\nB construida.';
+  teams.onTurnFinished(E, { text: report, messages: [report] });
+  await tick();
+  assert.equal(delivered.filter((d) => d.to === 'Orquestador').length, 0, 'the report waits for the check');
+  assert.match(notices.at(-1), /Relevo comprueba T1 antes de pasar el informe/);
+  assert.equal(ran.length, 1);
+  assert.deepEqual(ran[0].lines, ['python tools/gate.py out/t1'], '{tarea} is the task');
+  assert.equal(ran[0].opts.cwd, '/work/p/.relevo/worktrees/t1', 'in its worktree');
+  assert.equal(teams._running(team), true);
+  ran[0].end({ ms: 2000, failed: 0, timedOut: false, aborted: false, steps: [{ line: 'python tools/gate.py out/t1', code: 1, ms: 2000, output: 'FAIL: falta el NRO\n' }] });
+  await tick(); await tick();
+  const toLead = delivered.filter((d) => d.to === 'Orquestador');
+  assert.equal(toLead.length, 1);
+  assert.match(toLead[0].text, /^ESTADO: hecho \(T1\)\nB construida\./);
+  assert.match(toLead[0].text, /\(Comprobación de Relevo al terminar T1, en \/work\/p\/\.relevo\/worktrees\/t1: FALLA con código 1 en «python tools\/gate\.py out\/t1».*No des la tarea por buena sin mirarlo\.\n```\nFAIL: falta el NRO\n```\)$/s);
+  assert.equal(teams.ledger.task('T1', 1).state, 'hecha', 'still for the orchestrator to close');
+});
+
+test("comprobar: a task's own check, none for it, only some members', and taken away", async () => {
+  const { teams, team, delivered, ran, E, F, lead } = stand();
+  teams._order(team, lead, { type: 'comprobar', to: 'Ejecutor 1', body: 'make check', attrs: { para: 'Ejecutor 1' } });
+  assert.deepEqual(team.check.for, ['Ejecutor 1']);
+  // Ejecutor 4's tasks aren't checked: its report goes at once.
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 4', body: 'sube la B' });
+  delivered.length = 0;
+  teams.onTurnFinished(F, { text: 'ESTADO: hecho (T1)\nSubida.', messages: ['ESTADO: hecho (T1)\nSubida.'] });
+  assert.equal(delivered.filter((d) => d.to === 'Orquestador').length, 1);
+  assert.equal(ran.length, 0);
+  // A task with comprobar="no": none either.
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'lee el log', attrs: { comprobar: 'no' } });
+  delivered.length = 0;
+  teams.onTurnFinished(E, { text: 'ESTADO: hecho (T2)\nLeído.', messages: ['ESTADO: hecho (T2)\nLeído.'] });
+  assert.equal(delivered.filter((d) => d.to === 'Orquestador').length, 1);
+  assert.equal(ran.length, 0);
+  // Its own instead of the team's.
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'construye la C', attrs: { comprobar: 'python tools/gate.py out/t{tarea} --strict' } });
+  teams.onTurnFinished(E, { text: 'ESTADO: hecho (T3)\nC.', messages: ['ESTADO: hecho (T3)\nC.'] });
+  await tick();
+  assert.deepEqual(ran[0].lines, ['python tools/gate.py out/t3 --strict']);
+  // A check the guard would hold isn't kept; taken away, there's none.
+  teams._order(team, lead, { type: 'comprobar', to: null, body: 'rm -rf /work/p/out' });
+  assert.match(delivered.at(-1).text, /^No la he guardado: «rm -rf \/work\/p\/out»/);
+  assert.deepEqual(team.check.lines, ['make check'], 'the one before stays');
+  teams._order(team, lead, { type: 'comprobar', to: null, body: '', attrs: { quitar: true } });
+  assert.equal(team.check, null);
+  assert.equal(teams._checkFor(team, team.members[1], 9), null);
+});
+
+test('a run cut by a restart: the orchestrator reads so with its next message', () => {
+  const { teams, team } = stand();
+  team.runsOpen = [{ id: 4, what: 'python tools/ftp.py put-batch m.json', at: 1 }];
+  teams._noteCutRuns();
+  assert.deepEqual(team.runsOpen, []);
+  assert.match(team.notes.at(-1), /^La ejecución n\.º 4 \(«python tools\/ftp\.py put-batch m\.json»\) se cortó porque Relevo se reinició mientras corría: no te llegó su resultado\./);
+});
+
+test('the watchdog leaves a team alone while Relevo runs something for it', async () => {
+  const quiet = () => {
+    const s = stand();
+    s.L.items.push({ kind: 'assistant', text: 'Subo la tanda.', date: 100 });
+    s.E.items.push({ kind: 'assistant', text: 'ESTADO: hecho (T1)\nListo.', date: 100 });
+    s.F.items.push({ kind: 'assistant', text: 'ESTADO: hecho (T2)\nListo.', date: 100 });
+    s.teams._attention = () => {};
+    return s;
+  };
+  const running = quiet();
+  running.teams._order(running.team, running.lead, { type: 'ejecutar', to: null, body: 'python tools/ftp.py put-batch m.json' });
+  await tick();
+  running.teams.watchIdle(100 + 3600);
+  assert.equal(running.delivered.length, 0);
+  // The same team with nothing running is nudged.
+  const idle = quiet();
+  idle.teams.watchIdle(100 + 3600);
+  assert.equal(idle.delivered.length, 1);
+});

@@ -6,6 +6,20 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 
 ## Unreleased
 
+### Added
+
+- **Commands a team needs no model for, run by Relevo.** The orchestrator writes `<relevo:ejecutar>` with one
+  command per line: an upload, a listing, a project script it already knows in full. Relevo runs them in turn in
+  the project folder (or an executor's worktree, `en="…"`), with PowerShell on Windows and `sh` elsewhere, stops
+  at the first that fails and tells the orchestrator each one's exit code and last lines, with the whole log in
+  `.relevo/ejecuciones/`. A line the guard would hold runs nothing and goes to an executor instead. On one host
+  an agent that only uploaded files by FTP went through 3.5 M tokens in a day on 82 commands it was handed word
+  for word.
+- **A task is checked when it's done.** With `<relevo:comprobar>`, the orchestrator sets a check (`{tarea}` is the
+  task's number) that Relevo runs where the executor worked each time it reports a task done; the report reaches
+  the orchestrator with the result, so it neither asks for the check nor takes the agent's word. A task can carry
+  its own (`comprobar="…"`) or none (`comprobar="no"`).
+
 ### Changed
 
 - **A team's long tasks stop rereading huge sessions.** Every model call of a turn rereads the whole session,
@@ -24,6 +38,9 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 
 ### Fixed
 
+- **A request the orchestrator withdraws no longer looks like one for you.** `<relevo:pedir quitar="7"/>` showed
+  in the colour of a request, open, on the desktop and the iPhone, as if it asked you something; it is grey and
+  folded now, «Ya no te pide».
 - **A relay goes only to a model its account offers.** A plan made before an account's list changed could name
   a model the account no longer takes: three of a team's members had Codex · gpt-6.1-sol as their fallback on a
   ChatGPT sign-in that doesn't list it, so every message failed on the relay and the agent went back and forth.

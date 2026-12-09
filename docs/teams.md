@@ -55,6 +55,8 @@ language the apps are shown in:
 | `<relevo:buscar>` | Search the board, the log, past reports and old decisions |
 | `<relevo:cerrar>` / `<relevo:pausar>` / `<relevo:reanudar>` | Close, park or resume a task |
 | `<relevo:integrar tarea="…"/>` | Merge a task's branch and retire its worktree |
+| `<relevo:ejecutar>` | Commands Relevo runs itself, with no agent and no model call: one per line, in turn, in the project folder or an executor's worktree (`en="…"`); what came of each goes back to the orchestrator |
+| `<relevo:comprobar>` | The check Relevo runs where an executor worked each time it reports a task done; its result goes with the report (`comprobar="…"` on a task replaces it, `comprobar="no"` skips it) |
 | `<relevo:aprobar>` / `<relevo:denegar>` / `<relevo:consultar>` | Decide another agent's permission request, or pass it to you |
 | `<relevo:periodica cada="4h">` | A reminder Relevo sends the orchestrator on a schedule |
 | `<relevo:auditor>` | Consult the auditor |
@@ -105,6 +107,17 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
   writes its handoff note and starts the task in a fresh session where it can't compact. Otherwise every call of
   the new task would reread the old one. Not for an urgent task, an agent on an API key, or a task the
   orchestrator gives with `sesion="sigue"`, to go on with what the agent has in mind;
+- runs itself what needs no model (`<relevo:ejecutar>`): commands the orchestrator already wrote in full, such as
+  an upload, a listing or a project script. They run one per line, in turn (PowerShell on Windows, `sh`
+  elsewhere), in the project folder or an executor's worktree; the first that fails stops the rest. The
+  orchestrator gets each one's exit code and last lines and the path of the whole log (`.relevo/ejecuciones/`).
+  At most 12 commands and 20 minutes per order (`tiempo="…"`, up to 120), one order at a time. A line the guard
+  would hold runs nothing: that goes to an executor, whose permission passes through the orchestrator as always.
+  An agent that only copies commands rereads its whole session for each one;
+- checks a task when its executor reports it done, if the orchestrator set a check (`<relevo:comprobar>`, with
+  `{tarea}` for the task's number, for every executor or the ones in `para="…"`): Relevo runs it where that
+  executor worked and passes on the report with the result, so the orchestrator neither asks for it nor takes
+  the agent's word. A task can carry its own (`comprobar="…"`) or none (`comprobar="no"`);
 - carries on after a host restart or an update without losing queued messages.
 
 ## Permissions and safety

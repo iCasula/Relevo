@@ -174,6 +174,7 @@ Host (`Host/lib/`):
 | `accounts.mjs`, `login.mjs` | Subscriptions and signing in from a client |
 | `handoff.mjs` | The brief an agent receives when a thread changes provider |
 | `guard.mjs` | What an agent may do on its own and what waits for a decision |
+| `run.mjs` | Commands Relevo runs itself for a team: the orchestrator's `ejecutar` and a task's check |
 | `gitops.mjs` | Changes, diffs, commits, worktrees, per-turn snapshots |
 | `transport.mjs`, `remote.mjs`, `ui-server.mjs` | TLS-PSK and WebSocket, the desktop gateway, the local page |
 | `apns.mjs`, `liveactivity.mjs`, `statusline.mjs` | Push notifications and the iPhone Live Activity |

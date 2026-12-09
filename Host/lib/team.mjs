@@ -17,8 +17,9 @@ import path from 'node:path';
 import * as gitops from './gitops.mjs';
 import { elideCode, clip, threadBrief } from './handoff.mjs';
 import { isReadOnlyCommand, writesSomething, shellCommand } from './codex.mjs';
-import { workDir } from './guard.mjs';
+import { workDir, guardRoots } from './guard.mjs';
 import { openLedger, OPEN_STATES } from './ledger.mjs';
+import { commandLines, runMinutes, refusal, runLines, runText, checkText, RUN_MAX_LINES, RUN_MINUTES, RUN_MINUTES_MAX } from './run.mjs';
 // `t` is a thread all through this file, so the text functions go by their module's name (i18n.t, i18n.tn, i18n.tc).
 import * as i18n from './i18n.mjs';
 
@@ -39,7 +40,9 @@ export const ROLES = {
 const ROLE_WORDS = { orchestrator: ['orchestrator', 'orquestador'], executor: ['executor', 'ejecutor'], researcher: ['researcher', 'investigador'] };
 
 /** Bumped when the agents' instructions change: teams made before get them again. */
-const RULES_VERSION = 15;
+const RULES_VERSION = 16;
+/** Minutes a task's check may take (the orchestrator's <relevo:comprobar tiempo="…"> changes it). */
+const CHECK_MINUTES = 10;
 /** How often Relevo looks at the team's branches and worktrees besides after each turn (seconds). */
 const GIT_CHECK = 300;
 /** Closed tasks with work left on their branches told one by one up to this many; past it, one line with their numbers. */
@@ -196,7 +199,7 @@ const RENEW_RESUME_MS = Number(process.env.RELEVO_RENEW_RESUME_MS ?? 3000);
 
 // MARK: - Orders in the agents' replies
 
-const TAG = /<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor|peri[oó]dica|objetivo)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/relevo:\1\s*>)/gi;
+const TAG = /<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor|peri[oó]dica|objetivo|ejecutar|comprobar)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/relevo:\1\s*>)/gi;
 const FENCED = /```[\s\S]*?(?:```|$)/g;
 // The same as before attributes existed (the orders already marked as sent keep matching).
 const orderSig = (o) => `${o.type}|${o.to ?? ''}|${o.body}${o.attrs ? `|${JSON.stringify(o.attrs)}` : ''}`;
@@ -502,7 +505,9 @@ Para dar órdenes, escríbelas tal cual en tu respuesta (fuera de bloques de có
   Añade sesion="nueva" cuando la tarea no necesita lo que ese ejecutor tiene en la cabeza (otro tema, o lo anterior ya cerrado y registrado): escribe su nota de traspaso y empieza la tarea en una sesión nueva. Si tampoco le hace falta esa nota (la tarea se explica sola y lo anterior ya está en el registro, las decisiones o el código), usa sesion="limpia": empieza al momento, sin nota ni resumen, solo con la memoria del equipo y la tarea; es lo que menos cuota gasta. Cada comando de un agente vuelve a leer toda su sesión, así que una sesión de 300 k gasta mucha más cuota que una nueva; el estado del equipo te dice el tamaño de la de cada uno. Sin sesion=, si ya terminó su tarea anterior y su sesión pasa de ${RENEW_FOR_TASK_MIN / 1000} k, Relevo la compacta antes de darle la nueva (le queda un resumen de lo que hizo); con sesion="sigue" sigue tal cual, para continuar lo que tenía a medias o apoyarse en los detalles de la tarea anterior.
 ${taskEffortCap(team) !== 'off' ? `  Añade esfuerzo="bajo|medio|alto${EFFORT_ORDER.indexOf(taskEffortCap(team)) >= EFFORT_ORDER.indexOf('xhigh') ? '|muy alto' : ''}${taskEffortCap(team) === 'max' ? '|máximo' : ''}" para que el ejecutor haga esa tarea con ese razonamiento (el usuario permite hasta ${EFFORT_ES[taskEffortCap(team)]}); al terminarla vuelve al suyo (el de la lista del equipo). Más esfuerzo gasta bastante más cuota: bajo para lo mecánico (compilar, mover, renombrar, aplicar un cambio ya decidido), alto solo para diagnósticos o diseños difíciles. Sin esfuerzo=, usa el suyo.\n` : ''}${researcher ? `<relevo:investigar para="${executors[0]?.name ?? 'Ejecutor 1'}">qué averiguar y para qué</relevo:investigar>  (para= es opcional: a quién más le llega el informe)\n` : ''}<relevo:respuesta para="${executors[0]?.name ?? 'Ejecutor 1'}">respuesta a su duda o cómo desbloquearse</relevo:respuesta>
 <relevo:integrar tarea="12"/>  fusiona en la rama principal la rama de la tarea T12 y retira su rama y su worktree (lo hace Relevo, sin que tú toques git). Antes comprueba que el trabajo está bien.
-${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:fin>resumen para el usuario</relevo:fin>  cuando el objetivo esté cumplido y revisado.
+${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:ejecutar>un comando por línea</relevo:ejecutar>  los comandos mecánicos que ya sabes escribir enteros (subir o bajar por FTP, listar, comprobar un fichero, un script del proyecto) los ejecuta Relevo, sin ningún agente: no gastan cuota. Van uno tras otro en la carpeta del proyecto (con en="${executors[0]?.name ?? 'Ejecutor 1'}", en su worktree), con ${process.platform === 'win32' ? 'PowerShell' : 'sh'}, y el primero que falla para los demás. Te llega el código de salida y las últimas líneas de cada uno, y la ruta del log entero. Hasta ${RUN_MAX_LINES} comandos y ${RUN_MINUTES} minutos por orden (tiempo="60" para más, hasta ${RUN_MINUTES_MAX}); tus órdenes de ejecutar van de una en una. Lo que el guardián de Relevo pararía (borrados, escribir fuera del proyecto) no se ejecuta: dáselo a un ejecutor. Si hay que decidir sobre la marcha o arreglar algo si falla, es una tarea, no esto.
+<relevo:comprobar>un comando por línea</relevo:comprobar>  la comprobación que Relevo ejecuta en la carpeta de un ejecutor cada vez que informa «hecho» de una tarea, antes de pasarte su informe: te llega con su resultado al lado y no tienes que pedirla. {tarea} se cambia por el número de la tarea (p. ej. python tools/check.py out/t{tarea}). Con para="${executors[0]?.name ?? 'Ejecutor 1'}", solo para sus tareas; tiempo="…" en minutos (${CHECK_MINUTES} si no). En una tarea concreta, comprobar="otro comando" en su <relevo:tarea> la sustituye y comprobar="no" la salta. Para retirarla: <relevo:comprobar quitar/>.${team.check ? ` Ahora es: ${team.check.lines.join(' ; ')}${team.check.for?.length ? ` (solo para ${team.check.for.join(', ')})` : ''}.` : ''}
+<relevo:fin>resumen para el usuario</relevo:fin>  cuando el objetivo esté cumplido y revisado.
 <relevo:pedir>qué necesitas que haga el usuario y por qué, en una o dos frases</relevo:pedir>  la única forma de que al usuario le llegue un aviso: úsala para todo lo que necesites que haga él (decidir entre opciones, probar algo en su dispositivo —di qué versión y qué mirar—, darte un acceso o un archivo, desbloquear lo que el equipo no puede); una petición por etiqueta. Cada una queda numerada (P1, P2…) y fijada arriba de tu chat hasta que el usuario la responda («Sobre P7 …»), la dé por hecha o la descarte (te llega aviso), o tú la retires con <relevo:pedir quitar="7"/> cuando ya no haga falta (un NRO más nuevo sustituye la prueba, lo resolvisteis de otra forma). Lo que le pidas sin ella se pierde entre tus mensajes. No la uses para informar ni para resúmenes: lo que escribas sin ella lo lee cuando entre, sin aviso.
 <relevo:hito>un paso comprobable hacia el objetivo</relevo:hito>  añade un hito (en orden); <relevo:hito padre="2">un paso más pequeño</relevo:hito> añade un subhito del #2, y un subhito puede tener los suyos (padre= ese subhito; tres niveles como mucho): el hito en curso debe tener siempre sus subhitos. Relevo te confirma el número de cada uno con tu siguiente mensaje. <relevo:hecho>2</relevo:hecho> marca el #2 como conseguido cuando lo hayas comprobado; <relevo:hecho quitar="2"/> lo devuelve a pendiente si lo marcaste por error. <relevo:hito tarea="12">7</relevo:hito> pasa la tarea T12 al hito #7 si se dio al que no era. <relevo:hito editar="7">texto nuevo</relevo:hito> reescribe el #7; con padre="2" lo cuelga del #2 con sus subhitos (padre="0" lo deja arriba), y sin texto solo lo mueve. <relevo:hito quitar="7,8">por qué</relevo:hito> quita los hitos que ya no sirven (de un plan ya cerrado, sustituidos, que nadie va a hacer), con sus subhitos; lo que decían queda en el registro. Uno con tareas abiertas no se quita: ciérralas o muévelas antes. Los conseguidos déjalos: son el progreso. Relevo los muestra al usuario como progreso y te los recuerda siempre.
 <relevo:objetivo>el objetivo entero, reescrito</relevo:objetivo>  sustituye el objetivo del equipo (el anterior queda en el registro). El objetivo es del usuario: cámbialo solo cuando te lo pida o apruebe el texto, por ejemplo para quitar reglas que contradicen las decisiones vigentes.
@@ -528,7 +533,7 @@ Cómo funciona la entrega: a un agente a mitad de un turno solo le llega lo urge
 - Si Relevo te dice «Pendiente para…», no la repitas: le llega sola salvo que le des otra orden al leer su informe. Si te dice «no entregada», esa sí tienes que volver a darla.
 - Si Relevo te avisa de que el equipo lleva un rato parado, reparte el trabajo que quede; si estáis esperando al usuario, dilo en una línea.
 - Una respuesta a quien no te ha preguntado nada no se entrega: se guarda y le llega con su siguiente tarea. No respondas a informes con ESTADO: esperando.
-- No hagas tú el trabajo de los ejecutores (depurar, compilar, hacer commits o merges): pídeselo a ellos o usa integrar.
+- No hagas tú el trabajo de los ejecutores (depurar, compilar, hacer commits o merges): pídeselo a ellos o usa integrar. Lo que solo es ejecutar comandos que ya tienes escritos, con ejecutar.
 - Toda respuesta y tarea lleva para="…". No existen otras órdenes ni opciones («force», «redirect»…) aparte de las de arriba.
 - Tareas pequeñas y comprobables. No des a dos ejecutores los mismos ficheros a la vez.
 ${researcher ? `- Antes de que un ejecutor construya algo que ya puede existir (una librería, un proyecto open source, un ejemplo), o en cuanto lleve dos intentos fallidos con el mismo problema, pide al ${researcher.name} que lo busque, y pasa al ejecutor la recomendación concreta.\n` : '- Si un ejecutor lleva dos intentos fallidos con el mismo problema, para y busca otro enfoque (librerías o proyectos open source que ya lo resuelvan) antes de insistir.\n'}- Responde tú las dudas que puedas. Si solo el usuario puede decidir o hacer algo, pídeselo con <relevo:pedir> y espera.
@@ -593,6 +598,7 @@ export class Teams {
     if (!host.config?.readOnly) this._ledgerUpgrade();
     // Decisions on disk too (a one-off command such as `pair` only reads).
     if (!host.config?.readOnly) for (const team of this.list) { this._recoverDecisions(team); this._writeDecisions(team); }
+    if (!host.config?.readOnly) this._noteCutRuns();
     // Teams paused by an older version: why, from the notice it left (the loop guard's pause ends when you write).
     for (const team of this.list) {
       if (team.status !== 'paused' || team.pausedBy !== undefined) continue;
@@ -1535,7 +1541,16 @@ export class Teams {
         report.push(`(También enviado a ${target.name}.)`);
       } else report.push(`(${target.name} está trabajando: no se le ha enviado. Pásale lo que le sirva junto con su siguiente tarea.)`);
     }
-    this._toLead(team, member, kind, report.join('\n\n'));
+    // A task done with a check to run (<relevo:comprobar>): its report goes once Relevo has run it, with what it found,
+    // so the orchestrator neither asks for it nor takes the agent's word.
+    const check = taskState === 'hecha' ? this._checkFor(team, member, tid) : null;
+    if (check) {
+      h._append(thread, { id: h._uuid(), kind: 'notice', text: i18n.t('Relevo is checking T{id} before passing on the report…', { id: tid }) });
+      h._changed(thread);
+      this._runCheck(team, member, thread, tid, check)
+        .catch((e) => `(Relevo no ha podido ejecutar la comprobación de T${tid}: ${clip(e.message, 300)}.)`)
+        .then((said) => { report.push(said); this._toLead(team, member, kind, report.join('\n\n')); });
+    } else this._toLead(team, member, kind, report.join('\n\n'));
     this._markSent(team, thread, items, body, kind);
     this._maybeRefreshMember(team, member, thread);
   }
@@ -2459,7 +2474,7 @@ export class Teams {
         h.log?.(i18n.t('team: {name} has been stopped since {time} with its task in progress', { name: m.name, time: hhmm(lastAt) }));
         this._deliver(team, lead, `${m.name} tiene la tarea «${task}» en curso, pero lleva parado desde las ${hhmm(lastAt)}: ${why} y no te ha llegado nada suyo. Dile que siga donde lo dejó, sin repetir lo hecho; si ya no vale, ciérrala o dásela a otro.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
       }
-      if (members.some(({ t }) => busy(t))) continue;
+      if (members.some(({ t }) => busy(t)) || this._running(team)) continue;
       const lastActivity = Math.max(...members.map(({ t }) => t.items[t.items.length - 1]?.date ?? 0));
       if (nowS - lastActivity < IDLE_NUDGE || team.nudgedFor === lastActivity) continue;
       // Its last word was a question for you: the team is waiting for you, not stuck.
@@ -3515,6 +3530,129 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
   }
 
   /**
+   * The orchestrator's <relevo:ejecutar>: commands it already wrote in full, run by Relevo with no agent and no
+   * model call. Its orders go one after another (two uploads at once would fight over the console), and what came
+   * of each one goes back to it. A line the guard would hold runs nothing: that's an executor's, with its permission.
+   */
+  runOrder(team, lead, lines, { worktree = null, minutes = RUN_MINUTES } = {}) {
+    const h = this.host;
+    const leadThread = h.threads.get(lead.threadId);
+    const projectPath = leadThread?.projectPath ?? null;
+    const cwd = worktree ?? projectPath;
+    const tell = (text) => this._deliver(team, lead, text, { name: 'Relevo', role: 'relevo', label: 'ejecución' });
+    if (!cwd) { tell('No he ejecutado nada: el equipo no tiene carpeta de proyecto.'); return null; }
+    // Read-only («plan») is what you chose for it: no command of its own runs then, through an agent or not.
+    if (leadThread?.mode === 'plan') { tell('No he ejecutado nada: tu hilo está en modo solo lectura. Dale los comandos a un ejecutor en una tarea.'); return null; }
+    const no = refusal(lines, { roots: guardRoots({ projectPath, worktreePath: worktree }), cwd });
+    if (no) {
+      tell(`No he ejecutado nada: «${clip(no.line, 300)}» tendría que decidirlo ${no.userOnly ? 'el usuario' : 'alguien'} (${no.reason}). ${no.userOnly ? 'Si de verdad hace falta, pídeselo al usuario con <relevo:pedir>.' : 'Dáselo a un ejecutor en una tarea: su permiso pasará por ti como siempre.'}`);
+      return null;
+    }
+    const job = { id: (team.nextRun = (team.nextRun ?? 0) + 1), lines, cwd, minutes, at: Date.now() / 1000 };
+    // Kept with the team until it ends: a run cut by a restart is told to the orchestrator when Relevo is back.
+    team.runsOpen = [...(team.runsOpen ?? []), { id: job.id, what: clip(lines.join(' ; '), 160), at: job.at }];
+    const r = this._runsOf(team);
+    const ahead = r.orders++;
+    if (leadThread) {
+      h._append(leadThread, { id: h._uuid(), kind: 'notice', text: ahead ? i18n.t('Command run no. {id} waits for the one before', { id: job.id }) : i18n.tn(lines.length, 'Relevo is running the command of order no. {id}…', 'Relevo is running the {n} commands of order no. {id}…', { id: job.id }) });
+      h._changed(leadThread);
+    }
+    h._saveState?.();
+    r.tail = r.tail.then(() => this._runJob(team, lead, job)).catch((e) => {
+      h.log?.(i18n.t('team: command run no. {id}: {error}', { id: job.id, error: e.message }));
+      tell(`La ejecución n.º ${job.id} no ha podido terminar: ${clip(e.message, 400)}.`);
+    }).finally(() => {
+      r.orders--;
+      team.runsOpen = (team.runsOpen ?? []).filter((x) => x.id !== job.id);
+      h._saveState?.();
+    });
+    return job.id;
+  }
+
+  async _runJob(team, lead, job) {
+    const h = this.host;
+    const dir = this._runDir(h.threads.get(lead.threadId)?.projectPath);
+    const logFile = dir ? path.join(dir, `${job.id}.log`) : null;
+    const ctl = new AbortController();
+    this._runsOf(team).stop.add(ctl);
+    try {
+      const res = await (this._runner ?? runLines)(job.lines, { cwd: job.cwd, env: this._runEnv(), minutes: job.minutes, logFile, signal: ctl.signal });
+      h.log?.(i18n.t('team: command run no. {id}: {ok} of {n} commands, {seconds} s', { id: job.id, ok: res.steps.filter((s) => s.code === 0).length, n: job.lines.length, seconds: Math.round(res.ms / 1000) }));
+      this._deliver(team, lead, runText(job, res, logFile), { name: 'Relevo', role: 'relevo', label: 'ejecución' });
+    } finally { this._runsOf(team).stop.delete(ctl); }
+  }
+
+  /** Commands Relevo was running when it stopped: the orchestrator reads so with its next message (nothing came back). */
+  _noteCutRuns() {
+    for (const team of this.list) {
+      const cut = team.runsOpen ?? [];
+      if (!cut.length) continue;
+      const one = cut.length === 1;
+      const list = cut.map((x) => `n.º ${x.id} («${x.what}»)`).join(', ');
+      team.notes = [...(team.notes ?? []), `${one ? 'La ejecución' : 'Las ejecuciones'} ${list} ${one ? 'se cortó' : 'se cortaron'} porque Relevo se reinició mientras ${one ? 'corría' : 'corrían'}: no te llegó su resultado. Mira su log en .relevo/ejecuciones antes de ${one ? 'repetirla' : 'repetirlas'}.`].slice(-6);
+      team.runsOpen = [];
+    }
+  }
+
+  /** What a team has running by Relevo's hand (orders and checks): the watchdog doesn't call a team waiting for them stopped. */
+  _runsOf(team) {
+    const all = (this._runs ??= new Map());
+    if (!all.has(team.id)) all.set(team.id, { tail: Promise.resolve(), orders: 0, checks: 0, stop: new Set() });
+    return all.get(team.id);
+  }
+  _running(team) { const r = this._runs?.get(team.id); return !!r && r.orders + r.checks > 0; }
+
+  /** Stops what Relevo is running for a team (or for all of them). */
+  stopRuns(team = null) {
+    for (const [id, r] of this._runs ?? []) if (!team || id === team.id) for (const ctl of r.stop) ctl.abort();
+  }
+
+  /** The commands' environment: the agents' own (the host's, with what you set for them), never asking for anything. */
+  _runEnv() {
+    return { ...(this.host.config?.agentEnv ?? process.env), GIT_TERMINAL_PROMPT: '0', PYTHONIOENCODING: 'utf-8' };
+  }
+
+  /** Where the logs of what Relevo runs go: inside the project (.relevo/ejecuciones, kept out of git), or the host's data. */
+  _runDir(projectPath) {
+    if (projectPath && gitops.exclude(projectPath, '/.relevo/')) return path.join(projectPath, '.relevo', 'ejecuciones');
+    return this.host.config?.dataDir ? path.join(this.host.config.dataDir, 'ejecuciones') : null;
+  }
+
+  /** The check a member's task runs when it's reported done: its own (comprobar="…" on the task), else the team's. */
+  _checkFor(team, member, taskId) {
+    if (member.role !== 'executor' || !taskId) return null;
+    const lead = team.members.find((m) => m.role === 'orchestrator');
+    if (lead && this.host.threads.get(lead.threadId)?.mode === 'plan') return null;
+    const own = team.taskChecks?.[taskId];
+    if (own != null) return /^(no|ninguna|none|false)$/i.test(String(own).trim()) ? null : { lines: commandLines(own), minutes: team.check?.minutes ?? CHECK_MINUTES };
+    if (!team.check?.lines?.length) return null;
+    if (team.check.for?.length && !team.check.for.some((n) => findMember(team, n) === member)) return null;
+    return { lines: team.check.lines, minutes: team.check.minutes ?? CHECK_MINUTES };
+  }
+
+  /** Runs a task's check where its executor worked; → the line its report carries. */
+  async _runCheck(team, member, thread, taskId, check) {
+    const projectPath = thread.worktree?.repo ?? thread.projectPath;
+    const worktree = thread.worktree?.path ?? null;
+    const cwd = worktree ?? thread.projectPath;
+    const lines = check.lines.map((l) => l.replaceAll('{tarea}', String(taskId)));
+    if (!lines.length || !cwd) return `(Relevo no ha podido ejecutar la comprobación de T${taskId}: ${cwd ? 'no tiene ningún comando' : 'no sé en qué carpeta'}.)`;
+    const no = refusal(lines, { roots: guardRoots({ projectPath, worktreePath: worktree }), cwd });
+    if (no) return `(Relevo no ha ejecutado la comprobación de T${taskId}: «${clip(no.line, 200)}» tendría que decidirlo alguien (${no.reason}).)`;
+    const dir = this._runDir(projectPath);
+    const logFile = dir ? path.join(dir, `T${taskId}-comprobacion.log`) : null;
+    const r = this._runsOf(team);
+    const ctl = new AbortController();
+    r.checks++;
+    r.stop.add(ctl);
+    try {
+      const res = await (this._runner ?? runLines)(lines, { cwd, env: this._runEnv(), minutes: check.minutes, logFile, signal: ctl.signal });
+      this.host.log?.(i18n.t('team: check of T{id}: {result}', { id: taskId, result: res.failed === null && !res.timedOut ? 'ok' : 'failed' }));
+      return checkText(taskId, res, logFile, worktree ? cwd : null);
+    } finally { r.checks--; r.stop.delete(ctl); }
+  }
+
+  /**
    * The outbox: each message the orchestrator sent and what became of it. Its next message carries what changed
    * («entregada», «en cola», «pendiente»…), so it never has to guess whether something arrived.
    */
@@ -3567,6 +3705,9 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         // Answers saved because it hadn't asked anything go with its next task.
         const notes = to.stash?.length ? `(Notas anteriores del ${lead.name}: ${to.stash.join(' · ')})\n\n` : '';
         const task = this._newTask(team, lead, to, o);
+        // comprobar="…": this task's own check when it's done (comprobar="no": none), instead of the team's.
+        const own = o.attrs?.comprobar;
+        if (own != null && own !== true) team.taskChecks = Object.fromEntries([...Object.entries(team.taskChecks ?? {}), [task.id, String(own)]].slice(-50));
         // sesion="nueva": a fresh session after its handoff note; sesion="limpia": a clean one at once, without it;
         // sesion="sigue": the same session as it is. Without it, a task once the last one is done starts light
         // (_deliver): not an urgent one, which steps into what the agent is doing.
@@ -3688,6 +3829,43 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
           () => this._deliver(team, lead, `Integrado: la rama ${t.worktree?.branch ?? ''} de ${to.name} está fusionada en ${t.worktree?.base ?? 'la rama principal'}.`, { name: 'Relevo', role: 'relevo', label: 'integración' }),
           (e) => this._deliver(team, lead, `No se ha podido integrar el trabajo de ${to.name}: ${clip(e.message, 600)}. Pídele que lo resuelva (rebase o conflictos) y vuelve a intentarlo.`, { name: 'Relevo', role: 'relevo', label: 'integración' }),
         );
+        return;
+      }
+      case 'ejecutar': {
+        const lines = commandLines(o.body);
+        if (!lines.length) { complain('Pon los comandos dentro, uno por línea: <relevo:ejecutar>python tools/x.py</relevo:ejecutar>.'); return; }
+        if (lines.length > RUN_MAX_LINES) { complain(`No he ejecutado nada: son ${lines.length} comandos y caben ${RUN_MAX_LINES} por orden. Pártelos en varias, o junta los pasos en un script del proyecto.`); return; }
+        // en="Ejecutor 1": in its worktree; para= naming a member reads the same (para="Relevo" is no one).
+        const where = o.attrs?.en ?? o.attrs?.carpeta ?? (o.to && findMember(team, o.to) ? o.to : null);
+        const m = where && where !== true ? findMember(team, where) : null;
+        if (where && !m) { complain(`No he ejecutado nada: no sé quién es «${where}» en en="…". El equipo: ${team.members.map((x) => x.name).join(', ')}.`); return; }
+        const worktree = m ? h.threads.get(m.threadId)?.worktree?.path ?? null : null;
+        if (m && !worktree) { complain(`No he ejecutado nada: ${m.name} no trabaja en un worktree propio. Sin en="…" se ejecuta en la carpeta del proyecto.`); return; }
+        this.runOrder(team, lead, lines, { worktree, minutes: runMinutes(o.attrs?.tiempo ?? o.attrs?.minutos) });
+        return;
+      }
+      case 'comprobar': {
+        const off = o.attrs?.quitar != null || o.attrs?.retirar != null || /^(no|ninguna|quitar)$/i.test(o.body);
+        if (off) {
+          if (!team.check) return;
+          team.check = null;
+          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Tasks are no longer checked when they are done') });
+          h._changed(leadThread);
+          return;
+        }
+        const lines = commandLines(o.body);
+        if (!lines.length) { complain('Pon la comprobación dentro, un comando por línea: <relevo:comprobar>python tools/check.py out/t{tarea}</relevo:comprobar>.'); return; }
+        if (leadThread?.mode === 'plan') { complain('No la he guardado: tu hilo está en modo solo lectura, y una comprobación son comandos que se ejecutan solos.'); return; }
+        if (lines.length > RUN_MAX_LINES) { complain(`No la he guardado: son ${lines.length} comandos y caben ${RUN_MAX_LINES}. Júntalos en un script del proyecto.`); return; }
+        const names = o.to ? o.to.split(/\s*,\s*|\s+y\s+/).map((n) => findMember(team, n)).filter(Boolean) : [];
+        if (o.to && !names.length) { complain(`No la he guardado: no sé quién es «${o.to}» en para="…".`); return; }
+        // Refused now rather than at every task: the same guard as for ejecutar, on the project's folder.
+        const projectPath = leadThread?.projectPath;
+        const no = refusal(lines.map((l) => l.replaceAll('{tarea}', '1')), { roots: guardRoots({ projectPath }), cwd: projectPath });
+        if (no) { complain(`No la he guardado: «${clip(no.line, 200)}» tendría que decidirlo ${no.userOnly ? 'el usuario' : 'alguien'} (${no.reason}), y una comprobación se ejecuta sola.`); return; }
+        team.check = clean({ lines, for: names.length ? names.map((x) => x.name) : null, minutes: runMinutes(o.attrs?.tiempo ?? o.attrs?.minutos, CHECK_MINUTES), by: lead.name, at: Date.now() / 1000 });
+        h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Each task is checked when it is done: {command}', { command: clip(lines.join(' ; '), 200) }) });
+        h._changed(leadThread);
         return;
       }
       case 'hito': {

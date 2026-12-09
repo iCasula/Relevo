@@ -53,6 +53,17 @@ test('closing a task, marking a milestone and moving a task say which ones; an o
   assert.match(text(bare), /Fijar 12/);
 });
 
+test('a request it withdraws asks you nothing: grey and folded, not in the colour of one that does', () => {
+  const html = replyHTML('<relevo:pedir>Prueba la tanda de 5 NRO.</relevo:pedir><relevo:pedir quitar="7">el NRO nuevo la sustituye</relevo:pedir>', 'm5', null, null, team);
+  const [asks, gone] = html.split('</div></div>').filter((x) => x.includes('class="order '));
+  assert.match(asks, /class="order msg ask"/);
+  assert.match(asks, /order-body/, 'what it asks is in sight');
+  assert.match(gone, /class="order memo"/);
+  assert.doesNotMatch(gone, /\bask\b/);
+  assert.doesNotMatch(gone, /order-body/, 'folded until you open it');
+  assert.match(text(gone), /Ya no te pide el NRO nuevo la sustituye/);
+});
+
 test('removing milestones, changing one and rewriting the goal fold to what they do', () => {
   const t = text(replyHTML('<relevo:hito quitar="80, 81">plan de la noche cerrado</relevo:hito><relevo:hito editar="7" padre="91">Partida cargada</relevo:hito><relevo:objetivo>60 fps estables</relevo:objetivo>', 'm4', null, null, team));
   assert.match(t, /Quita #80, #81 plan de la noche cerrado/);

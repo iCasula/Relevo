@@ -735,6 +735,7 @@ const ORDER = {
   fijar: ['Pin', 'pin.fill', true], soltar: ['Unpin', 'pin', true],
   pausar: ['Pause', 'pause.circle', true], reanudar: ['Resume', 'play.circle', true], auditor: ['To the auditor', 'eye'],
   objetivo: ['Team goal', 'largecircle.fill.circle', true],
+  ejecutar: ['Run commands', 'terminal', true], comprobar: ['Check when done', 'checkmark.square.fill', true],
 };
 /** The task, milestone or decision an order is about, for its folded row: «Close T81», «Sub-milestone of #7». */
 function orderLabel(x) {
@@ -762,7 +763,7 @@ const teamRoles = (hostId) => {
   const team = id && teamOf(hostId, id);
   return team ? new Map(team.members.map((m) => [m.name.toLowerCase(), m.role])) : null;
 };
-const ORDER_TAG = /<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor|objetivo)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/relevo:\1\s*>)/gi;
+const ORDER_TAG = /<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor|objetivo|ejecutar|comprobar)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/relevo:\1\s*>)/gi;
 const ORDER_TO = /\b(?:para|de)\s*=\s*(?:["“']([^"”']+)["”']|([^\s"”'>/]+))/i;
 
 /** The reply cut into prose and orders, in order; tags inside code blocks stay text (as the host reads them). */
@@ -818,11 +819,14 @@ function replyHTML(text, id, roles, refs = null, team = null) {
       return `<div class="order memo loop"><div class="order-head">${icon('exclamationmark.triangle', { size: 12, cls: 'sym' })}<b>${esc(t(label))}</b><span class="pv">${t("repeated {n} times in a loop · Relevo didn't carry it out", { n: count.get(x.type) })}</span></div></div>`;
     }
     const key = `${id}#order${i}`;
-    // What it asks you is for you to read: always open, in its own colour.
-    const ask = x.type === 'pedir';
+    // What it asks you is for you to read: always open, in its own colour. One it withdraws (quitar="7") asks you
+    // nothing: grey and folded, like its other notes.
+    const withdrawn = x.type === 'pedir' && !!x.quitar;
+    const ask = x.type === 'pedir' && !withdrawn;
     const open = ask || app.expandedItems.has(key);
-    const [, sym0, memo] = ORDER[x.type] ?? [x.type, 'text.bubble'];
-    const sym = x.type === 'cerrar' && /descart/i.test(x.estado ?? '') ? 'xmark.circle' : sym0;
+    const [, sym0, memo0] = ORDER[x.type] ?? [x.type, 'text.bubble'];
+    const memo = memo0 || withdrawn;
+    const sym = x.type === 'cerrar' && /descart/i.test(x.estado ?? '') ? 'xmark.circle' : withdrawn ? 'hand.raised' : sym0;
     const label = orderLabel(x);
     const cls = memo ? 'memo' : ask ? 'msg ask' : x.type === 'urgente' ? 'msg urgent' : `msg r-${recipientRole(x, roles)}`;
     // An order that only names what it's about by number («fijar 795»): what that is goes right under it, always
