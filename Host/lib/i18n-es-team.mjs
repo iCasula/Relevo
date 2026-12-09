@@ -318,6 +318,7 @@ export const ES_TEAM = {
   'team: {name} has had a task in progress since {time} that never reached it': 'equipo: {name} tiene una tarea en curso desde las {time} que nunca le llegó',
   'team: {name} has been stopped since {time} with its task in progress': 'equipo: {name} lleva parado desde las {time} con su tarea en curso',
   'team: stopped for {minutes} min; {name} is told': 'equipo: lleva {minutes} min parado; se avisa a {name}',
+  'team: task T{id} of {name} is at {tokens} tokens': 'equipo: la tarea T{id} de {name} va por {tokens} tokens',
   'team: {kind} from {from} → {to}: {result}': 'equipo: {kind} de {from} → {to}: {result}',
   'team: {type} → {to}: {result}': 'equipo: {type} → {to}: {result}',
   'team: pending order → {to}: {result}': 'equipo: orden pendiente → {to}: {result}',

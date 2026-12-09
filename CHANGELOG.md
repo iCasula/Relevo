@@ -4,6 +4,40 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Changed
+
+- **A team's long tasks stop rereading huge sessions.** Every model call of a turn rereads the whole session,
+  and Claude Code compacts only near the window it knows for the model: a million tokens for one it doesn't
+  know, like DeepSeek's. On one host two executors on DeepSeek went through a night of tasks at about 205 k
+  tokens a step, with sessions of 320–490 k before anything compacted them, some 285 M tokens. A team member's
+  Claude Code now compacts inside a turn at 200 k (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`), keeps a command's output
+  to 15,000 characters and a file read to 12,000 tokens; an Antigravity executor or researcher compacts at 150 k
+  instead of 200 k. The host's environment still sets any of them.
+- **The orchestrator sees what a task costs.** Relevo adds up what each model call of a member's task processed:
+  the report says it («Ha costado 1,5 M tokens en 37 llamadas al modelo»), and past 10 M tokens, and each time
+  that doubles, the orchestrator is told while the task still runs, to cut it or split it. One task of 127 steps
+  had gone through 25 M tokens unnoticed.
+- **Executors wait for a long build in one go.** Their instructions say so: each check of something still
+  running is a step that rereads the whole session.
+
+### Fixed
+
+- **A relay goes only to a model its account offers.** A plan made before an account's list changed could name
+  a model the account no longer takes: three of a team's members had Codex · gpt-6.1-sol as their fallback on a
+  ChatGPT sign-in that doesn't list it, so every message failed on the relay and the agent went back and forth.
+  Relevo now checks the account's list, goes to that account's strongest model when the plan's one is gone, and
+  says so. When an account refuses a model anyway («not supported when using Codex with a ChatGPT account»),
+  Relevo doesn't try it there again for a day: a relayed thread goes on with another model of the account, and a
+  thread on a model you chose tells you which ones the account offers.
+- **Claude Code on a server of your own compacts before the server's window inside a turn too**, in a team or
+  not: the renewal at 75 % of it came only between turns, and a long turn could still outgrow what the server
+  takes.
+- **An orchestrator waiting for your answer isn't woken to say so again.** A team with nothing to do is
+  reminded after 15 minutes, unless the orchestrator's last words were a question; one that asked you with
+  `<relevo:pedir>` was woken anyway, and spent a turn rereading its session to answer that it was waiting.
+
 ## 0.7.92 — 2026-12-07
 
 ### Fixed

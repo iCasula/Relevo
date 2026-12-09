@@ -84,13 +84,20 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
 - tells every agent where the others stand: working, waiting on a background job, free, waiting for you, or out
   of quota;
 - notices an agent that stopped with its task in progress, and an orchestrator turn that has gone quiet while
-  someone waits for it;
+  someone waits for it; a team with nothing to do is reminded, unless the orchestrator asked you for something
+  once the work ran out;
 - cuts a message where an agent starts repeating the same order in a loop;
 - keeps sessions short, so a full context doesn't burn quota: an agent whose CLI can compact its context does it
   in place, with no note turn; otherwise it writes its own handoff note and goes on in a fresh session. A renewed
   member gets its note, its task, the team's memory and your latest messages with the team's instructions, plus
-  only the git state and its last exchange (agy also compacts Antigravity conversations at 200 k tokens, which
-  `AGY_CLI_AUTO_COMPACT_OVERRIDE` in the host's environment changes);
+  only the git state and its last exchange;
+- keeps each model call small inside a long task, since every call rereads the whole session: a member's Claude
+  Code compacts at 200 k tokens (or before the window of a server of your own), keeps a command's output to
+  15,000 characters and a file read to 12,000 tokens; an Antigravity executor or researcher compacts at 150 k, the
+  orchestrator at 200 k. The host's environment changes any of them (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`,
+  `BASH_MAX_OUTPUT_LENGTH`, `CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS`, `AGY_CLI_AUTO_COMPACT_OVERRIDE`);
+- adds up what each task's model calls processed: the orchestrator hears of a task past 10 M tokens (and each
+  time that doubles), to cut it or split it, and a report says what its task cost;
 - lets the orchestrator start a task in a clean session (`sesion="limpia"`): no note and no summary, just the
   team's memory and the task, for work that doesn't need what the agent had in mind;
 - starts a new task light: when an executor or the researcher gets one once its last task is done, with 60 k

@@ -46,6 +46,13 @@ const GIT_CHECK = 300;
 const CLOSED_LIST_MAX = 4;
 /** Below this much context, a new task in a fresh session isn't worth the handoff turn: it goes as it is. */
 const RENEW_FOR_TASK_MIN = 60_000;
+/**
+ * Tokens a member's task has processed when the orchestrator first hears of it, then each time that doubles. Every
+ * model call rereads the whole session: one executor's task of 127 steps went through 25 M tokens unnoticed.
+ */
+export const TASK_SPEND_WARN = 10_000_000;
+/** Tokens, said short for the team: «850 k», «1,5 M». */
+export const tokensShort = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.', ',')} M` : `${Math.round(n / 1000)} k`);
 /** The task a branch or worktree folder is for: t12-audio, relevo/T12, tarea-12_x → 12. */
 /**
  * Branches kept as a record (a delivery, a backup): they are never the team's to tidy, whatever number they carry.
@@ -564,6 +571,7 @@ ${roster}
 - Si te bloqueas o necesitas una decisión, termina tu respuesta con <relevo:pregunta>tu duda concreta</relevo:pregunta> y espera la respuesta.${researcher ? ` Si llevas dos intentos fallidos con el mismo problema, pregunta: el ${researcher.name} puede buscar soluciones que ya existan.` : ''}
 - Otros agentes pueden estar trabajando en el mismo proyecto: toca solo lo que te pidan.
 - Cada paso vuelve a leer toda tu sesión, así que lo que entra en ella se paga otra vez en cada paso siguiente: pide a los comandos solo lo que necesitas (filtra con Select-String o grep, -First/-Last, head o tail; nada de listados recursivos enteros ni logs completos) y lee de los ficheros solo las partes que te hagan falta.
+- Para esperar algo largo (una compilación, una prueba), no lo consultes cada pocos segundos: cada consulta es un paso más que relee toda tu sesión. Espéralo de una vez, con la espera más larga que admita tu herramienta, o déjalo en segundo plano y termina el turno.
 - No crees documentos de estado, seguimiento ni informes en el repositorio salvo que tu tarea lo pida: tu informe final llega al orquestador y Relevo lo guarda. Tampoco un README ni un informe largo por tarea (docs/reports/…): la evidencia es el commit, los números de tu informe y, si hace falta, un script de prueba que se pueda repetir. La carpeta ${DECISIONS_DIR}/ es de Relevo: no escribas en ella (salvo tus worktrees en ${DECISIONS_DIR}/worktrees); ${DECISIONS_DIR}/${INBOX} es el buzón del usuario. Al orquestador le hablas con tu informe o con <relevo:pregunta>.
 - Si tu tarea lo necesita, puedes trabajar en una rama o un worktree propios: uno por tarea y con su número en el nombre (t12-audio, o con prefijo: e1/t12-audio), p. ej. \`git worktree add .relevo/worktrees/t12-audio -b t12-audio\` desde la carpeta del proyecto (.relevo no entra en git). Créala desde la rama donde se integra el trabajo del equipo (integration/… si existe; si no, la principal), nunca desde la rama de otra tarea: lo que hereda de ella no es tuyo y tu trabajo no se podría integrar por separado. Si lo que necesitas está en una rama sin integrar, dilo en tu informe para que la integren antes. Haz commits en ella y di en tu informe la rama y si queda lista para integrar. No la borres ni la fusiones tú salvo que te lo pidan: al cerrarse la tarea con todo integrado, Relevo retira la rama y el worktree. Nada de ramas ni worktrees sin número de tarea.
 - Cada mensaje del equipo trae al final el estado de los demás (trabajando, en segundo plano, libre, BLOQUEADO esperando al usuario, SIN CUOTA y cuándo retoma): no esperes una respuesta de quien no puede darla; dilo en tu informe.
@@ -1392,6 +1400,27 @@ export class Teams {
     return {};
   }
 
+  /**
+   * A model call of a member's, added to what its task has cost. Every call rereads the whole session, so a task
+   * that grows long costs more with every step: past TASK_SPEND_WARN tokens, and each time that doubles, the
+   * orchestrator is told while it still runs, to cut it or split it. Its report says what it cost.
+   */
+  onModelCall(thread, used) {
+    const team = this.of(thread);
+    const member = this.memberOf(thread);
+    if (!team || !member || member.role === 'orchestrator' || member.taskId == null || !(used > 0)) return;
+    if (member.spend?.task !== member.taskId) member.spend = { task: member.taskId, tokens: 0, calls: 0, warnAt: TASK_SPEND_WARN };
+    const spend = member.spend;
+    spend.tokens += used;
+    spend.calls++;
+    if (spend.tokens < spend.warnAt) return;
+    while (spend.warnAt <= spend.tokens) spend.warnAt *= 2;
+    const lead = team.members.find((m) => m.role === 'orchestrator');
+    if (!lead || team.status !== 'active') return;
+    this.host.log?.(i18n.t('team: task T{id} of {name} is at {tokens} tokens', { id: spend.task, name: member.name, tokens: tokensShort(spend.tokens) }));
+    this._deliver(team, lead, `Relevo: la tarea T${spend.task} de ${member.name} va por ${tokensShort(spend.tokens)} tokens en ${spend.calls} llamadas al modelo (unos ${tokensShort(spend.tokens / spend.calls)} por llamada: cada paso relee toda su sesión). Si no está a punto de acabar, dile con <relevo:urgente para="${member.name}"> que cierre con lo que tenga y te informe, y reparte lo que falte en tareas más pequeñas, cada una en sesión limpia.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
+  }
+
   /** A turn ended in a team thread: deliver what the orchestrator ordered, or report a member's work to it. */
   onTurnFinished(thread, { items = null, text, messages, changes, errors, background = [], blank = 0, silent = false, input = null }) {
     const team = this.of(thread);
@@ -1468,7 +1497,11 @@ export class Teams {
     const taskState = member.role === 'researcher' ? 'verificada' : state === 'hecho' ? 'hecha' : state === 'bloqueado' ? 'bloqueada' : null;
     const tid = this._taskReport(team, member, body, taskState);
     if (tid && (state === 'hecho' || state === 'bloqueado')) this._restoreEffort(team, member, tid);
-    if (tid && taskState === 'hecha') report.push(`(Tarea T${tid}: hecha, a la espera de que la compruebes y la cierres con <relevo:cerrar tarea="${tid}">.)`);
+    // What the task cost, so the orchestrator sizes the next ones: every step rereads the whole session.
+    const spend = tid && member.spend?.task === tid && member.spend.calls ? member.spend : null;
+    const cost = spend ? `${tokensShort(spend.tokens)} tokens en ${spend.calls} llamada${spend.calls === 1 ? '' : 's'} al modelo` : '';
+    if (tid && taskState === 'hecha') report.push(`(Tarea T${tid}: hecha, a la espera de que la compruebes y la cierres con <relevo:cerrar tarea="${tid}">.${cost ? ` Ha costado ${cost}.` : ''})`);
+    else if (cost) report.push(`(Tarea T${tid}: ${taskState === 'verificada' ? 'ha costado' : 'lleva'} ${cost}.)`);
     if (member.role === 'researcher' && body.trim()) {
       const found = this.addFinding(team, { topic: member.inquiry || clip(body.split('\n').find((l) => l.trim()) ?? '', 200), body, by: member.name });
       if (found) member.findingsSeen = found.id; // it wrote it: no need to tell it
@@ -2433,6 +2466,11 @@ export class Teams {
       const lastLead = [...leadThread.items].reverse().find((i) => i.kind === 'assistant' && i.text);
       const said = withoutOrders(lastLead?.text ?? '').trim();
       if (lastLead && !parseOrders(lastLead.text).some((o) => MESSAGE_ORDERS.includes(o.type)) && /[?¿][^\n]*$/.test(said.split('\n').filter(Boolean).pop() ?? '')) continue;
+      // It asked you for something once the work ran out (a <relevo:pedir> still open, made after the members'
+      // last work): waiting for you too, and each reminder costs a turn that rereads its whole session. One left
+      // open from before doesn't keep a stopped team quiet.
+      const workEnded = Math.max(0, ...members.filter(({ m }) => m.role !== 'orchestrator').map(({ t }) => t.items[t.items.length - 1]?.date ?? 0));
+      if ((team.asks ?? []).some((a) => a.state === 'abierta' && (a.at ?? 0) >= workEnded - 5)) continue;
       team.nudgedFor = lastActivity;
       if ((team.nudges ?? 0) >= 2) {
         if (team.nudges === 2) {

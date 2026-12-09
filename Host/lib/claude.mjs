@@ -67,6 +67,9 @@ const UNAVAILABLE_RE = /overloaded_error|\boverloaded\b|\b529\b|over capacity|ca
 // A server that can't take something already in the session: a llama.cpp chat template refusing a content type
 // Claude Code sent (the tool_reference of its tool search) fails every later request of that session the same way.
 const BAD_HISTORY_RE = /unexpected content part type|unsupported content (?:block |part )?type|jinja exception/i;
+// The account doesn't take the model: Codex on a ChatGPT sign-in («The 'gpt-6.1-sol' model is not supported when
+// using Codex with a ChatGPT account»), OpenAI's API, Claude Code.
+const BAD_MODEL_RE = /model is not supported when using|\bmodel_not_found\b|the model [`'"]?[\w.:/-]+[`'"]? does not exist|issue with the selected model/i;
 
 export function classify(message) {
   const text = String(message ?? '').slice(-2000);
@@ -74,6 +77,7 @@ export function classify(message) {
   if (LIMIT_RE.test(text)) return 'limit';
   if (UNAVAILABLE_RE.test(text)) return 'unavailable';
   if (BAD_HISTORY_RE.test(text)) return 'badHistory';
+  if (BAD_MODEL_RE.test(text)) return 'badModel';
   return 'other';
 }
 
@@ -275,7 +279,10 @@ export class ClaudeSession extends EventEmitter {
         const u = m.usage;
         if (!sub && u) {
           const used = (u.input_tokens ?? 0) + (u.cache_read_input_tokens ?? 0) + (u.cache_creation_input_tokens ?? 0) + (u.output_tokens ?? 0);
-          if (used) this.emit('context', used, this.contextWindow);
+          // One model call comes as one message per content block, each with the call's usage: counted once.
+          const call = !m.id || m.id !== this.lastCallId;
+          this.lastCallId = m.id;
+          if (used) this.emit('context', used, this.contextWindow, call);
         }
         (m.content ?? []).forEach((block, i) => {
           if (block.type === 'text' && !sub && !this.streamed.has(m.id) && block.text) this.emit('textFinal', `${m.id}:final${i}`, block.text);

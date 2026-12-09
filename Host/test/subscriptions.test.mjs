@@ -20,7 +20,7 @@ const hostWith = (accounts) => {
     accounts, accountsById: new Map(accounts.map((a) => [a.id, a])), state: { accountList: accounts.map((a) => a.def) },
     _exhausted: () => false, _limitedUntil: () => null, _used: () => 0, _accountsChanged() {}, _refreshAccount() {},
   };
-  for (const k of ['_subscriptionOf', '_secondSubscription', '_extraSubscription', '_usableTarget', '_defFrom', 'addAccount']) h[k] = P[k];
+  for (const k of ['_subscriptionOf', '_secondSubscription', '_extraSubscription', '_usableTarget', '_offers', '_defFrom', 'addAccount']) h[k] = P[k];
   return h;
 };
 

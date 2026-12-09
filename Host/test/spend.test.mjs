@@ -1,0 +1,160 @@
+// What a team's model calls carry and cost: every call of a turn rereads the whole session, so a team member's
+// agent compacts inside a turn at a lower size and keeps command output and file reads shorter, a task adds up
+// what its calls processed (the orchestrator hears when it grows past 10 M tokens, and the report says what it
+// cost), and an orchestrator waiting for your answer isn't woken to say so again.
+
+import './spanish.mjs';
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { Teams, TASK_SPEND_WARN, tokensShort } from '../lib/team.mjs';
+import { Host, TEAM_LIMITS } from '../lib/host.mjs';
+import { ClaudeSession, classify } from '../lib/claude.mjs';
+
+test('a refused model is told apart from other failures', () => {
+  assert.equal(classify("The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account."), 'badModel');
+  assert.equal(classify('Error: model_not_found'), 'badModel');
+  assert.equal(classify('The model `gpt-9` does not exist or you do not have access to it.'), 'badModel');
+  assert.equal(classify('You have hit your usage limit for gpt-6.1-sol.'), 'limit', 'a limit stays a limit');
+  assert.equal(classify('npm ERR! missing script: model'), 'other');
+});
+
+const agentEnv = (hostEnv, t, account) => Host.prototype._agentEnv.call({ config: { agentEnv: hostEnv } }, t, account);
+
+test("a team member's Claude Code compacts inside a turn at 200 k and keeps output short; alone it keeps its own window", () => {
+  const deepseek = { kind: 'api:deepseek', env: { ANTHROPIC_BASE_URL: 'https://api.example.com/anthropic' }, status: {} };
+  const exec = { team: { id: 'X', role: 'executor', name: 'Ejecutor 1' } };
+  const env = agentEnv({}, exec, deepseek);
+  assert.equal(env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, String(TEAM_LIMITS.compactWindow));
+  assert.equal(env.BASH_MAX_OUTPUT_LENGTH, String(TEAM_LIMITS.commandOutput));
+  assert.equal(env.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS, String(TEAM_LIMITS.fileRead));
+  assert.equal(env.ANTHROPIC_BASE_URL, deepseek.env.ANTHROPIC_BASE_URL, "the account's own environment stays");
+  assert.equal(deepseek.env.CLAUDE_CODE_AUTO_COMPACT_WINDOW, undefined, "the account's environment isn't changed");
+  // The orchestrator too: what matters is the size of a call, whoever makes it.
+  assert.equal(agentEnv({}, { team: { role: 'orchestrator' } }, { kind: 'claude', env: {} }).CLAUDE_CODE_AUTO_COMPACT_WINDOW, '200000');
+  // A thread on its own, on a subscription: Claude Code's own choice.
+  assert.equal(agentEnv({}, {}, { kind: 'claude', env: { A: '1' } }).CLAUDE_CODE_AUTO_COMPACT_WINDOW, undefined);
+  // What the host's environment sets wins.
+  const own = agentEnv({ CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500k', BASH_MAX_OUTPUT_LENGTH: '30000' }, exec, { kind: 'claude', env: { CLAUDE_CODE_AUTO_COMPACT_WINDOW: '500k', BASH_MAX_OUTPUT_LENGTH: '30000' } });
+  assert.equal(own.CLAUDE_CODE_AUTO_COMPACT_WINDOW, '500k');
+  assert.equal(own.BASH_MAX_OUTPUT_LENGTH, '30000');
+});
+
+test("Claude Code on a server of your own compacts inside a turn before the server's window, in a team or not", () => {
+  const local = (contextWindow) => ({ kind: 'api:custom', env: {}, status: { contextWindow } });
+  assert.equal(agentEnv({}, {}, local(131_072)).CLAUDE_CODE_AUTO_COMPACT_WINDOW, '131072');
+  assert.equal(agentEnv({}, { team: { role: 'executor' } }, local(131_072)).CLAUDE_CODE_AUTO_COMPACT_WINDOW, '131072', 'the smaller of the two');
+  assert.equal(agentEnv({}, { team: { role: 'executor' } }, local(262_144)).CLAUDE_CODE_AUTO_COMPACT_WINDOW, '200000');
+  // Claude Code takes 100 k at least: a smaller server is left to the renewal between turns.
+  assert.equal(agentEnv({}, {}, local(65_536)).CLAUDE_CODE_AUTO_COMPACT_WINDOW, undefined);
+  // Not reached yet: nothing to go by.
+  assert.equal(agentEnv({}, {}, local(undefined)).CLAUDE_CODE_AUTO_COMPACT_WINDOW, undefined);
+});
+
+test('an Antigravity executor or researcher compacts at 150 k; the orchestrator and a thread alone keep 200 k', () => {
+  const agy = { kind: 'gemini', env: { AGY_CLI_AUTO_COMPACT_OVERRIDE: '200K' } };
+  assert.equal(agentEnv({}, { team: { role: 'executor' } }, agy).AGY_CLI_AUTO_COMPACT_OVERRIDE, TEAM_LIMITS.agyCompactAt);
+  assert.equal(agentEnv({}, { team: { role: 'researcher' } }, agy).AGY_CLI_AUTO_COMPACT_OVERRIDE, '150K');
+  assert.equal(agentEnv({}, { team: { role: 'orchestrator' } }, agy), agy.env);
+  assert.equal(agentEnv({}, {}, agy), agy.env);
+  assert.equal(agentEnv({ AGY_CLI_AUTO_COMPACT_OVERRIDE: '300K' }, { team: { role: 'executor' } }, { ...agy, env: { AGY_CLI_AUTO_COMPACT_OVERRIDE: '300K' } }).AGY_CLI_AUTO_COMPACT_OVERRIDE, '300K', "the host's own value wins");
+  // Codex and the rest: as they are.
+  const codex = { kind: 'codex', env: { CODEX_HOME: '/x' } };
+  assert.equal(agentEnv({}, { team: { role: 'executor' } }, codex), codex.env);
+});
+
+test("Claude Code counts a model call once, though it comes as one message per content block", () => {
+  const s = new ClaudeSession({ bin: 'claude', cwd: '/tmp', env: {} });
+  const calls = [];
+  s.on('context', (used, window, call) => calls.push([used, call]));
+  const usage = { input_tokens: 10, cache_read_input_tokens: 90_000, cache_creation_input_tokens: 0, output_tokens: 500 };
+  const message = (id, content) => JSON.stringify({ type: 'assistant', message: { id, usage, content } });
+  s._line(message('msg_1', [{ type: 'thinking', thinking: 'x' }]));
+  s._line(message('msg_1', [{ type: 'text', text: 'Voy a compilar.' }]));
+  s._line(message('msg_2', [{ type: 'text', text: 'Listo.' }]));
+  assert.deepEqual(calls, [[90_510, true], [90_510, false], [90_510, true]]);
+});
+
+/** Teams methods on a small stand-in host: an orchestrator and an executor with a task on the board. */
+function stand() {
+  const L = { id: 'L', title: 'Orquestador', queued: [], items: [] };
+  const E = { id: 'E', title: 'Ejecutor 1', queued: [], items: [], team: { id: 'T1', role: 'executor', name: 'Ejecutor 1' } };
+  const delivered = [];
+  const teams = Object.create(Teams.prototype);
+  teams.host = {
+    threads: new Map([['L', L], ['E', E]]), projects: () => [],
+    _rt: () => ({ isRunning: false, approvals: new Map(), backgroundTasks: [] }),
+    _append() {}, _changed() {}, _uuid: () => 'u', log() {}, _saveState() {}, _broadcastSnapshot() {}, _renewLimit: () => 400_000,
+  };
+  const team = {
+    id: 'T1', projectId: 'P', goal: 'Objetivo', status: 'active', auto: 0, held: [], findings: [],
+    milestones: [{ id: 1, text: 'Primera escena', done: false }],
+    members: [{ threadId: 'L', role: 'orchestrator', name: 'Orquestador' }, { threadId: 'E', role: 'executor', name: 'Ejecutor 1' }],
+  };
+  Object.defineProperty(teams, 'list', { value: [team] });
+  teams._deliver = (tm, m, text, from) => { delivered.push({ to: m.name, text, from }); return 'sent'; };
+  return { teams, team, delivered, L, E, lead: team.members[0], exec: team.members[1] };
+}
+
+test('a task adds up what its model calls processed: the orchestrator hears at 10 M and each time it doubles', () => {
+  const { teams, team, delivered, L, E, lead, exec } = stand();
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'implementa el arreglo de la marca de generación' });
+  assert.equal(exec.taskId, 1);
+  delivered.length = 0;
+  // 24 calls of 400 k: 9.6 M, nothing yet.
+  for (let i = 0; i < 24; i++) teams.onModelCall(E, 400_000);
+  assert.equal(delivered.length, 0);
+  teams.onModelCall(E, 400_000);
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].to, 'Orquestador');
+  assert.equal(delivered[0].from.label, 'vigilante');
+  assert.match(delivered[0].text, /la tarea T1 de Ejecutor 1 va por 10,0 M tokens en 25 llamadas al modelo \(unos 400 k por llamada/);
+  assert.match(delivered[0].text, /<relevo:urgente para="Ejecutor 1">/);
+  for (let i = 0; i < 24; i++) teams.onModelCall(E, 400_000);
+  assert.equal(delivered.length, 1, 'once until it doubles');
+  teams.onModelCall(E, 400_000);
+  assert.equal(delivered.length, 2);
+  assert.match(delivered[1].text, /va por 20,0 M tokens en 50 llamadas/);
+  // The orchestrator's own calls, and a member with no task on the board, add nothing.
+  teams.onModelCall(L, 5_000_000);
+  assert.equal(lead.spend, undefined);
+  // A new task starts from zero.
+  exec.taskId = 2;
+  teams.onModelCall(E, 1_000);
+  assert.deepEqual([exec.spend.task, exec.spend.tokens, exec.spend.calls], [2, 1_000, 1]);
+  assert.equal(TASK_SPEND_WARN, 10_000_000);
+});
+
+test('the report of a task says what it cost', () => {
+  const { teams, team, delivered, E, lead, exec } = stand();
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'construye la B y pásale las comprobaciones' });
+  delivered.length = 0;
+  for (let i = 0; i < 37; i++) teams.onModelCall(E, 41_000);
+  const report = 'ESTADO: hecho (T1)\nB construida; check_nro y banco PC PASS.';
+  teams.onTurnFinished(E, { text: report, messages: [report] });
+  const toLead = delivered.find((d) => d.to === 'Orquestador');
+  assert.ok(toLead, 'the report reaches the orchestrator');
+  assert.match(toLead.text, /\(Tarea T1: hecha, a la espera de que la compruebes y la cierres con <relevo:cerrar tarea="1">\. Ha costado 1,5 M tokens en 37 llamadas al modelo\.\)/);
+  assert.equal(exec.spend.task, 1);
+  assert.equal(tokensShort(850_000), '850 k');
+});
+
+test("the watchdog leaves alone an orchestrator that asked you for something once the work ran out", () => {
+  const delivered = [];
+  // TORRE, 9-dic: the uploader reported at 200, the orchestrator asked you to test the batch (P100) and said it
+  // waits, without a question mark; at 1,200 the watchdog woke it to say so again.
+  const L = { id: 'L', title: 'Orquestador', queued: [], items: [{ kind: 'assistant', text: 'Esperando a que el usuario pruebe la tanda.', date: 205 }] };
+  const E = { id: 'E', title: 'Ejecutor 4', queued: [], items: [{ kind: 'user', text: 'sube', date: 101 }, { kind: 'assistant', text: 'ESTADO: hecho (T9)\nSubida.', date: 200 }] };
+  const teams = Object.create(Teams.prototype);
+  teams.host = { threads: new Map([['L', L], ['E', E]]), _rt: () => ({ isRunning: false, approvals: new Map(), backgroundTasks: [] }), _append() {}, _changed() {}, _uuid: () => 'u', log() {}, _broadcastSnapshot() {} };
+  teams._attention = () => {};
+  const team = { status: 'active', auto: 0, held: [], asks: [{ id: 100, text: 'Prueba la tanda', by: 'Orquestador', at: 203, state: 'abierta' }], members: [{ threadId: 'L', role: 'orchestrator', name: 'Orquestador' }, { threadId: 'E', role: 'executor', name: 'Ejecutor 4' }] };
+  teams._deliver = (tm, m, text) => { delivered.push(text); return 'sent'; };
+  Object.defineProperty(teams, 'list', { value: [team] });
+  teams.watchIdle(205 + 1000);
+  assert.equal(delivered.length, 0, 'waiting for you, not stuck');
+  // An ask left open from before the last work doesn't keep a stopped team quiet.
+  E.items.push({ kind: 'user', text: 'otra', date: 300 }, { kind: 'assistant', text: 'ESTADO: hecho (T10)\nHecho.', date: 400 });
+  teams.watchIdle(400 + 1000);
+  assert.equal(delivered.length, 1);
+  assert.match(delivered[0], /lleva 17 min parado/);
+});

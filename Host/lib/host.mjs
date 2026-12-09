@@ -118,6 +118,12 @@ export const HOST_FEATURES = ['notifyKinds', 'hostUpdate', 'teamChores', 'steer'
  * the agent writes a handoff note and goes on in a fresh session. 0: only when it's nearly full (REFRESH.cap).
  */
 export const RENEW_DEFAULT = 400_000;
+/**
+ * What a team member's model calls may carry (see _agentEnv): where Claude Code compacts inside a turn, the longest
+ * command output it keeps (characters; Claude Code's own default is 30,000) and file read (tokens; 25,000), and
+ * where an Antigravity executor or researcher compacts (agy's spelling).
+ */
+export const TEAM_LIMITS = { compactWindow: 200_000, commandOutput: 15_000, fileRead: 12_000, agyCompactAt: '150K' };
 export const RENEW_CHOICES = [0, 100_000, 150_000, 250_000, 400_000];
 const IMAGE_UPLOAD = /\.(png|jpe?g|gif|webp)$/i;
 
@@ -1905,6 +1911,36 @@ export class Host {
     return m && m.daybreak !== undefined ? m.daybreak || null : 'daybreakBlue';
   }
 
+  /**
+   * The environment an agent runs with: its account's, plus limits on what each model call carries. Every call
+   * of a turn rereads the whole session, and Claude Code compacts only near the window it knows for the model
+   * (1M for one it doesn't, like DeepSeek's or a local server's): a team's executors went through long tasks
+   * rereading 300–500 k tokens a call, and a local server refused requests past its own window. So Claude Code
+   * compacts inside a turn at the account's server window, and in a team at 200 k at most, with a command's
+   * output and a file read kept shorter; an Antigravity executor or researcher compacts at 150 k. What the
+   * host's environment sets wins.
+   */
+  _agentEnv(t, account) {
+    const host = this.config.agentEnv ?? {};
+    const team = !!t.team;
+    const extra = {};
+    if (account.kind === 'claude' || account.kind?.startsWith('api:')) {
+      const server = account.status?.contextWindow;
+      const cap = Math.min(server > 0 ? server : Infinity, team ? TEAM_LIMITS.compactWindow : Infinity);
+      // Claude Code takes 100 k to 1M: a smaller server is left to the renewal between turns.
+      if (Number.isFinite(cap) && cap >= 100_000) extra.CLAUDE_CODE_AUTO_COMPACT_WINDOW = String(cap);
+      if (team) {
+        extra.BASH_MAX_OUTPUT_LENGTH = String(TEAM_LIMITS.commandOutput);
+        extra.CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS = String(TEAM_LIMITS.fileRead);
+      }
+    } else if (account.kind === 'gemini' && team && t.team.role !== 'orchestrator') {
+      extra.AGY_CLI_AUTO_COMPACT_OVERRIDE = TEAM_LIMITS.agyCompactAt;
+    }
+    const keys = Object.keys(extra).filter((k) => host[k] === undefined);
+    if (!keys.length) return account.env;
+    return { ...account.env, ...Object.fromEntries(keys.map((k) => [k, extra[k]])) };
+  }
+
   _agent(t) {
     let s = this.agents.get(t.id);
     if (s) return s;
@@ -1913,7 +1949,7 @@ export class Host {
     const Session = this.config.fakeAgent ? FakeSession : account.Session;
     r0.backgroundTasks = []; // a new process: nothing of the old one is still running
     s = new Session({
-      bin: account.bin, args: account.args, cwd: t.projectPath, env: account.env, model: t.model, effort: t.effort, mode: t.mode,
+      bin: account.bin, args: account.args, cwd: t.projectPath, env: this._agentEnv(t, account), model: t.model, effort: t.effort, mode: t.mode,
       resumeId: t.sessionId, agentName: account.agentName, loginHint: account.loginHint, guarded: this._guarded(t), authenticate: account.authenticate,
       cyber: () => this._cyber(t), agent: this.config.fakeAgent ? null : account.leanAgent?.() ?? null,
       fullAccessSettings: this.config.fakeAgent ? null : account.fullAccessSettings?.() ?? null,
@@ -2034,7 +2070,11 @@ export class Host {
       // up to say what came of it, and that has to be said (and reach its team) on the model that did it.
       if (!list.length && r.pendingSwitch && !r.isRunning) this._switchWhenIdle(t, SWITCH_AFTER_JOB);
     });
-    s.on('context', (used, window) => { r.context = { used, window: this._contextWindow(account, window) }; });
+    s.on('context', (used, window, call = true) => {
+      r.context = { used, window: this._contextWindow(account, window) };
+      // What a model call processed is what it cost: a team member's task adds it up.
+      if (call && t.team) { try { this.teams.onModelCall(t, used); } catch (e) { this.log(i18n.t('team: {error}', { error: e.message })); } }
+    });
     s.on('compacted', (c) => { if (r.compacting) r.compacting.ok = c?.ok !== false; });
     s.on('failure', (f) => {
       this._append(t, { id: uuid(), kind: 'error', text: f.message, accountId: account.id });
@@ -2046,6 +2086,7 @@ export class Host {
         r.limit = { accountId: account.id, message: f.message, resetsAt: f.resetsAt ?? null, isCapacity: f.kind === 'unavailable', isNoPlan: false };
         if (f.kind === 'limit') { r.limitHit = true; this._noteLimit(account, t.model, f.resetsAt); }
       }
+      if (f.kind === 'badModel') this._modelRefused(t, account);
       if (f.kind === 'sessionLost' || f.kind === 'badHistory') {
         // The CLI lost its session, or the server can't take something already in it (every later request would
         // fail the same way): a fresh one gets the thread's context instead.
@@ -2550,11 +2591,53 @@ export class Host {
     return first && first.id !== account.id ? first : null;
   }
 
-  /** A subscription and model a thread can move to now (signed in, with quota, under `maxUsed` %). */
+  /** A subscription and model a thread can move to now (signed in, offering it, with quota, under `maxUsed` %). */
   _usableTarget(accountId, model, maxUsed = 100) {
     const a = this.accountsById.get(accountId);
-    if (!a || a.def?.hidden || a.status?.loggedIn === false || this._extraSubscription(a) || this._exhausted(a, model) || this._limitedUntil(a.id, model)) return false;
+    if (!a || a.def?.hidden || a.status?.loggedIn === false || this._extraSubscription(a) || !this._offers(a, model) || this._exhausted(a, model) || this._limitedUntil(a.id, model)) return false;
     return this._used(a, model) < maxUsed;
+  }
+
+  /**
+   * Whether an account takes a model now: in the list it gave last (Codex's comes from the account itself) and
+   * not refused by it since. «default», or an account that hasn't said yet: yes. A relay plan made before the
+   * list changed named a model the account no longer has: a team's executors relayed to Codex · gpt-6.1-sol on a
+   * ChatGPT account that doesn't take it, failed every message, and went back and forth.
+   */
+  _offers(a, model) {
+    if (!model || model === 'default' || !a) return true;
+    const refused = this.refusedModels?.get(`${a.id}|${model}`);
+    if (refused && refused > now()) return false;
+    return !a.models?.length || a.models.some((m) => m.id === model);
+  }
+
+  /**
+   * The account refused the thread's model: it isn't offered for a day, the account's list is read again, and a
+   * thread an automatic relay put there goes on with the account's strongest model it takes. A model you chose
+   * stays: you're told what the account offers.
+   */
+  _modelRefused(t, account) {
+    const model = t.model || 'default';
+    if (model === 'default') return;
+    this.refusedModels ??= new Map();
+    this.refusedModels.set(`${account.id}|${model}`, now() + 86400);
+    if (!this.config.fakeAgent) this._refreshAccount(account)?.catch?.(() => {});
+    const next = this._offeredModel(account, model);
+    if (t.home && next && next !== model) {
+      this._append(t, { id: uuid(), kind: 'notice', text: i18n.t("{account} doesn't take {model}: it goes on with {next}", { account: account.name, model: this._modelName(account, model), next: this._modelName(account, next) }) });
+      this.select(t, account.id, next, false, true);
+      return;
+    }
+    const offered = (account.models ?? []).filter((m) => m.id !== 'default' && this._offers(account, m.id)).map((m) => this._modelName(account, m.id));
+    this._append(t, { id: uuid(), kind: 'notice', text: offered.length ? i18n.t("{account} doesn't take {model} with this sign-in: choose another model for this thread ({models})", { account: account.name, model: this._modelName(account, model), models: offered.join(', ') }) : i18n.t("{account} doesn't take {model} with this sign-in: choose another model for this thread", { account: account.name, model: this._modelName(account, model) }) });
+  }
+
+  /** The model a plan's target runs on `a`: its own, or, if `a` no longer takes it, `a`'s strongest that it takes. */
+  _offeredModel(a, model, tier = 'heavy') {
+    if (!a || this._offers(a, model)) return model;
+    const hidden = a.def?.hiddenModels ?? [];
+    const best = a.models.filter((m) => m.id !== 'default' && !hidden.includes(m.id) && this._offers(a, m.id)).sort((x, y) => modelScore(y, tier) - modelScore(x, tier))[0];
+    return best?.id ?? null;
   }
 
   /** The best model with quota for a role: the strongest («heavy») or a cheap, able one («light»). */
@@ -2586,7 +2669,13 @@ export class Host {
       return best ? { accountId: best.id, model: best.defaultModel } : null;
     }
     if (plan.mode === 'chain') {
-      const ok = plan.targets.filter((x) => other(x) && this._usableTarget(x.accountId, x.model));
+      // A model its account no longer takes gives way to that account's strongest: you chose the account.
+      const targets = plan.targets.map((x) => {
+        const model = this._offeredModel(this.accountsById.get(x.accountId), x.model);
+        if (!model) return null;
+        return model === x.model ? x : { accountId: x.accountId, model, gone: x.model };
+      }).filter(Boolean);
+      const ok = targets.filter((x) => other(x) && this._usableTarget(x.accountId, x.model));
       // One nearly used up is only taken when there's nothing better.
       return ok.find((x) => this._usableTarget(x.accountId, x.model, 90)) ?? ok[0] ?? null;
     }
@@ -2664,7 +2753,7 @@ export class Host {
     // Where it was: it goes back there when that quota comes back.
     t.home ??= { accountId: t.accountId, model: t.model, ...(t.effort ? { effort: t.effort } : {}) };
     const home = this.accountsById.get(t.home.accountId);
-    this._append(t, { id: uuid(), kind: 'notice', accountId: target.accountId, text: `${i18n.t('Relevo handed over automatically to {account} · {model}', { account: to?.name ?? '?', model: this._modelName(to, target.model) })}${home ? `: ${i18n.t('it will go back to {account} · {model} as soon as its quota is back', { account: home.name, model: this._modelName(home, t.home.model) })}` : ''}` });
+    this._append(t, { id: uuid(), kind: 'notice', accountId: target.accountId, text: `${i18n.t('Relevo handed over automatically to {account} · {model}', { account: to?.name ?? '?', model: this._modelName(to, target.model) })}${home ? `: ${i18n.t('it will go back to {account} · {model} as soon as its quota is back', { account: home.name, model: this._modelName(home, t.home.model) })}` : ''}${target.gone ? ` (${i18n.t('{account} no longer offers {model}, the one in its plan', { account: to?.name ?? '?', model: target.gone })})` : ''}` });
     this.select(t, target.accountId, target.model, true, true, target.effort);
   }
 

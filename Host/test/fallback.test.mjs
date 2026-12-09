@@ -22,7 +22,7 @@ function stand(accounts, extra = {}) {
     select(t, accountId, model, carryOn, auto) { selects.push({ accountId, model, auto }); t.accountId = accountId; t.model = model; },
     _clearLimitTimers() {}, ...extra,
   };
-  for (const k of ['_known', '_carriedEffort', '_outOfQuota', '_account', '_exhausted', '_used', '_usableTarget', '_extraSubscription', '_limitedUntil', '_noteLimit', '_smartTarget', '_planTarget', '_onLimit', '_preTurnSwitch', '_relayNow', '_waitForQuota', '_checkQuotaBack', '_limitAction']) h[k] = P[k];
+  for (const k of ['_known', '_carriedEffort', '_outOfQuota', '_account', '_exhausted', '_used', '_usableTarget', '_offers', '_offeredModel', '_modelRefused', '_extraSubscription', '_limitedUntil', '_noteLimit', '_smartTarget', '_planTarget', '_onLimit', '_preTurnSwitch', '_relayNow', '_waitForQuota', '_checkQuotaBack', '_limitAction']) h[k] = P[k];
   return { h, notices, selects };
 }
 const acct = (id, kind, models, percent = 10) => ({ id, kind, name: id, models: models.map((m) => ({ id: m, name: m })), defaultModel: models[0], status: { loggedIn: true, windows: [{ percent }] } });
@@ -51,6 +51,48 @@ test('a chain skips subscriptions that are nearly used up, and limits are rememb
   h._noteLimit(agy, 'claude-sonnet', nowS() + 600);
   assert.deepEqual(h._planTarget(t, plan), { accountId: 'DS', model: 'flash' }, "Antigravity's Claude is out");
   assert.ok(h._usableTarget('AG', 'gemini-3-flash'), "Antigravity's Gemini still has its own quota");
+});
+
+test("a plan's model its account no longer offers gives way to that account's strongest, and the relay says so", () => {
+  // TORRE, 9-dic: three members' plans named Codex · gpt-6.1-sol, a model the ChatGPT sign-in no longer lists.
+  const cx = acct('CX', 'codex', ['gpt-6-luna', 'gpt-5.6-terra', 'gpt-5.6-luna']);
+  const { h, notices, selects } = stand([acct('AG', 'gemini', ['gemini-4-hydrogen-medium']), cx]);
+  const t = { id: 'T', accountId: 'AG', model: 'gemini-4-hydrogen-medium', items: [], queued: [] };
+  const plan = { mode: 'chain', targets: [{ accountId: 'CX', model: 'gpt-6.1-sol' }] };
+  assert.equal(h._usableTarget('CX', 'gpt-6.1-sol'), false, 'never a model the account does not list');
+  const target = h._planTarget(t, plan);
+  assert.equal(target.accountId, 'CX');
+  assert.ok(['gpt-6-luna', 'gpt-5.6-terra', 'gpt-5.6-luna'].includes(target.model), target.model);
+  assert.equal(target.model, h._offeredModel(cx, 'gpt-6.1-sol'));
+  assert.equal(target.gone, 'gpt-6.1-sol');
+  h._rt(t).pendingRelay = target;
+  h._relayNow(t);
+  assert.deepEqual(selects.at(-1), { accountId: 'CX', model: target.model, auto: true });
+  assert.match(notices.at(-1), /CX ya no ofrece gpt-6\.1-sol, el de su plan/);
+  // A model it lists, or an account that hasn't said yet, stays as the plan says.
+  Object.assign(t, { accountId: 'AG', model: 'gemini-4-hydrogen-medium' });
+  assert.deepEqual(h._planTarget(t, { mode: 'chain', targets: [{ accountId: 'CX', model: 'gpt-5.6-luna' }] }), { accountId: 'CX', model: 'gpt-5.6-luna' });
+  cx.models = [];
+  assert.deepEqual(h._planTarget(t, plan), { accountId: 'CX', model: 'gpt-6.1-sol' });
+});
+
+test('a model the account refuses is not tried again: a relay moves on to another, one you chose tells you what there is', () => {
+  const cx = acct('CX', 'codex', ['gpt-6.1-sol', 'gpt-6-luna', 'gpt-5.6-luna']);
+  const { h, notices, selects } = stand([acct('AG', 'gemini', ['gemini-4-hydrogen-medium']), cx], { config: { fakeAgent: true } });
+  // On a relay (it has a home): the refusal moves it to the account's strongest other model, home kept.
+  const t = { id: 'T', accountId: 'CX', model: 'gpt-6.1-sol', home: { accountId: 'AG', model: 'gemini-4-hydrogen-medium' }, items: [], queued: [] };
+  h._modelRefused(t, cx);
+  assert.equal(h._offers(cx, 'gpt-6.1-sol'), false, 'refused: not offered for a day, though the list still has it');
+  assert.equal(selects.at(-1).accountId, 'CX');
+  assert.notEqual(selects.at(-1).model, 'gpt-6.1-sol');
+  assert.equal(selects.at(-1).auto, true);
+  assert.match(notices.at(-1), /CX no admite gpt-6\.1-sol: sigue con gpt-/);
+  // Your own choice: you're told, nothing moves.
+  const mine = { id: 'M', accountId: 'CX', model: 'gpt-6-luna', items: [], queued: [] };
+  const before = selects.length;
+  h._modelRefused(mine, cx);
+  assert.equal(selects.length, before);
+  assert.match(notices.at(-1), /CX no admite gpt-6-luna con esta cuenta: elige otro modelo para este hilo \(gpt-5\.6-luna\)/);
 });
 
 test("Antigravity's families run out apart: Gemini Flash is usable with Claude/GPT used up", () => {
