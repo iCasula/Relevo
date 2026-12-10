@@ -4,6 +4,22 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.96 — 2026-12-10
+
+### Added
+
+- **The orchestrator hears of a command that hangs.** A member's command that never ended (a search over a whole
+  disk, a wait for a process that wouldn't finish) held its task for 23 to 44 minutes, and the orchestrator only
+  noticed by the clock. After 10 minutes in one command with no end and no output, it now hears which command it
+  is and decides whether to stop it; once per command, not for a permission being asked
+  (`RELEVO_TOOL_STALL` changes the time).
+
+### Fixed
+
+- **An Antigravity member's steps say what they do.** agy names a command `CommandLine` (and a search `Query`, a
+  file `AbsolutePath` or `TargetFile`), so every command showed only as «run_command» and nobody could tell which
+  one had hung. Steps now show the command, the search or the file, and a command counts as one everywhere else.
+
 ## 0.7.95 — 2026-12-10
 
 ### Added
