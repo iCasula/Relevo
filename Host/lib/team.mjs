@@ -187,6 +187,13 @@ const mins = (s) => (s < 60 ? `${s} s` : `${Math.round(s / 60)} min`);
  */
 export const LEAD_STALL = Number(process.env.RELEVO_LEAD_STALL ?? 240);
 /**
+ * A member's command that has gone this long (seconds) without ending or saying anything: the orchestrator hears,
+ * once per command and with the command, to stop it or let it be (0: never). A search over a whole disk or a wait
+ * for a process that never ends held tasks for 23 to 44 minutes with nobody told; a build can take some minutes,
+ * and the orchestrator knows which one it ordered.
+ */
+export const TOOL_STALL = Number(process.env.RELEVO_TOOL_STALL ?? 600);
+/**
  * The turn of a handoff note (any agent's): once the note is written and nothing more comes for NOTE_STALL
  * seconds, Relevo closes it and renews, so messages and permissions don't wait behind a turn that has nothing left
  * to give (a model's reply that hangs after the note kept an orchestrator's turn open six minutes). One that hasn't
@@ -640,7 +647,7 @@ export class Teams {
       setTimeout(() => { for (const team of this.list) if (team.status === 'paused' && team.pausedBy === 'limit') { this._reactivate(team, i18n.t('Team reactivated: Relevo no longer pauses a team for going many messages without you')); this.host._saveState(); this.host._broadcastSnapshot(); } }, 0);
     }
     this._watch = setInterval(() => {
-      try { this.watchBackground(); this._maybeSummary(); this.sweepUnreported(); this.watchIdle(); this.watchPermits(); this.watchStalled(); this.watchAudits(); this.watchInbox(); this.watchGit(); this.watchChores(); } catch (e) { host.log?.(`team watch: ${e.message}`); }
+      try { this.watchBackground(); this._maybeSummary(); this.sweepUnreported(); this.watchIdle(); this.watchPermits(); this.watchStalled(); this.watchCommands(); this.watchAudits(); this.watchInbox(); this.watchGit(); this.watchChores(); } catch (e) { host.log?.(`team watch: ${e.message}`); }
     }, Math.max(1, Math.min(60, BG_CHECK / 2, IDLE_NUDGE / 3)) * 1000);
     this._watch.unref?.();
   }
@@ -1370,6 +1377,46 @@ export class Teams {
       this._deliver(team, lead, `Relevo ha cortado tu turno anterior: llevabas ${minutes} min sin decir ni hacer nada y ${who}. Lo que ya habías ordenado ha salido; lo que estuvieras pensando, no. Sigue ahora en corto: primero reparte lo pendiente y contesta a quien espera; las comprobaciones largas, después o a otro agente.`, { name: 'Relevo', role: 'relevo', label: 'aviso' });
       h._changed(t);
     }
+  }
+
+  /**
+   * A member whose turn has been in one command for TOOL_STALL without it ending or saying anything: the
+   * orchestrator hears, with the command, and decides (a build it ordered may take that long; a search over a
+   * whole disk doesn't). Not the orchestrator's own (LEAD_STALL), nor while a permission is asked; once per command.
+   */
+  watchCommands(nowS = Date.now() / 1000) {
+    if (!TOOL_STALL) return;
+    const h = this.host;
+    for (const team of this.list) {
+      if (team.status !== 'active') continue;
+      const lead = team.members.find((m) => m.role === 'orchestrator');
+      if (!lead) continue;
+      for (const m of team.members) {
+        if (m === lead) continue;
+        const t = h.threads.get(m.threadId);
+        if (!t) continue;
+        const r = h._rt(t);
+        if (!r.isRunning || r.approvals?.size) continue;
+        const it = this._runningTool(t);
+        if (!it || r.toolStallFor === it.id) continue;
+        if (nowS - Math.max(it.date ?? 0, r.lastOutputAt ?? 0) < TOOL_STALL) continue;
+        r.toolStallFor = it.id;
+        const minutes = Math.round((nowS - (it.date ?? nowS)) / 60);
+        const command = clip(String(it.title ?? it.text ?? '').replace(/\s+/g, ' ').trim(), 300);
+        const task = m.taskId != null ? ` en la tarea T${m.taskId}` : '';
+        h.log?.(i18n.t('team: {name} has been {minutes} min in a command that does not end', { name: m.name, minutes }));
+        this._deliver(team, lead, `Relevo: ${m.name} lleva ${minutes} min${task} en un comando que no termina ni dice nada: «${command}». Si no es algo que esperabas así de largo (una compilación, una prueba), dile con <relevo:urgente para="${m.name}"> que lo pare y siga por otro camino: con un tiempo máximo, una búsqueda acotada a su carpeta o sin esperar a ese proceso.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
+      }
+    }
+  }
+
+  /** The command a thread's turn is in now: its last tool still running, among the turn's recent items. */
+  _runningTool(thread) {
+    const r = this.host._rt(thread);
+    const items = thread.items.slice(-60);
+    const from = r.turnUserItem ? items.findIndex((i) => i.id === r.turnUserItem) + 1 : 0;
+    for (let i = items.length - 1; i >= from; i--) if (items[i].kind === 'tool' && items[i].toolState === 'running') return items[i];
+    return null;
   }
 
   /**

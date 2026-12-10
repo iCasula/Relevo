@@ -6,7 +6,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { AntigravitySession, parseModels, fixedEffort, antigravityEnv, AGY_COMPACT_AT, ensureLeanAgent, leanAgentText, LEAN_AGENT,
+import { AntigravitySession, stepTitle, parseModels, fixedEffort, antigravityEnv, AGY_COMPACT_AT, ensureLeanAgent, leanAgentText, LEAN_AGENT,
   ensureFullAccessSettings, FULL_ACCESS_SETTINGS } from '../lib/antigravity.mjs';
 
 // What agy 1.5 printed for three turns of one conversation and one after a restart (ids and text changed):
@@ -314,3 +314,23 @@ test('Antigravity compacting by itself is a notice and counts for a team task; o
   s._step({ step_index: 8, state: 'DONE', step_type: 'checkpoint' });
   assert.deepEqual(events, []);
 });
+
+test("an Antigravity step says its command, search or file: agy names them its own way (CommandLine, Query, AbsolutePath)", () => {
+  const s = new AntigravitySession({ bin: 'agy', cwd: '/', env: {}, model: 'gemini-4-hydrogen-high', mode: 'full' });
+  const started = [];
+  s.on('toolStarted', (key, name, title, input) => started.push({ name, title, input }));
+  // As agy sends it: the step running, then done.
+  const step = (state) => ({ step_index: 2, state, step_type: 'tool', tool_name: 'run_command', tool_info: { name: 'run_command', parameters: { CommandLine: 'echo hola-relevo', Cwd: '/tmp' } } });
+  s._step(step('ACTIVE'));
+  s._step(step('DONE'));
+  assert.equal(started[0].title, 'echo hola-relevo', 'the command, not «run_command»');
+  assert.equal(started[0].input.command, 'echo hola-relevo', 'it counts as a command, like any agent\'s');
+  assert.equal(started[0].input.Cwd, '/tmp', 'the rest of its parameters stay');
+  assert.equal(stepTitle({ Query: 'envSetNextLoad', SearchPath: '/opt' }), 'envSetNextLoad');
+  assert.equal(stepTitle({ AbsolutePath: '/src/main.c', StartLine: 1 }), '/src/main.c');
+  assert.equal(stepTitle({ TargetFile: 'a.c', CodeContent: 'x' }), 'a.c');
+  assert.equal(stepTitle({ command: 'make' }), 'make');
+  assert.equal(stepTitle({ Action: 'list' }), null, 'none that says it: the tool\'s name');
+  assert.equal(stepTitle(null), null);
+});
+

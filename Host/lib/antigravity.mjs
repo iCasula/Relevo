@@ -56,6 +56,18 @@ export function ensureLeanAgent(home, env = process.env) {
   }
 }
 
+/**
+ * What a step of agy's is about, from its parameters, which it names its own way: the command (CommandLine), the
+ * search (Query) or the file or folder. Null when none says it (the step then shows the tool's name). Without it a
+ * command that never ends shows only as «run_command», and nobody can tell which one it is.
+ */
+const TITLE_PARAMS = ['command', 'CommandLine', 'Query', 'query', 'AbsolutePath', 'TargetFile', 'Path', 'path', 'file_path', 'DirectoryPath', 'SearchPath', 'Url'];
+export function stepTitle(params) {
+  if (!params || typeof params !== 'object') return null;
+  for (const key of TITLE_PARAMS) if (typeof params[key] === 'string' && params[key].trim()) return params[key];
+  return null;
+}
+
 /** What agy says when it can't build an agent (a tool it no longer has, an agent it doesn't find). */
 const AGENT_REFUSED = /unknown component|failed to resolve components|unknown agent/i;
 
@@ -384,9 +396,11 @@ export class AntigravitySession extends EventEmitter {
       const info = s.tool_info ?? {};
       const name = s.tool_name ?? info.name ?? t('tool');
       const params = info.parameters ?? null;
-      const title = params?.command ?? params?.path ?? params?.file_path ?? name;
+      const title = stepTitle(params) ?? name;
       const k = this._key(index);
-      this.emit('toolStarted', k, name, String(title), params);
+      // agy names a command CommandLine: as `command` too, it shows and counts as one, like any agent's.
+      const input = params && params.command == null && typeof params.CommandLine === 'string' ? { ...params, command: params.CommandLine } : params;
+      this.emit('toolStarted', k, name, String(title), input);
       if (state === 'DONE') this.emit('toolFinished', k, true, cap(text(info.output ?? info.result ?? s.output ?? '')));
       else if (state === 'ERROR' || state === 'CANCELED') this.emit('toolFinished', k, false, info.error?.message ?? 'Error');
     } else if (s.text_delta) {

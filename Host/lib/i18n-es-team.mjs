@@ -334,6 +334,7 @@ export const ES_TEAM = {
   'team: {name} has been stopped since {time} with its task in progress': 'equipo: {name} lleva parado desde las {time} con su tarea en curso',
   'team: stopped for {minutes} min; {name} is told': 'equipo: lleva {minutes} min parado; se avisa a {name}',
   'team: task T{id} of {name} is at {tokens} tokens': 'equipo: la tarea T{id} de {name} va por {tokens} tokens',
+  'team: {name} has been {minutes} min in a command that does not end': 'equipo: {name} lleva {minutes} min en un comando que no termina',
   'team: {name} has compacted its context {n} times in task T{id}': 'equipo: {name} ha compactado su contexto {n} veces en la tarea T{id}',
   'team: {kind} from {from} → {to}: {result}': 'equipo: {kind} de {from} → {to}: {result}',
   'team: {type} → {to}: {result}': 'equipo: {type} → {to}: {result}',

@@ -101,6 +101,10 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
 - adds up what each task's model calls processed: the orchestrator hears of a task past 5 M tokens, or as soon
   as its agent compacts its context by itself twice in it (and each time either doubles), to cut it or split it,
   and a report says what its task cost;
+- tells the orchestrator, with the command, when a member has been 10 minutes in one command that neither ends
+  nor says anything (a search over a whole disk, a wait for a process that never ends), once per command, so it
+  stops it or lets a long build go on (`RELEVO_TOOL_STALL`, in seconds; 0 turns it off). An Antigravity member's
+  steps show their command, search or file, which agy names its own way;
 - lets the orchestrator start a task in a clean session (`sesion="limpia"`): no note and no summary, just the
   team's memory and the task, for work that doesn't need what the agent had in mind;
 - starts a new task light: when an executor or the researcher gets one once its last task is done, with 60 k

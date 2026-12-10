@@ -6,7 +6,7 @@
 import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Teams, TASK_SPEND_WARN, TASK_COMPACT_WARN, tokensShort } from '../lib/team.mjs';
+import { Teams, TASK_SPEND_WARN, TASK_COMPACT_WARN, TOOL_STALL, tokensShort } from '../lib/team.mjs';
 import { Host, TEAM_LIMITS } from '../lib/host.mjs';
 import { ClaudeSession, classify } from '../lib/claude.mjs';
 
@@ -194,3 +194,45 @@ test("the watchdog leaves alone an orchestrator that asked you for something onc
   assert.equal(delivered.length, 1);
   assert.match(delivered[0], /lleva 17 min parado/);
 });
+
+test("a member's command that goes 10 min without ending or saying anything: the orchestrator hears once, with the command", () => {
+  const { teams, team, delivered, L, E, lead } = stand();
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'escribe el lanzador de tandas' });
+  delivered.length = 0;
+  const rt = new Map([['L', { isRunning: true, approvals: new Map() }], ['E', { isRunning: true, approvals: new Map(), turnUserItem: 'u1', lastOutputAt: 1010 }]]);
+  teams.host._rt = (t) => rt.get(t.id);
+  E.items.push({ id: 'u1', kind: 'user', text: 'Subtarea 1 del lanzador', date: 1000 },
+    { id: 'c1', kind: 'tool', toolName: 'run_command', title: 'Get-ChildItem -Recurse V:/masseffect -Filter *.nro', toolState: 'running', date: 1010 });
+  teams.watchCommands(1010 + TOOL_STALL - 1);
+  assert.equal(delivered.length, 0, 'not yet');
+  teams.watchCommands(1010 + TOOL_STALL + 5);
+  assert.equal(delivered.length, 1);
+  assert.equal(delivered[0].to, 'Orquestador');
+  assert.equal(delivered[0].from.label, 'vigilante');
+  assert.match(delivered[0].text, /Ejecutor 1 lleva 10 min en la tarea T1 en un comando que no termina ni dice nada: «Get-ChildItem -Recurse V:\/masseffect -Filter \*\.nro»/);
+  assert.match(delivered[0].text, /<relevo:urgente para="Ejecutor 1">/);
+  teams.watchCommands(1010 + 3 * TOOL_STALL);
+  assert.equal(delivered.length, 1, 'once per command');
+  // The next command that hangs is told again.
+  E.items.at(-1).toolState = 'failed';
+  E.items.push({ id: 'c2', kind: 'tool', toolName: 'run_command', title: 'wsl -d Ubuntu -- make', toolState: 'running', date: 5000 });
+  rt.get('E').lastOutputAt = 5000;
+  teams.watchCommands(5000 + TOOL_STALL);
+  assert.equal(delivered.length, 2);
+  assert.match(delivered[1].text, /«wsl -d Ubuntu -- make»/);
+  // Not while it asks for a permission (that has a rule of its own), nor when the command said something lately.
+  E.items.push({ id: 'c3', kind: 'tool', toolName: 'run_command', title: 'git push', toolState: 'running', date: 9000 });
+  rt.get('E').approvals = new Map([['p', {}]]);
+  teams.watchCommands(9000 + 2 * TOOL_STALL);
+  rt.get('E').approvals = new Map();
+  rt.get('E').lastOutputAt = 9000 + 2 * TOOL_STALL - 10;
+  teams.watchCommands(9000 + 2 * TOOL_STALL);
+  assert.equal(delivered.length, 2);
+  // Nor the orchestrator's own commands, nor a member whose turn isn't running.
+  L.items.push({ id: 'c4', kind: 'tool', toolName: 'run_command', title: 'sleep 900', toolState: 'running', date: 1 });
+  rt.get('E').isRunning = false;
+  teams.watchCommands(9000 + 10 * TOOL_STALL);
+  assert.equal(delivered.length, 2);
+  assert.equal(TOOL_STALL, 600);
+});
+
