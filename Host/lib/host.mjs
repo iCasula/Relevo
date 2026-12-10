@@ -2076,6 +2076,8 @@ export class Host {
       if (call && t.team) { try { this.teams.onModelCall(t, used); } catch (e) { this.log(i18n.t('team: {error}', { error: e.message })); } }
     });
     s.on('compacted', (c) => { if (r.compacting) r.compacting.ok = c?.ok !== false; });
+    // It compacted by itself in the middle of its work: a team member's task counts it.
+    s.on('selfCompacted', () => { if (t.team) { try { this.teams.onSelfCompact(t); } catch (e) { this.log(i18n.t('team: {error}', { error: e.message })); } } });
     s.on('failure', (f) => {
       this._append(t, { id: uuid(), kind: 'error', text: f.message, accountId: account.id });
       if (f.kind === 'auth') {

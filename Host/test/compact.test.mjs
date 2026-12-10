@@ -151,7 +151,7 @@ test('Claude Code compacts with /compact; a compaction that didn\'t happen says 
   const sent = [];
   s.send = (text) => { sent.push(text); s.turnActive = true; };
   const events = [];
-  for (const e of ['compacted', 'notice']) s.on(e, (x) => events.push([e, x]));
+  for (const e of ['compacted', 'notice', 'selfCompacted']) s.on(e, (x) => events.push([e, x]));
   assert.equal(s.compact(), true);
   assert.deepEqual(sent, ['/compact']);
   s._line(JSON.stringify({ type: 'system', subtype: 'compact_boundary', compact_metadata: { trigger: 'manual', pre_tokens: 420000 } }));
@@ -163,9 +163,9 @@ test('Claude Code compacts with /compact; a compaction that didn\'t happen says 
   s._line(JSON.stringify({ type: 'result', subtype: 'success', result: 'Not enough messages to compact.', usage: {} }));
   assert.deepEqual(events, [['compacted', { ok: false }]]);
 
-  // By itself: the notice as before.
+  // By itself: the notice as before, and a team's task counts it.
   events.length = 0;
   s._line(JSON.stringify({ type: 'system', subtype: 'compact_boundary' }));
-  assert.deepEqual(events, [['notice', 'Claude ha compactado el contexto']]);
+  assert.deepEqual(events, [['notice', 'Claude ha compactado el contexto'], ['selfCompacted', undefined]]);
   assert.equal(new ClaudeSession({ bin: 'claude', cwd: '/', env: {}, model: 'default', mode: 'full' }).compact(), false, 'no session yet');
 });

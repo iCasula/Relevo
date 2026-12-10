@@ -344,12 +344,16 @@ export class CodexSession extends EventEmitter {
     }
   }
 
-  /** It compacted: what Relevo asked for (said once, as the turn ends), or by itself (a notice, once per turn). */
+  /**
+   * It compacted: what Relevo asked for (said once, as the turn ends), or by itself (a notice, once per turn: one
+   * compaction comes as two events, so a team's task counts it once per turn too).
+   */
   _compacted() {
     if (this.compacting) { this.compacting = false; this.compactNoted = this.turnId; this.emit('compacted', { ok: true }); return; }
     if (this.compactNoted === this.turnId) return;
     this.compactNoted = this.turnId;
     this.emit('notice', t('{agent} compacted the context', { agent: 'Codex' }));
+    this.emit('selfCompacted');
   }
 
   _turnError(err) {

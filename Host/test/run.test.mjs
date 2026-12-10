@@ -410,3 +410,125 @@ test('en= a folder of the project: a worktree no member has as its own, never on
     fs.rmSync(away, { recursive: true, force: true });
   }
 });
+
+test('a long order (pesada="sí") goes in a queue of its own: an upload never waits behind a build', async () => {
+  const { teams, team, delivered, notices, ran, passed, lead } = stand();
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'python build/build_nro.py --variants async', attrs: { pesada: 'sí' } });
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'python tools/sw2_ftp put-batch out/t9/manifest.json' });
+  await tick();
+  assert.deepEqual(ran.map((x) => x.lines[0]), ['python build/build_nro.py --variants async', 'python tools/sw2_ftp put-batch out/t9/manifest.json'], 'both at once');
+  // A second long one waits for the first; a second short one for the short one.
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'qemu-run.sh', attrs: { larga: true } });
+  assert.match(notices.at(-1), /La ejecución larga n\.º 3 espera a que acabe la larga anterior/);
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'python tools/sw2_ftp ls /switch', attrs: { pesada: 'no' } });
+  assert.match(notices.at(-1), /La ejecución n\.º 4 espera a que acabe la anterior/);
+  await tick();
+  assert.equal(ran.length, 2);
+  ran[1].end(passed(ran[1].lines));
+  await tick(); await tick();
+  assert.equal(ran.length, 3);
+  assert.equal(ran[2].lines[0], 'python tools/sw2_ftp ls /switch', 'the short queue moves while the build runs');
+  assert.match(delivered.at(-1).text, /^Ejecución n\.º 2 /);
+  ran[0].end(passed(ran[0].lines));
+  await tick(); await tick();
+  assert.equal(ran.length, 4);
+  assert.equal(ran[3].lines[0], 'qemu-run.sh');
+  assert.equal(teams._running(team), true);
+  ran[2].end(passed(ran[2].lines)); ran[3].end(passed(ran[3].lines));
+  await tick(); await tick();
+  assert.equal(teams._running(team), false);
+  assert.deepEqual(team.runsOpen, []);
+});
+
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+test('a heavy task (pesada="sí") and a long order never go at once: the long order waits for the task', async () => {
+  const { teams, team, delivered, notices, ran, E, lead } = stand();
+  teams._heavyPollMs = 5;
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'compila la B', attrs: { pesada: 'sí' } });
+  assert.equal(delivered.filter((d) => d.to === 'Ejecutor 1').length, 1, 'nothing heavy going on: it goes at once');
+  assert.deepEqual(team.heavyTasks, [1]);
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'qemu-run.sh B.nro', attrs: { pesada: 'sí' } });
+  assert.match(notices.at(-1), /La ejecución larga n\.º 1 espera a que acabe T1 de Ejecutor 1/);
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'python tools/sw2_ftp ls /switch' });
+  await wait(30);
+  assert.deepEqual(ran.map((x) => x.lines[0]), ['python tools/sw2_ftp ls /switch'], 'the short one runs; the long one waits for T1');
+  teams.onTurnFinished(E, { text: 'ESTADO: hecho (T1)\nB compilada.', messages: ['ESTADO: hecho (T1)\nB compilada.'] });
+  await wait(30);
+  assert.equal(ran.length, 2);
+  assert.equal(ran[1].lines[0], 'qemu-run.sh B.nro');
+});
+
+test('a heavy task while a long order runs is kept, the orchestrator is told, and it goes when the order ends', async () => {
+  const { teams, team, delivered, notices, ran, passed, lead } = stand();
+  teams._heavyPollMs = 5;
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'python build/build_nro.py --variants async', attrs: { pesada: 'sí' } });
+  await tick();
+  assert.equal(ran.length, 1);
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'pasa el banco PC a la B', attrs: { pesada: 'sí' } });
+  assert.equal(delivered.filter((d) => d.to === 'Ejecutor 1').length, 0, 'kept');
+  assert.equal(team.heavyWaiting.length, 1);
+  assert.match(team.notes.at(-1), /^Tu tarea pesada para Ejecutor 1 \(«pasa el banco PC a la B»\) espera a que acabe lo pesado que va antes.*no la repitas\.$/);
+  assert.match(notices.at(-1), /La tarea pesada para Ejecutor 1 espera a que acabe lo pesado que va antes/);
+  // Not an urgent one: that steps in now.
+  teams._order(team, lead, { type: 'urgente', to: 'Ejecutor 4', body: 'para el banco', attrs: { pesada: 'sí' } });
+  assert.equal(delivered.filter((d) => d.to === 'Ejecutor 4').length, 1);
+  ran[0].end(passed(ran[0].lines));
+  await wait(30);
+  const given = delivered.filter((d) => d.to === 'Ejecutor 1');
+  assert.equal(given.length, 0, 'not while the urgent heavy one of Ejecutor 4 goes on');
+  teams.onTurnFinished(teams.host.threads.get('F'), { text: 'ESTADO: hecho (T1)\nParado.', messages: ['ESTADO: hecho (T1)\nParado.'] });
+  await wait(30);
+  assert.equal(delivered.filter((d) => d.to === 'Ejecutor 1').length, 1);
+  assert.match(delivered.find((d) => d.to === 'Ejecutor 1').text, /pasa el banco PC a la B/);
+  assert.deepEqual(team.heavyWaiting, []);
+  assert.equal(teams._running(team), false);
+});
+
+test("a heavy task's check is heavy too; a member waiting isn't building; a stuck one isn't waited for forever", async () => {
+  const { teams, team, ran, passed, E, lead } = stand();
+  teams._heavyPollMs = 5;
+  teams._order(team, lead, { type: 'comprobar', to: null, body: 'python tools/gate_nro.py out/t{tarea}/B.nro --trace off' });
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'compila la B', attrs: { pesada: 'sí' } });
+  teams.onTurnFinished(E, { text: 'ESTADO: hecho (T1)\nListo.', messages: ['ESTADO: hecho (T1)\nListo.'] });
+  await tick();
+  assert.equal(ran.length, 1, 'its check runs');
+  teams._order(team, lead, { type: 'ejecutar', to: null, body: 'qemu-run.sh', attrs: { pesada: 'sí' } });
+  await wait(30);
+  assert.equal(ran.length, 1, 'the long order waits for the check');
+  ran[0].end(passed(ran[0].lines));
+  await wait(30);
+  assert.equal(ran.length, 2);
+
+  const w = stand();
+  w.teams._heavyPollMs = 5;
+  w.teams._order(w.team, w.lead, { type: 'tarea', to: 'Ejecutor 1', body: 'compila', attrs: { pesada: 'sí' } });
+  w.teams._setTask(w.exec, 'esperando');
+  w.teams._order(w.team, w.lead, { type: 'ejecutar', to: null, body: 'qemu-run.sh', attrs: { pesada: 'sí' } });
+  await wait(20);
+  assert.equal(w.ran.length, 1, 'its executor waits for an answer: nothing heavy goes on');
+
+  const s = stand();
+  s.teams._heavyPollMs = 5;
+  s.teams._heavyWaitMs = 20;
+  s.teams._order(s.team, s.lead, { type: 'tarea', to: 'Ejecutor 1', body: 'compila', attrs: { pesada: true } });
+  s.teams._order(s.team, s.lead, { type: 'ejecutar', to: null, body: 'qemu-run.sh', attrs: { pesada: 'sí' } });
+  await wait(80);
+  assert.equal(s.ran.length, 0);
+  assert.match(s.delivered.at(-1).text, /^Ejecución n\.º 1: no he ejecutado nada\. T1 de Ejecutor 1 es pesada y sigue en curso tras 0,0 s de espera/);
+});
+
+test('through a restart: a kept heavy task still goes, and an order that was waiting is told as never started', async () => {
+  const { teams, team, delivered } = stand();
+  teams._heavyPollMs = 5;
+  team.heavyWaiting = [{ id: 'k1', order: { type: 'tarea', to: 'Ejecutor 1', body: 'compila la C', attrs: { pesada: 'sí' } }, at: 1 }];
+  team.runsOpen = [{ id: 7, what: 'build C', at: 1, started: true }, { id: 8, what: 'qemu C', at: 1, started: false }];
+  teams._noteCutRuns();
+  teams._resumeHeavyWaiting();
+  assert.match(team.notes.at(-2), /^La ejecución n\.º 7 \(«build C»\) se cortó porque Relevo se reinició mientras corría/);
+  assert.match(team.notes.at(-1), /^La ejecución n\.º 8 \(«qemu C»\) no llegó a empezar: Relevo se reinició mientras esperaba su turno/);
+  await wait(40);
+  assert.equal(delivered.filter((d) => d.to === 'Ejecutor 1').length, 1);
+  assert.deepEqual(team.heavyWaiting, []);
+  assert.deepEqual(team.heavyTasks, [1]);
+});

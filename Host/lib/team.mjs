@@ -19,7 +19,7 @@ import { elideCode, clip, threadBrief } from './handoff.mjs';
 import { isReadOnlyCommand, writesSomething, shellCommand } from './codex.mjs';
 import { workDir, guardRoots } from './guard.mjs';
 import { openLedger, OPEN_STATES } from './ledger.mjs';
-import { commandLines, runMinutes, refusal, runLines, runText, checkText, sourceRefusal, RUN_MAX_LINES, RUN_MINUTES, RUN_MINUTES_MAX } from './run.mjs';
+import { commandLines, runMinutes, refusal, runLines, runText, checkText, sourceRefusal, took, RUN_MAX_LINES, RUN_MINUTES, RUN_MINUTES_MAX } from './run.mjs';
 // `t` is a thread all through this file, so the text functions go by their module's name (i18n.t, i18n.tn, i18n.tc).
 import * as i18n from './i18n.mjs';
 
@@ -40,9 +40,11 @@ export const ROLES = {
 const ROLE_WORDS = { orchestrator: ['orchestrator', 'orquestador'], executor: ['executor', 'ejecutor'], researcher: ['researcher', 'investigador'] };
 
 /** Bumped when the agents' instructions change: teams made before get them again. */
-const RULES_VERSION = 17;
+const RULES_VERSION = 18;
 /** Minutes a task's check may take (the orchestrator's <relevo:comprobar tiempo="…"> changes it). */
 const CHECK_MINUTES = 10;
+/** How long something heavy waits for the heavy thing before it (a task stuck «en curso» isn't waited for forever). */
+const HEAVY_WAIT_MAX = 120 * 60_000;
 /** How often Relevo looks at the team's branches and worktrees besides after each turn (seconds). */
 const GIT_CHECK = 300;
 /** Closed tasks with work left on their branches told one by one up to this many; past it, one line with their numbers. */
@@ -51,9 +53,16 @@ const CLOSED_LIST_MAX = 4;
 const RENEW_FOR_TASK_MIN = 60_000;
 /**
  * Tokens a member's task has processed when the orchestrator first hears of it, then each time that doubles. Every
- * model call rereads the whole session: one executor's task of 127 steps went through 25 M tokens unnoticed.
+ * model call rereads the whole session: one executor's task of 127 steps went through 25 M tokens unnoticed. A task
+ * that goes well costs well under 2 M.
  */
-export const TASK_SPEND_WARN = 10_000_000;
+export const TASK_SPEND_WARN = 5_000_000;
+/**
+ * Times a member's agent compacts its context by itself in one task when the orchestrator first hears of it, then
+ * each time that doubles: one executor read whole files and logs, compacted every four minutes and went through
+ * 10 M tokens before the warning above.
+ */
+export const TASK_COMPACT_WARN = 2;
 /** Tokens, said short for the team: «850 k», «1,5 M». */
 export const tokensShort = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.', ',')} M` : `${Math.round(n / 1000)} k`);
 /** The task a branch or worktree folder is for: t12-audio, relevo/T12, tarea-12_x → 12. */
@@ -205,6 +214,8 @@ const FENCED = /```[\s\S]*?(?:```|$)/g;
 const orderSig = (o) => `${o.type}|${o.to ?? ''}|${o.body}${o.attrs ? `|${JSON.stringify(o.attrs)}` : ''}`;
 /** The board task a pending order carries. */
 const taskIdOf = (p) => Number(p?.from?.taskId) || null;
+/** An order's yes: a bare attribute, or sí / yes / true / 1. */
+const yes = (v) => v === true || /^(s[ií]|yes|true|1)$/i.test(String(v ?? '').trim());
 /** Numbers in a body that is only numbers («12», «T12, T13»): an id list, not a comment. */
 const ONLY_IDS = /^\s*#?T?\d+(\s*[,y ]\s*#?T?\d+)*\s*$/i;
 /**
@@ -522,7 +533,7 @@ Para dar órdenes, escríbelas tal cual en tu respuesta (fuera de bloques de có
   Añade sesion="nueva" cuando la tarea no necesita lo que ese ejecutor tiene en la cabeza (otro tema, o lo anterior ya cerrado y registrado): escribe su nota de traspaso y empieza la tarea en una sesión nueva. Si tampoco le hace falta esa nota (la tarea se explica sola y lo anterior ya está en el registro, las decisiones o el código), usa sesion="limpia": empieza al momento, sin nota ni resumen, solo con la memoria del equipo y la tarea; es lo que menos cuota gasta. Cada comando de un agente vuelve a leer toda su sesión, así que una sesión de 300 k gasta mucha más cuota que una nueva; el estado del equipo te dice el tamaño de la de cada uno. Sin sesion=, si ya terminó su tarea anterior y su sesión pasa de ${RENEW_FOR_TASK_MIN / 1000} k, Relevo la compacta antes de darle la nueva (le queda un resumen de lo que hizo); con sesion="sigue" sigue tal cual, para continuar lo que tenía a medias o apoyarse en los detalles de la tarea anterior.
 ${taskEffortCap(team) !== 'off' ? `  Añade esfuerzo="bajo|medio|alto${EFFORT_ORDER.indexOf(taskEffortCap(team)) >= EFFORT_ORDER.indexOf('xhigh') ? '|muy alto' : ''}${taskEffortCap(team) === 'max' ? '|máximo' : ''}" para que el ejecutor haga esa tarea con ese razonamiento (el usuario permite hasta ${EFFORT_ES[taskEffortCap(team)]}); al terminarla vuelve al suyo (el de la lista del equipo). Más esfuerzo gasta bastante más cuota: bajo para lo mecánico (compilar, mover, renombrar, aplicar un cambio ya decidido), alto solo para diagnósticos o diseños difíciles. Sin esfuerzo=, usa el suyo.\n` : ''}${researcher ? `<relevo:investigar para="${executors[0]?.name ?? 'Ejecutor 1'}">qué averiguar y para qué</relevo:investigar>  (para= es opcional: a quién más le llega el informe)\n` : ''}<relevo:respuesta para="${executors[0]?.name ?? 'Ejecutor 1'}">respuesta a su duda o cómo desbloquearse</relevo:respuesta>
 <relevo:integrar tarea="12"/>  fusiona en la rama principal la rama de la tarea T12 y retira su rama y su worktree (lo hace Relevo, sin que tú toques git). Antes comprueba que el trabajo está bien.
-${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:ejecutar>un comando por línea</relevo:ejecutar>  los comandos mecánicos que ya sabes escribir enteros (subir o bajar por FTP, listar, comprobar un fichero, un script del proyecto) los ejecuta Relevo, sin ningún agente: no gastan cuota. Van uno tras otro en la carpeta del proyecto (con en="${executors[0]?.name ?? 'Ejecutor 1'}", en su worktree; con en=".relevo/worktrees/t12", en esa carpeta del proyecto), con ${process.platform === 'win32' ? 'PowerShell' : 'sh'}, y el primero que falla para los demás. Te llega el código de salida y las últimas líneas de cada uno, y la ruta del log entero. Hasta ${RUN_MAX_LINES} comandos y ${RUN_MINUTES} minutos por orden (tiempo="60" para más, hasta ${RUN_MINUTES_MAX}); tus órdenes de ejecutar van de una en una. Cada resultado dice en qué rama y commit estaba esa carpeta y si tenía cambios sin commit. Con commit="8ac35e8c3" (o el nombre de una rama) solo se ejecuta si la carpeta está justo en ese commit y sin cambios sin commit: úsalo al compilar o subir lo que tiene que salir de un commit concreto. Lo que el guardián de Relevo pararía (borrados, escribir fuera del proyecto) no se ejecuta: dáselo a un ejecutor. Si hay que decidir sobre la marcha o arreglar algo si falla, es una tarea, no esto.
+${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:ejecutar>un comando por línea</relevo:ejecutar>  los comandos mecánicos que ya sabes escribir enteros (subir o bajar por FTP, listar, comprobar un fichero, un script del proyecto) los ejecuta Relevo, sin ningún agente: no gastan cuota. Van uno tras otro en la carpeta del proyecto (con en="${executors[0]?.name ?? 'Ejecutor 1'}", en su worktree; con en=".relevo/worktrees/t12", en esa carpeta del proyecto), con ${process.platform === 'win32' ? 'PowerShell' : 'sh'}, y el primero que falla para los demás. Te llega el código de salida y las últimas líneas de cada uno, y la ruta del log entero. Hasta ${RUN_MAX_LINES} comandos y ${RUN_MINUTES} minutos por orden (tiempo="60" para más, hasta ${RUN_MINUTES_MAX}); tus órdenes de ejecutar van de una en una. Marca con pesada="sí" las largas (compilar, QEMU, tests que compilan): van en una cola aparte, también de una en una, y las demás (FTP, listados) no esperan detrás de ellas. Pon también pesada="sí" en cada <relevo:tarea> que compile o use QEMU: Relevo no deja que coincidan dos cosas pesadas (tareas, sus comprobaciones o ejecuciones), y la que llega segunda espera a que acabe la primera; te lo digo y no hace falta repetirla. Cada resultado dice en qué rama y commit estaba esa carpeta y si tenía cambios sin commit. Con commit="8ac35e8c3" (o el nombre de una rama) solo se ejecuta si la carpeta está justo en ese commit y sin cambios sin commit: úsalo al compilar o subir lo que tiene que salir de un commit concreto. Lo que el guardián de Relevo pararía (borrados, escribir fuera del proyecto) no se ejecuta: dáselo a un ejecutor. Si hay que decidir sobre la marcha o arreglar algo si falla, es una tarea, no esto.
 <relevo:comprobar>un comando por línea</relevo:comprobar>  la comprobación que Relevo ejecuta en la carpeta de un ejecutor cada vez que informa «hecho» de una tarea, antes de pasarte su informe: te llega con su resultado al lado, con la rama y el commit en que estaba esa carpeta, y no tienes que pedirla. {tarea} se cambia por el número de la tarea (p. ej. python tools/check.py out/t{tarea}). Con para="${executors[0]?.name ?? 'Ejecutor 1'}", solo para sus tareas; tiempo="…" en minutos (${CHECK_MINUTES} si no). En una tarea concreta, comprobar="otro comando" en su <relevo:tarea> la sustituye y comprobar="no" la salta. Para retirarla: <relevo:comprobar quitar/>.${team.check ? ` Ahora es: ${team.check.lines.join(' ; ')}${team.check.for?.length ? ` (solo para ${team.check.for.join(', ')})` : ''}.` : ''}
 <relevo:fin>resumen para el usuario</relevo:fin>  cuando el objetivo esté cumplido y revisado.
 <relevo:pedir>qué necesitas que haga el usuario y por qué, en una o dos frases</relevo:pedir>  la única forma de que al usuario le llegue un aviso: úsala para todo lo que necesites que haga él (decidir entre opciones, probar algo en su dispositivo —di qué versión y qué mirar—, darte un acceso o un archivo, desbloquear lo que el equipo no puede); una petición por etiqueta. Cada una queda numerada (P1, P2…) y fijada arriba de tu chat hasta que el usuario la responda («Sobre P7 …»), la dé por hecha o la descarte (te llega aviso), o tú la retires con <relevo:pedir quitar="7"/> cuando ya no haga falta (un NRO más nuevo sustituye la prueba, lo resolvisteis de otra forma). Lo que le pidas sin ella se pierde entre tus mensajes. No la uses para informar ni para resúmenes: lo que escribas sin ella lo lee cuando entre, sin aviso.
@@ -615,7 +626,7 @@ export class Teams {
     if (!host.config?.readOnly) this._ledgerUpgrade();
     // Decisions on disk too (a one-off command such as `pair` only reads).
     if (!host.config?.readOnly) for (const team of this.list) { this._recoverDecisions(team); this._writeDecisions(team); }
-    if (!host.config?.readOnly) this._noteCutRuns();
+    if (!host.config?.readOnly) { this._noteCutRuns(); this._resumeHeavyWaiting(); }
     // Teams paused by an older version: why, from the notice it left (the loop guard's pause ends when you write).
     for (const team of this.list) {
       if (team.status !== 'paused' || team.pausedBy !== undefined) continue;
@@ -1432,8 +1443,7 @@ export class Teams {
     const team = this.of(thread);
     const member = this.memberOf(thread);
     if (!team || !member || member.role === 'orchestrator' || member.taskId == null || !(used > 0)) return;
-    if (member.spend?.task !== member.taskId) member.spend = { task: member.taskId, tokens: 0, calls: 0, warnAt: TASK_SPEND_WARN };
-    const spend = member.spend;
+    const spend = this._spend(member);
     spend.tokens += used;
     spend.calls++;
     if (spend.tokens < spend.warnAt) return;
@@ -1442,6 +1452,34 @@ export class Teams {
     if (!lead || team.status !== 'active') return;
     this.host.log?.(i18n.t('team: task T{id} of {name} is at {tokens} tokens', { id: spend.task, name: member.name, tokens: tokensShort(spend.tokens) }));
     this._deliver(team, lead, `Relevo: la tarea T${spend.task} de ${member.name} va por ${tokensShort(spend.tokens)} tokens en ${spend.calls} llamadas al modelo (unos ${tokensShort(spend.tokens / spend.calls)} por llamada: cada paso relee toda su sesión). Si no está a punto de acabar, dile con <relevo:urgente para="${member.name}"> que cierre con lo que tenga y te informe, y reparte lo que falte en tareas más pequeñas, cada una en sesión limpia.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
+  }
+
+  /** What the member's current task has cost so far; a new task starts from zero. */
+  _spend(member) {
+    if (member.spend?.task !== member.taskId) member.spend = { task: member.taskId, tokens: 0, calls: 0, warnAt: TASK_SPEND_WARN };
+    member.spend.compactions ??= 0;
+    member.spend.compactWarnAt ??= TASK_COMPACT_WARN;
+    return member.spend;
+  }
+
+  /**
+   * A member's agent compacted its context by itself in the middle of a task (not when Relevo asked it to). Twice in
+   * one task usually means it reads whole files or logs and fills its session in a few steps: the orchestrator hears
+   * at once, whatever the task has cost so far, and again each time that doubles.
+   */
+  onSelfCompact(thread) {
+    const team = this.of(thread);
+    const member = this.memberOf(thread);
+    if (!team || !member || member.role === 'orchestrator' || member.taskId == null) return;
+    const spend = this._spend(member);
+    spend.compactions++;
+    if (spend.compactions < spend.compactWarnAt) return;
+    while (spend.compactWarnAt <= spend.compactions) spend.compactWarnAt *= 2;
+    const lead = team.members.find((m) => m.role === 'orchestrator');
+    if (!lead || team.status !== 'active') return;
+    this.host.log?.(i18n.t('team: {name} has compacted its context {n} times in task T{id}', { name: member.name, n: spend.compactions, id: spend.task }));
+    const cost = spend.calls ? ` (va por ${tokensShort(spend.tokens)} tokens en ${spend.calls} llamadas al modelo)` : '';
+    this._deliver(team, lead, `Relevo: ${member.name} ha compactado su contexto ${spend.compactions} veces en la tarea T${spend.task}${cost}. Suele ser que lee ficheros o logs enteros y llena su sesión en pocos pasos, y cada compactación le hace perder detalle y volver a leer. Si no está a punto de acabar, dile con <relevo:urgente para="${member.name}"> que lea solo por rangos y resúmenes y cierre con lo que tenga, y reparte lo que falte en tareas más pequeñas, cada una en sesión limpia.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
   }
 
   /** A turn ended in a team thread: deliver what the orchestrator ordered, or report a member's work to it. */
@@ -3548,10 +3586,12 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
 
   /**
    * The orchestrator's <relevo:ejecutar>: commands it already wrote in full, run by Relevo with no agent and no
-   * model call. Its orders go one after another (two uploads at once would fight over the console), and what came
-   * of each one goes back to it. A line the guard would hold runs nothing: that's an executor's, with its permission.
+   * model call. Its orders go one after another (two uploads at once would fight over the console), the long ones
+   * it marks (pesada="sí": a build, QEMU) in a queue of their own, so an upload never waits behind a build; and what
+   * came of each one goes back to it. A line the guard would hold runs nothing: that's an executor's, with its
+   * permission.
    */
-  runOrder(team, lead, lines, { worktree = null, minutes = RUN_MINUTES, want = null } = {}) {
+  runOrder(team, lead, lines, { worktree = null, minutes = RUN_MINUTES, want = null, heavy = false } = {}) {
     const h = this.host;
     const leadThread = h.threads.get(lead.threadId);
     const projectPath = leadThread?.projectPath ?? null;
@@ -3565,20 +3605,25 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       tell(`No he ejecutado nada: «${clip(no.line, 300)}» tendría que decidirlo ${no.userOnly ? 'el usuario' : 'alguien'} (${no.reason}). ${no.userOnly ? 'Si de verdad hace falta, pídeselo al usuario con <relevo:pedir>.' : 'Dáselo a un ejecutor en una tarea: su permiso pasará por ti como siempre.'}`);
       return null;
     }
-    const job = { id: (team.nextRun = (team.nextRun ?? 0) + 1), lines, cwd, minutes, want, at: Date.now() / 1000 };
+    const job = { id: (team.nextRun = (team.nextRun ?? 0) + 1), lines, cwd, minutes, want, heavy, at: Date.now() / 1000 };
     // Kept with the team until it ends: a run cut by a restart is told to the orchestrator when Relevo is back.
-    team.runsOpen = [...(team.runsOpen ?? []), { id: job.id, what: clip(lines.join(' ; '), 160), at: job.at }];
+    team.runsOpen = [...(team.runsOpen ?? []), { id: job.id, what: clip(lines.join(' ; '), 160), at: job.at, started: false }];
     const r = this._runsOf(team);
-    const ahead = r.orders++;
+    const lane = r.lanes[heavy ? 'heavy' : 'light'];
+    const ahead = lane.n++;
+    r.orders++;
     if (leadThread) {
-      h._append(leadThread, { id: h._uuid(), kind: 'notice', text: ahead ? i18n.t('Command run no. {id} waits for the one before', { id: job.id }) : i18n.tn(lines.length, 'Relevo is running the command of order no. {id}…', 'Relevo is running the {n} commands of order no. {id}…', { id: job.id }) });
+      const waits = heavy ? i18n.t('Long command run no. {id} waits for the long one before', { id: job.id }) : i18n.t('Command run no. {id} waits for the one before', { id: job.id });
+      const task = heavy && !ahead ? this._heavyBusy(team) : null;
+      h._append(leadThread, { id: h._uuid(), kind: 'notice', text: ahead ? waits : task ? i18n.t('Long command run no. {id} waits for T{task} of {name} to end', { id: job.id, task: task.task, name: task.owner }) : i18n.tn(lines.length, 'Relevo is running the command of order no. {id}…', 'Relevo is running the {n} commands of order no. {id}…', { id: job.id }) });
       h._changed(leadThread);
     }
     h._saveState?.();
-    r.tail = r.tail.then(() => this._runJob(team, lead, job)).catch((e) => {
+    lane.tail = lane.tail.then(() => this._runJob(team, lead, job)).catch((e) => {
       h.log?.(i18n.t('team: command run no. {id}: {error}', { id: job.id, error: e.message }));
       tell(`La ejecución n.º ${job.id} no ha podido terminar: ${clip(e.message, 400)}.`);
     }).finally(() => {
+      lane.n--;
       r.orders--;
       team.runsOpen = (team.runsOpen ?? []).filter((x) => x.id !== job.id);
       h._saveState?.();
@@ -3588,6 +3633,20 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
 
   async _runJob(team, lead, job) {
     const h = this.host;
+    // A long order waits for the heavy task going on (its executor building, its check), as long as HEAVY_WAIT_MAX.
+    if (job.heavy && this._heavyBusy(team)) {
+      const r = this._runsOf(team);
+      const ctl = new AbortController();
+      r.stop.add(ctl);
+      const end = await this._waitHeavy(team, { signal: ctl.signal }).finally(() => r.stop.delete(ctl));
+      if (end?.aborted) return;
+      if (end?.timeout) {
+        this._deliver(team, lead, `Ejecución n.º ${job.id}: no he ejecutado nada. T${end.timeout.task} de ${end.timeout.owner} es pesada y sigue en curso tras ${took(this._heavyWaitMs ?? HEAVY_WAIT_MAX)} de espera, y no junto dos cosas pesadas. Si ya no compila, ciérrala o páusala, y vuelve a pedirla.`, { name: 'Relevo', role: 'relevo', label: 'ejecución' });
+        return;
+      }
+    }
+    const open = (team.runsOpen ?? []).find((x) => x.id === job.id);
+    if (open) open.started = true;
     // The code the folder has as its turn comes (an order waiting may find it moved), with the commit it asked for.
     const src = await (this._source ?? gitops.sourceAsync)(job.cwd, job.want).catch(() => null);
     const wrong = job.want ? sourceRefusal(job.want, src, job.cwd) : null;
@@ -3610,11 +3669,20 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
   /** Commands Relevo was running when it stopped: the orchestrator reads so with its next message (nothing came back). */
   _noteCutRuns() {
     for (const team of this.list) {
-      const cut = team.runsOpen ?? [];
-      if (!cut.length) continue;
-      const one = cut.length === 1;
-      const list = cut.map((x) => `n.º ${x.id} («${x.what}»)`).join(', ');
-      team.notes = [...(team.notes ?? []), `${one ? 'La ejecución' : 'Las ejecuciones'} ${list} ${one ? 'se cortó' : 'se cortaron'} porque Relevo se reinició mientras ${one ? 'corría' : 'corrían'}: no te llegó su resultado. Mira su log en .relevo/ejecuciones antes de ${one ? 'repetirla' : 'repetirlas'}.`].slice(-6);
+      const all = team.runsOpen ?? [];
+      if (!all.length) continue;
+      const list = (xs) => xs.map((x) => `n.º ${x.id} («${x.what}»)`).join(', ');
+      // An order that ran when Relevo stopped (its log says how far it got), or one still waiting its turn.
+      const cut = all.filter((x) => x.started !== false);
+      const waiting = all.filter((x) => x.started === false);
+      if (cut.length) {
+        const one = cut.length === 1;
+        team.notes = [...(team.notes ?? []), `${one ? 'La ejecución' : 'Las ejecuciones'} ${list(cut)} ${one ? 'se cortó' : 'se cortaron'} porque Relevo se reinició mientras ${one ? 'corría' : 'corrían'}: no te llegó su resultado. Mira su log en .relevo/ejecuciones antes de ${one ? 'repetirla' : 'repetirlas'}.`].slice(-6);
+      }
+      if (waiting.length) {
+        const one = waiting.length === 1;
+        team.notes = [...(team.notes ?? []), `${one ? 'La ejecución' : 'Las ejecuciones'} ${list(waiting)} no ${one ? 'llegó' : 'llegaron'} a empezar: Relevo se reinició mientras ${one ? 'esperaba' : 'esperaban'} su turno. Vuelve a pedir${one ? 'la' : 'las'} si sigue${one ? '' : 'n'} haciendo falta.`].slice(-6);
+      }
       team.runsOpen = [];
     }
   }
@@ -3622,10 +3690,107 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
   /** What a team has running by Relevo's hand (orders and checks): the watchdog doesn't call a team waiting for them stopped. */
   _runsOf(team) {
     const all = (this._runs ??= new Map());
-    if (!all.has(team.id)) all.set(team.id, { tail: Promise.resolve(), orders: 0, checks: 0, stop: new Set() });
+    // Two queues, each one order at a time: the long orders (pesada="sí") and the rest.
+    if (!all.has(team.id)) all.set(team.id, { lanes: { light: { tail: Promise.resolve(), n: 0 }, heavy: { tail: Promise.resolve(), n: 0 } }, orders: 0, checks: 0, stop: new Set() });
     return all.get(team.id);
   }
   _running(team) { const r = this._runs?.get(team.id); return !!r && r.orders + r.checks > 0; }
+
+  /**
+   * The heavy thing going on in a team, other than `except`'s own work: a task marked pesada="sí" its executor is
+   * on (or that waits, parked, to be given to it) or that task's check. A member waiting (esperando) or blocked
+   * isn't building. → { task, owner, check } or null.
+   */
+  _heavyBusy(team, except = null) {
+    const r = this._runs?.get(team.id);
+    for (const id of team.heavyTasks ?? []) {
+      const t = this.ledger.task(team.id, id);
+      if (!t || (except && t.owner === except.name)) continue;
+      if (r?.heavyChecks?.has(id)) return { task: id, owner: t.owner, check: true };
+      const m = findMember(team, t.owner);
+      if (!m) continue;
+      const working = t.state === 'en curso' && m.taskId === id && !['esperando', 'bloqueado'].includes(m.task?.state);
+      const parked = t.state === 'pendiente' && taskIdOf(m.parked) === id;
+      if (working || parked) return { task: id, owner: t.owner, check: false };
+    }
+    return null;
+  }
+
+  /** Something heavy going on or waiting its turn, for a heavy task about to go to `to`. */
+  _heavyQueueBusy(team, to) {
+    return (this._runs?.get(team.id)?.lanes.heavy.n ?? 0) > 0 || !!this._heavyBusy(team, to);
+  }
+
+  /** Waits until nothing heavy goes on (but `except`'s own). → null, { aborted }, or { timeout: what went on }. */
+  async _waitHeavy(team, { signal = null, except = null } = {}) {
+    const until = Date.now() + (this._heavyWaitMs ?? HEAVY_WAIT_MAX);
+    for (;;) {
+      const busy = this._heavyBusy(team, except);
+      if (!busy) return null;
+      if (signal?.aborted) return { aborted: true };
+      if (Date.now() >= until) return { timeout: busy };
+      await this._sleep(this._heavyPollMs ?? 15_000, signal);
+    }
+  }
+
+  _sleep(ms, signal = null) {
+    return new Promise((res) => {
+      const t = setTimeout(res, ms);
+      t.unref?.();
+      signal?.addEventListener('abort', () => { clearTimeout(t); res(); }, { once: true });
+    });
+  }
+
+  /**
+   * A heavy task while something heavy goes on: kept with the team (through a restart too) and given, as the
+   * orchestrator wrote it, once that ends. It's told with its next message, without a turn of its own.
+   */
+  _deferHeavy(team, lead, to, o) {
+    const h = this.host;
+    const busy = this._heavyBusy(team, to);
+    const why = busy ? `T${busy.task} de ${busy.owner}${busy.check ? ' (su comprobación)' : ''}` : 'lo pesado que va antes (una ejecución larga u otra tarea pesada)';
+    const entry = { id: h._uuid(), order: { type: o.type, to: to.name, body: o.body, attrs: o.attrs ?? {} }, at: Date.now() / 1000 };
+    team.heavyWaiting = [...(team.heavyWaiting ?? []), entry];
+    team.notes = [...(team.notes ?? []), `Tu tarea pesada para ${to.name} («${clip(o.body.replace(/\s+/g, ' '), 120)}») espera a que acabe ${why}: dos cosas pesadas no van a la vez. Se la doy en cuanto termine; no la repitas.`].slice(-6);
+    const lt = h.threads.get(lead.threadId);
+    if (lt) {
+      h._append(lt, { id: h._uuid(), kind: 'notice', text: busy ? i18n.t('The heavy task for {name} waits for T{task} of {owner} to end', { name: to.name, task: busy.task, owner: busy.owner }) : i18n.t('The heavy task for {name} waits for the heavy work before it', { name: to.name }) });
+      h._changed(lt);
+    }
+    h._saveState?.();
+    this._queueHeavyTask(team, entry);
+  }
+
+  /** A kept heavy task, in the long orders' queue: when its turn comes and nothing heavy goes on, it's given. */
+  _queueHeavyTask(team, entry, delay = 0) {
+    const h = this.host;
+    const r = this._runsOf(team);
+    const lane = r.lanes.heavy;
+    lane.n++;
+    r.orders++;
+    const ctl = new AbortController();
+    r.stop.add(ctl);
+    lane.tail = lane.tail.then(async () => {
+      if (delay) await this._sleep(delay, ctl.signal);
+      const to = findMember(team, entry.order.to);
+      const end = ctl.signal.aborted ? { aborted: true } : await this._waitHeavy(team, { signal: ctl.signal, except: to });
+      if (end?.aborted) return;
+      team.heavyWaiting = (team.heavyWaiting ?? []).filter((x) => x.id !== entry.id);
+      const lead = team.members.find((m) => m.role === 'orchestrator');
+      if (!lead || !to) return;
+      if (end?.timeout) {
+        this._deliver(team, lead, `No he dado a ${to.name} tu tarea pesada («${clip(entry.order.body.replace(/\s+/g, ' '), 120)}»): T${end.timeout.task} de ${end.timeout.owner} es pesada y sigue en curso tras ${took(this._heavyWaitMs ?? HEAVY_WAIT_MAX)} de espera. Si ya no compila, ciérrala o páusala, y vuelve a darla.`, { name: 'Relevo', role: 'relevo', label: 'aviso' });
+        return;
+      }
+      this._order(team, lead, { ...entry.order, heavyGo: true });
+    }).catch((e) => h.log?.(i18n.t('team: heavy task for {name}: {error}', { name: entry.order.to, error: e.message })))
+      .finally(() => { lane.n--; r.orders--; r.stop.delete(ctl); h._saveState?.(); });
+  }
+
+  /** Heavy tasks kept when Relevo stopped: back in the queue, a moment after it starts. */
+  _resumeHeavyWaiting() {
+    for (const team of this.list) for (const entry of team.heavyWaiting ?? []) this._queueHeavyTask(team, entry, this._heavyPollMs ?? 15_000);
+  }
 
   /** Stops what Relevo is running for a team (or for all of them). */
   stopRuns(team = null) {
@@ -3670,13 +3835,16 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     const ctl = new AbortController();
     r.checks++;
     r.stop.add(ctl);
+    // A heavy task's check (a gate on QEMU) is heavy too: what waits for the task waits for it.
+    const heavy = (team.heavyTasks ?? []).includes(taskId);
+    if (heavy) (r.heavyChecks ??= new Set()).add(taskId);
     try {
       // What it checks over: the branch and commit its executor left, and whether it committed its work.
       const src = await (this._source ?? gitops.sourceAsync)(cwd).catch(() => null);
       const res = await (this._runner ?? runLines)(lines, { cwd, env: this._runEnv(), minutes: check.minutes, logFile, signal: ctl.signal });
       this.host.log?.(i18n.t('team: check of T{id}: {result}', { id: taskId, result: res.failed === null && !res.timedOut ? 'ok' : 'failed' }));
       return checkText(taskId, res, logFile, worktree ? cwd : null, src);
-    } finally { r.checks--; r.stop.delete(ctl); }
+    } finally { r.checks--; r.stop.delete(ctl); if (heavy) r.heavyChecks.delete(taskId); }
   }
 
   /**
@@ -3729,9 +3897,14 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         const to = o.to ? findMember(team, o.to) : executors.length === 1 ? executors[0] : null;
         if (!to || to.role === 'orchestrator') { complain(`No sé a quién va la tarea${o.to ? ` «${o.to}»` : ''}: pon para="…". El equipo: ${team.members.map((m) => m.name).join(', ')}.`); return; }
         if (!o.body) return;
+        // pesada="sí": it builds, runs QEMU or tests that compile. One heavy thing at a time, so while another goes on
+        // (a long order of ejecutar, another member's heavy task or its check) it waits, kept, and goes after.
+        const heavy = yes(o.attrs?.pesada ?? o.attrs?.larga);
+        if (heavy && !o.heavyGo && o.type !== 'urgente' && this._heavyQueueBusy(team, to)) { this._deferHeavy(team, lead, to, o); return; }
         // Answers saved because it hadn't asked anything go with its next task.
         const notes = to.stash?.length ? `(Notas anteriores del ${lead.name}: ${to.stash.join(' · ')})\n\n` : '';
         const task = this._newTask(team, lead, to, o);
+        if (heavy) team.heavyTasks = [...(team.heavyTasks ?? []), task.id].slice(-50);
         // comprobar="…": this task's own check when it's done (comprobar="no": none), instead of the team's.
         const own = o.attrs?.comprobar;
         if (own != null && own !== true) team.taskChecks = Object.fromEntries([...Object.entries(team.taskChecks ?? {}), [task.id, String(own)]].slice(-50));
@@ -3878,7 +4051,9 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         // commit="8ac35e8c3" (or a branch): only over exactly that code, checked when its turn to run comes.
         const want = o.attrs?.commit ?? o.attrs?.rama ?? null;
         if (want != null && (want === true || !/^[A-Za-z0-9][\w./-]{0,199}$/.test(String(want).trim()))) { complain('No he ejecutado nada: en commit="…" va un commit (8ac35e8c3) o el nombre de una rama, sin espacios.'); return; }
-        this.runOrder(team, lead, lines, { worktree, minutes: runMinutes(o.attrs?.tiempo ?? o.attrs?.minutos), want: want == null ? null : String(want).trim() });
+        // pesada="sí" (or larga): a long order, in the queue of its own.
+        const heavy = yes(o.attrs?.pesada ?? o.attrs?.larga);
+        this.runOrder(team, lead, lines, { worktree, minutes: runMinutes(o.attrs?.tiempo ?? o.attrs?.minutos), want: want == null ? null : String(want).trim(), heavy });
         return;
       }
       case 'comprobar': {

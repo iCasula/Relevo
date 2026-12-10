@@ -4,6 +4,27 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- **An upload doesn't wait behind a build.** A team's command runs went one at a time, so an FTP upload the
+  orchestrator ordered waited for a build of 20 minutes to end. An order marked `pesada="sí"` (a build, QEMU,
+  tests that compile) now goes in a queue of its own, also one at a time, and the rest run beside it.
+- **Relevo knows which tasks are heavy, and heavy work goes one thing at a time.** The orchestrator marks a task
+  `pesada="sí"` too: a long order waits while an executor builds or its task's check runs, and a heavy task given
+  while something heavy goes on is kept, through a restart too, and handed over when that ends, with the
+  orchestrator told in its next message. A task still in progress after two hours isn't waited for: the orchestrator
+  hears why, and an executor that's waiting or blocked isn't counted as building. After a restart, an order that
+  never got to start is told apart from one that was cut while it ran.
+
+### Changed
+
+- **The orchestrator hears sooner of a task that runs away.** It heard of a task past 10 M tokens; one executor
+  read whole files and logs, compacted its context every four minutes and got there in half an hour. It now hears
+  past 5 M tokens, and as soon as a member's agent compacts its context by itself twice in one task (Antigravity,
+  Claude Code or Codex), with what the task has cost so far, and again each time either doubles.
+
 ## 0.7.94 — 2026-12-09
 
 ### Added

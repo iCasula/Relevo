@@ -302,3 +302,15 @@ process.stdin.on('end', () => {
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+
+test('Antigravity compacting by itself is a notice and counts for a team task; one Relevo asked for is neither', () => {
+  const s = new AntigravitySession({ bin: 'agy', cwd: '/', env: {}, model: 'gemini-4-hydrogen-high', mode: 'full' });
+  const events = [];
+  for (const e of ['notice', 'selfCompacted']) s.on(e, (x) => events.push([e, x]));
+  s._step({ step_index: 7, state: 'DONE', step_type: 'checkpoint' });
+  assert.deepEqual(events, [['notice', 'Antigravity ha compactado el contexto'], ['selfCompacted', undefined]]);
+  events.length = 0;
+  s.compacting = true;
+  s._step({ step_index: 8, state: 'DONE', step_type: 'checkpoint' });
+  assert.deepEqual(events, []);
+});

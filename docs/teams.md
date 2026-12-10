@@ -44,7 +44,7 @@ language the apps are shown in:
 
 | Tag | Meaning |
 |---|---|
-| `<relevo:tarea para="…">` | Give a task to an executor (optionally in a fresh session after its handoff note, `sesion="nueva"`, a clean one at once, `sesion="limpia"`, or the same session as it is, `sesion="sigue"`; or with a reasoning level) |
+| `<relevo:tarea para="…">` | Give a task to an executor (optionally in a fresh session after its handoff note, `sesion="nueva"`, a clean one at once, `sesion="limpia"`, or the same session as it is, `sesion="sigue"`; or with a reasoning level; `pesada="sí"` for one that builds or runs QEMU) |
 | `<relevo:urgente para="…">` | Interrupt what an agent is doing |
 | `<relevo:investigar>` | Ask the researcher |
 | `<relevo:pregunta>` / `<relevo:respuesta para="…">` | A question to the orchestrator, and its answer |
@@ -98,8 +98,9 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
   15,000 characters and a file read to 12,000 tokens; an Antigravity executor or researcher compacts at 150 k, the
   orchestrator at 200 k. The host's environment changes any of them (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`,
   `BASH_MAX_OUTPUT_LENGTH`, `CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS`, `AGY_CLI_AUTO_COMPACT_OVERRIDE`);
-- adds up what each task's model calls processed: the orchestrator hears of a task past 10 M tokens (and each
-  time that doubles), to cut it or split it, and a report says what its task cost;
+- adds up what each task's model calls processed: the orchestrator hears of a task past 5 M tokens, or as soon
+  as its agent compacts its context by itself twice in it (and each time either doubles), to cut it or split it,
+  and a report says what its task cost;
 - lets the orchestrator start a task in a clean session (`sesion="limpia"`): no note and no summary, just the
   team's memory and the task, for work that doesn't need what the agent had in mind;
 - starts a new task light: when an executor or the researcher gets one once its last task is done, with 60 k
@@ -116,7 +117,13 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
   not committed. With
   `commit="…"` (a commit or a branch) nothing runs unless the folder is at exactly that commit with nothing
   changed over it, checked when the order's turn comes: a build or an upload can't go out of another tree.
-  At most 12 commands and 20 minutes per order (`tiempo="…"`, up to 120), one order at a time. A line the guard
+  At most 12 commands and 20 minutes per order (`tiempo="…"`, up to 120), one order at a time; the long ones the
+  orchestrator marks (`pesada="sí"`: a build, QEMU) go one at a time in a queue of their own, so an upload never
+  waits behind a build. Tasks can be marked heavy too, and Relevo keeps heavy work to one thing at a time: a long
+  order waits while an executor is on a heavy task or its check runs, and a heavy task given while something heavy
+  goes on is kept (through a restart too) and handed over when that ends; the orchestrator is told, without a turn
+  of its own. A heavy task that stays in progress past two hours (or an executor that's waiting or blocked) isn't
+  waited for. A line the guard
   would hold runs nothing: that goes to an executor, whose permission passes through the orchestrator as always.
   An agent that only copies commands rereads its whole session for each one;
 - checks a task when its executor reports it done, if the orchestrator set a check (`<relevo:comprobar>`, with

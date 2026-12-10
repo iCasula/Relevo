@@ -379,7 +379,7 @@ export class AntigravitySession extends EventEmitter {
     } else if (s.step_type === 'checkpoint') {
       // agy compacted the conversation (its /compact, or by itself past AGY_COMPACT_AT): the size it had is gone,
       // and the next model call says the new one.
-      if (state === 'DONE' && !this.compacting) this.emit('notice', t('{agent} compacted the context', { agent: 'Antigravity' }));
+      if (state === 'DONE' && !this.compacting) { this.emit('notice', t('{agent} compacted the context', { agent: 'Antigravity' })); this.emit('selfCompacted'); }
     } else if (s.step_type === 'tool') {
       const info = s.tool_info ?? {};
       const name = s.tool_name ?? info.name ?? t('tool');

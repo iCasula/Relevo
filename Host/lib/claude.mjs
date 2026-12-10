@@ -259,7 +259,7 @@ export class ClaudeSession extends EventEmitter {
         } else if (o.subtype === 'api_retry') this.emit('status', t('Retrying the API call…'));
         else if (o.subtype === 'compact_boundary') {
           if (this.compacting) { this.compacting = false; this.emit('compacted', { ok: true }); }
-          else this.emit('notice', t('{agent} compacted the context', { agent: 'Claude' }));
+          else { this.emit('notice', t('{agent} compacted the context', { agent: 'Claude' })); this.emit('selfCompacted'); }
         }
         break;
       case 'stream_event': {
