@@ -4,6 +4,14 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.98 — 2026-12-11
+
+### Fixed
+
+- **A long message you opened folds again.** A message from Relevo or another agent (a run's result, a report)
+  folded again only from a small arrow at the far end of its header, out of sight once you had read down a long
+  one. Its whole header folds it now, and so does «Plegar» at its end, which brings the header back into view.
+
 ## 0.7.97 — 2026-12-11
 
 ### Added
