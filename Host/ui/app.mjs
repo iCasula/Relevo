@@ -862,8 +862,11 @@ function agentRowHTML(hostId, it, who, outgoing) {
   const long = it.text.length > 220 || it.text.split('\n').length > 3;
   const chev = long ? `<button class="from-chev" data-toggle-item="${esc(it.id)}" title="${open ? t('Collapse') : t('Expand')}">${icon(open ? 'chevron.down' : 'chevron.right', { size: 9 })}</button>` : '';
   const body = long && !open ? `<button class="from-fold" data-toggle-item="${esc(it.id)}" title="${t('Expand')}"><span>${esc(folded(it.text))}</span></button>` : replyHTML(it.text, it.id, teamRoles(hostId), it.refs, teamNow(hostId));
+  // Open, a long one folds again from its whole header or from the end, where reading it leaves you.
+  const unfold = long && open ? `<button class="from-unfold" data-toggle-item="${esc(it.id)}" data-back-to-head>${icon('chevron.up', { size: 9 })}${t('Collapse')}</button>` : '';
+  const head = long ? `class="from-head toggles" data-toggle-item="${esc(it.id)}" title="${open ? t('Collapse') : t('Expand')}"` : 'class="from-head"';
   const name = outgoing ? `<span class="to-label">${t('To')}</span><b>${esc(who.name)}</b>` : `<b>${esc(who.name)}</b>`;
-  return `<div class="from-row${outgoing ? ' to-row' : ''} r-${esc(who.role)}"><div class="from-head">${icon(outgoing ? 'arrow.up.right.square' : role.icon, { size: 11 })}${name}${who.label ? `<span>· ${esc(messageLabel(who.label))}</span>` : ''}${timeHTML(it.date)}${who.threadId ? `<button class="btn link small" data-team-go="${esc(who.threadId)}">${t('View thread')}</button>` : ''}${chev}</div>${body}</div>`;
+  return `<div class="from-row${outgoing ? ' to-row' : ''} r-${esc(who.role)}"><div ${head}>${icon(outgoing ? 'arrow.up.right.square' : role.icon, { size: 11 })}${name}${who.label ? `<span>· ${esc(messageLabel(who.label))}</span>` : ''}${timeHTML(it.date)}${who.threadId ? `<button class="btn link small" data-team-go="${esc(who.threadId)}">${t('View thread')}</button>` : ''}${chev}</div>${body}${unfold}</div>`;
 }
 
 /** Messages from before Relevo marked reports: an executor's «ESTADO: …» or a researcher's «Conclusión: …». */
@@ -1453,8 +1456,10 @@ const commands = {
 };
 
 document.addEventListener('click', (e) => {
-  const el = e.target.closest('button, [data-menu]');
+  const el = e.target.closest('button, [data-menu], .from-head[data-toggle-item]');
   if (!el || el.disabled) return;
+  // A click that ends a text selection in a message's header doesn't fold it.
+  if (!el.matches('button') && el.matches('.from-head') && String(getSelection()).trim()) return;
   const d = el.dataset;
   const { hostId, threadId, thread } = current();
   if (d.menu) { menubarMenu(d.menu, el); return; }
@@ -1473,6 +1478,8 @@ document.addEventListener('click', (e) => {
     if (!app.expandedItems.delete(d.toggleItem)) app.expandedItems.add(d.toggleItem);
     T.stick = false;
     renderTranscript();
+    // Folded from its end, the message's header comes back into view instead of whatever was below it.
+    if ('backToHead' in d) document.querySelector(`.from-head[data-toggle-item="${CSS.escape(d.toggleItem)}"]`)?.scrollIntoView({ block: 'nearest' });
     return;
   }
   if (d.teamGo) { select(hostId, d.teamGo); return; }

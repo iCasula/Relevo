@@ -671,7 +671,11 @@ details.audit summary { cursor: pointer; padding: 2px 0 6px; }
 .order-ref > div { display: flex; gap: 6px; align-items: baseline; }
 .order-ref b { flex: none; font-weight: 600; color: var(--tertiary); font-variant-numeric: tabular-nums; }
 .order-ref span { min-width: 0; overflow-wrap: anywhere; }
-.from-chev { background: none; border: 0; padding: 2px 4px; color: var(--tertiary); margin-left: auto; cursor: pointer; }
+.from-chev { background: none; border: 0; padding: 3px 6px; border-radius: 5px; color: var(--secondary); margin-left: auto; cursor: pointer; }
+.from-row .from-head.toggles { cursor: pointer; }
+.from-row .from-head.toggles:hover .from-chev { color: var(--text); background: var(--fill-tertiary); }
+.from-unfold { display: inline-flex; align-items: center; gap: 4px; margin-top: 6px; background: none; border: 0; padding: 3px 8px 3px 6px; border-radius: 5px; font-size: 12px; color: var(--secondary); cursor: pointer; }
+.from-unfold:hover { color: var(--text); background: var(--fill-tertiary); }
 .from-fold { display: block; width: 100%; background: none; border: 0; padding: 0; text-align: left; cursor: pointer; }
 .from-fold span { font-size: 13px; line-height: 1.4; color: var(--secondary); white-space: pre-line; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
 
