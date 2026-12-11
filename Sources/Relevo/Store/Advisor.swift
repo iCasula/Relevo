@@ -364,6 +364,13 @@ final class Suggester {
         suggestion = nil
     }
 
+    /// «Relevo suggests» was turned off: the card goes now; the selection stays as it is.
+    func turnedOff() {
+        work?.cancel()
+        suggestion = nil
+        autoApplied = false
+    }
+
     func dismiss() {
         dismissed = true
         suggestion = nil

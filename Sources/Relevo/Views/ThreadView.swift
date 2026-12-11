@@ -469,6 +469,9 @@ struct SuggestionBar: View {
                         .keyboardShortcut("u", modifiers: [.command, .shift])
                         .help("Use this subscription, model and reasoning (⇧⌘U)")
                 }
+                Button("Turn off") { store.setSuggestMode(.off) }
+                    .controlSize(.small)
+                    .help("Stop suggesting a model as you type, in every thread. Settings › Relevo suggests turns it back on.")
                 Button {
                     suggester.dismiss()
                 } label: {

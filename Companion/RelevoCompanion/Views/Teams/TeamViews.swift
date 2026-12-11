@@ -219,8 +219,11 @@ struct TeamSheet: View {
     let client: CompanionClient
     let open: (UUID) -> Void
     @Environment(\.dismiss) private var dismiss
+    @State private var editing = false
 
     private var team: RemoteTeam? { client.snapshot?.hostTeams?.first { $0.id == teamId } }
+    /// Relevo hosts with teams take `updateTeam` (the Mac app has none).
+    private var canEdit: Bool { client.snapshot?.hostFeatures?.contains("teams") == true }
 
     var body: some View {
         NavigationStack {
@@ -249,7 +252,11 @@ struct TeamSheet: View {
                             if let total = TeamSpend.total(team) { Text("\(total) today").textCase(nil) }
                         }
                     } footer: {
-                        Text("Change names, models or the plan for when the quota runs out from Relevo on the computer.")
+                        if canEdit {
+                            Text("Edit changes names, models, reasoning, instructions and who is in the team. The plan for when the quota runs out, the auditor and the periodic tasks, from Relevo on the computer.")
+                        } else {
+                            Text("Change names, models or the plan for when the quota runs out from Relevo on the computer.")
+                        }
                     }
                     if let held = team.heldList, !held.isEmpty {
                         HeldSection(team: team, held: held, client: client)
@@ -281,7 +288,16 @@ struct TeamSheet: View {
             .navigationTitle("Team")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
+                if canEdit, team != nil {
+                    ToolbarItem(placement: .topBarLeading) {
+                        Button("Edit") { editing = true }
+                            .disabled(!client.isConnected)
+                    }
+                }
                 ToolbarItem(placement: .confirmationAction) { Button("Done") { dismiss() } }
+            }
+            .sheet(isPresented: $editing) {
+                if let team { TeamEditorView(team: team, client: client) }
             }
         }
     }

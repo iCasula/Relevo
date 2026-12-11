@@ -71,7 +71,8 @@ language the apps are shown in:
 - **A log** of what was done and verified, with full-text search, so the history doesn't have to live in
   anyone's context.
 - **Requests to you**, numbered and pinned at the top of the orchestrator's chat on the desktop and the iPhone
-  until you answer or dismiss them.
+  until you answer or dismiss them. On the desktop they fold to one line with the newest, and stay folded until a
+  new one comes.
 - **Branches and worktrees**, tied to their tasks. When a task closes Relevo retires them if everything is
   integrated, and says so if work is left behind.
 

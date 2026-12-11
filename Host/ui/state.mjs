@@ -122,6 +122,16 @@ export function applyPatch(thread, patch) {
   return next;
 }
 
+/**
+ * A project's threads as the lists show them: those you never placed by dragging (new ones) first, newest first,
+ * then the ones you placed, in your order (hosts with «threadOrder»; others send no order: newest first).
+ */
+export function sortThreads(threads) {
+  const fresh = threads.filter((t) => t.order == null).sort((a, b) => b.updatedAt - a.updatedAt);
+  const placed = threads.filter((t) => t.order != null).sort((a, b) => a.order - b.order || b.updatedAt - a.updatedAt);
+  return [...fresh, ...placed];
+}
+
 /** Client messages (desktop → host), shaped as the host decodes them. */
 export const Client = {
   // `snapshotPatch`: after the first snapshot the host may send only what changed (see diffSnapshot).

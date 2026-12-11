@@ -112,7 +112,7 @@ export function notifyGroup(kind) {
 }
 
 export const HOST_FEATURES = ['notifyKinds', 'hostUpdate', 'teamChores', 'steer', 'renewIdle', 'askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'grok', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
-  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks', 'sendAck', 'editQueued', 'cleanSession', 'hideItems'];
+  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks', 'sendAck', 'editQueued', 'cleanSession', 'hideItems', 'threadOrder'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
  * the agent writes a handoff note and goes on in a fresh session. 0: only when it's nearly full (REFRESH.cap).
@@ -612,6 +612,7 @@ export class Host {
       case 'deleteThread': if (t) run(() => this.deleteThread(t)); break;
       case 'setThreadHidden': if (t) run(() => this.setThreadHidden(t, a.hidden !== false)); else fail(new Error(i18n.t('Unknown thread'))); break;
       case 'setProjectHidden': run(() => this.setProjectHidden(String(a.projectId).toUpperCase(), a.hidden !== false)); break;
+      case 'reorderThreads': run(() => this.orderThreads(String(a.projectId ?? '').toUpperCase(), a.threadIds)); break;
       case 'regenerateTitle': if (t) run(() => this._aiTitle(t, true)); break;
       case 'loadOlder': if (t) run(() => {
         const have = Math.max(0, Number(a.have) || 0);
@@ -755,6 +756,28 @@ export class Host {
     return {};
   }
 
+  /**
+   * The order you gave a project's threads by dragging them in a list, from the top. A thread you never placed
+   * (a new one) goes above them, newest first; one left out of `ids` (hidden, so not in that list) goes after
+   * them, as it was. An empty list puts the project back in order of activity.
+   */
+  orderThreads(projectId, ids) {
+    const mine = [...this.threads.values()].filter((t) => t.projectId === projectId);
+    if (!mine.length && !this.projects().some((x) => x.id === projectId)) throw new Error(i18n.t('Unknown project'));
+    const wanted = [...new Set((Array.isArray(ids) ? ids : []).map((x) => String(x).toUpperCase()))];
+    const placed = wanted.map((id) => mine.find((t) => t.id === id)).filter(Boolean);
+    const before = JSON.stringify(mine.map((t) => [t.id, t.order]));
+    if (!placed.length) for (const t of mine) delete t.order;
+    else {
+      const rest = mine.filter((t) => !placed.includes(t) && t.order != null).sort((a, b) => a.order - b.order);
+      [...placed, ...rest].forEach((t, i) => { t.order = i; });
+    }
+    if (JSON.stringify(mine.map((t) => [t.id, t.order])) === before) return {};
+    this._saveState();
+    this._broadcastSnapshot();
+    return {};
+  }
+
   /** Hides a thread in the apps' lists, or shows it again; it keeps working, and keeps its place. */
   setThreadHidden(t, hidden) {
     if (!!t.hidden === hidden) return {};
@@ -805,6 +828,10 @@ export class Host {
       next.cliPaths = paths;
     }
     this.state.settings = next;
+    // Turned off from a suggestion's card: the cards go now, in every thread, not at the next keystroke.
+    if (!this.settings.suggest || this.settings.suggestMode === 'off') {
+      for (const r of this.runtime.values()) { clearTimeout(r.suggestTimer); r.suggestion = null; r.suggestionUndo = null; }
+    }
     if (changes.cliPaths) { this._rescanCLIs(true); this.refreshUsage(); }
     this._projectsChanged();
     for (const t of this.threads.values()) if (this.peers.size) this._schedulePatch(t);
@@ -2936,7 +2963,7 @@ export class Host {
           needsApproval: r.approvals.size > 0, accountId: t.accountId, preview: last?.text?.slice(0, 160) ?? null, isWaiting: !!r.backgroundTasks?.length,
           context: r.context ?? undefined, sessionTokens: r.sessionTokens || undefined,
           worktree: t.worktree ? t.worktree.branch : null, team: t.team ?? null, attention: t.attention ?? null,
-          hidden: t.hidden || undefined,
+          hidden: t.hidden || undefined, order: t.order ?? undefined,
         });
       });
     const settings = this.settings;

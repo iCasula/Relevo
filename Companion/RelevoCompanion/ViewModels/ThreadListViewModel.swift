@@ -75,18 +75,57 @@ final class ThreadListViewModel {
             }
             // A project without threads isn't listed (you start one there from “New thread in…”).
             if threads.isEmpty { return nil }
-            // A team's threads go together under the team, most recently active team first.
+            // Newest first, unless you dragged them into your own order (see `sortedForList`).
+            let ordered = threads.sortedForList()
+            let place = Dictionary(uniqueKeysWithValues: ordered.enumerated().map { ($1.id, $0) })
+            // A team's threads go together under the team, the team where its first one would be.
             let teams = (snapshot.hostTeams ?? []).filter { $0.projectId == project.id }.compactMap { team -> TeamSection? in
                 let members = team.members.compactMap { m in threads.first { $0.id == m.threadId } }
                 return members.isEmpty ? nil : TeamSection(team: team, threads: members)
-            }.sorted { ($0.threads.map(\.updatedAt).max() ?? .distantPast) > ($1.threads.map(\.updatedAt).max() ?? .distantPast) }
+            }.sorted { ($0.threads.compactMap { place[$0.id] }.min() ?? .max) < ($1.threads.compactMap { place[$0.id] }.min() ?? .max) }
             let inTeams = Set(teams.flatMap { $0.threads.map(\.id) })
-            return ProjectSection(project: project, threads: threads.filter { !inTeams.contains($0.id) }.sorted { $0.updatedAt > $1.updatedAt },
-                                  teams: teams)
+            return ProjectSection(project: project, threads: ordered.filter { !inTeams.contains($0.id) }, teams: teams)
         }
     }
 
     var runningCount: Int { client.snapshot?.threads.filter(\.isRunning).count ?? 0 }
+
+    // MARK: - Your own order
+
+    /// Threads can be dragged into your own order (hosts with «threadOrder»), but not while searching.
+    var canReorder: Bool { client.ordersThreads && client.isConnected && searchText.trimmingCharacters(in: .whitespaces).isEmpty }
+
+    /// Some thread of the project has a place you gave it: it can go back to newest first.
+    func isOrdered(_ project: RemoteProject) -> Bool {
+        client.snapshot?.threads.contains { $0.projectId == project.id && $0.order != nil } == true
+    }
+
+    /// A thread dragged to another place in its project. The whole project's order goes to the host, with its teams
+    /// where they were (on the computer they are listed among the threads): the threads take the new order in
+    /// the places threads had.
+    func move(in section: ProjectSection, from: IndexSet, to: Int) {
+        var moved = section.threads
+        moved.move(fromOffsets: from, toOffset: to)
+        let alone = Set(moved.map(\.id))
+        let teamOf = Dictionary(section.teams.flatMap { team in team.threads.map { ($0.id, team) } }, uniquingKeysWith: { first, _ in first })
+        let all = (client.snapshot?.threads ?? []).filter { alone.contains($0.id) || teamOf[$0.id] != nil }
+        var seen = Set<String>()
+        var next = moved.makeIterator()
+        var ids: [UUID] = []
+        for thread in all.sortedForList() {
+            if alone.contains(thread.id) {
+                if let t = next.next() { ids.append(t.id) }
+            } else if let team = teamOf[thread.id], seen.insert(team.id).inserted {
+                ids += team.threads.map(\.id)
+            }
+        }
+        client.reorderThreads(in: section.project.id, ids)
+    }
+
+    /// The project's threads newest first again.
+    func sortByActivity(_ project: RemoteProject) {
+        client.reorderThreads(in: project.id, [])
+    }
 
     func account(for thread: RemoteThreadSummary) -> RemoteAccount? { client.account(thread.accountId) }
 

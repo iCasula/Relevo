@@ -237,7 +237,7 @@ struct GeneralSettings: View {
                 }
             }
             Section("Relevo suggests") {
-                Picker(selection: Binding(get: { store.settings.suggestMode }, set: { v in store.updateSettings { $0.suggestMode = v } })) {
+                Picker(selection: Binding(get: { store.settings.suggestMode }, set: { v in store.setSuggestMode(v) })) {
                     ForEach(SuggestMode.allCases) { Text($0.label).tag($0) }
                 } label: {
                     VStack(alignment: .leading, spacing: 2) {

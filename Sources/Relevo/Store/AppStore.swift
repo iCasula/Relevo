@@ -444,6 +444,12 @@ final class AppStore {
         UsageService.login(account, store: self)
     }
 
+    /// «Relevo suggests» from Settings, a suggestion's card or the iPhone: turned off, every card goes now.
+    func setSuggestMode(_ mode: SuggestMode) {
+        updateSettings { $0.suggestMode = mode }
+        if mode == .off { for rt in runtimes.values { rt.suggester.turnedOff() } }
+    }
+
     func updateSettings(_ mutate: (inout AppSettings) -> Void) {
         let before = settings.refreshMinutes
         mutate(&settings)

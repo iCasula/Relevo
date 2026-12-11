@@ -71,6 +71,10 @@ final class SettingsViewModel {
     /// Another host in use: its own switches.
     func reloadNotify() { notifySent = [:] }
 
+    /// «Relevo suggests» on this host (nil: it can't be changed from the iPhone).
+    var suggestMode: String? { client.state == .connected ? client.suggestMode : nil }
+    func setSuggestMode(_ mode: String) { client.setSuggestMode(mode) }
+
     var liveActivitiesEnabled: Bool {
         get { client.liveActivities.isEnabled }
         set { client.liveActivities.isEnabled = newValue }

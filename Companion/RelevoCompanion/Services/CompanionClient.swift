@@ -50,6 +50,9 @@ final class CompanionClient {
     @ObservationIgnored private var pendingCreations: [UUID: CheckedContinuation<UUID?, Never>] = [:]
     @ObservationIgnored private var pendingImages: [UUID: CheckedContinuation<Data?, Never>] = [:]
     @ObservationIgnored private var pendingUploads: [UUID: CheckedContinuation<Result<String, UploadError>, Never>] = [:]
+    @ObservationIgnored private var pendingReplies: [UUID: CheckedContinuation<String?, Never>] = [:]
+    /// «Relevo suggests» as you just set it, until the host's snapshot says the same (so the picker doesn't jump back).
+    private var suggestModeSent: String?
     @ObservationIgnored private let imageCache = NSCache<NSString, NSData>()
     /// Connected for a moment without being on screen: right after you leave the app, or when iOS wakes it.
     @ObservationIgnored private var inBackground = false
@@ -103,6 +106,7 @@ final class CompanionClient {
         threads = [:]
         activityState = nil
         subscribed = nil
+        suggestModeSent = nil
         persist()
         if changed { loadOutbox() }
         reconnect()
@@ -374,6 +378,7 @@ final class CompanionClient {
             learn(addresses: hosts, port: port)
         case .snapshot(let snapshot):
             self.snapshot = snapshot
+            if suggestModeSent == snapshot.hostSettings?.suggestMode { suggestModeSent = nil }
             // What waited for the connection goes once the host says what it can do (acknowledging, or not).
             if flushPending { flushPending = false; flushOutbox() }
             lastSnapshotAt = Date()
@@ -394,6 +399,8 @@ final class CompanionClient {
         case .image(let requestId, let data, let error):
             if data == nil, let error { toast = error }
             pendingImages.removeValue(forKey: requestId)?.resume(returning: data)
+        case .reply(let requestId, let ok, _, let error) where pendingReplies[requestId] != nil:
+            pendingReplies.removeValue(forKey: requestId)?.resume(returning: ok ? nil : error ?? String(localized: "It couldn't be done"))
         case .reply(let requestId, _, _, _) where pendingUploads[requestId] == nil && acknowledged(requestId):
             break
         case .reply(let requestId, let ok, let path, let error):
@@ -671,6 +678,46 @@ final class CompanionClient {
                 self?.pendingUploads.removeValue(forKey: requestId)?.resume(returning: .failure(UploadError(String(localized: "The host didn't respond"))))
             }
         }
+    }
+
+    /// Sends a request the host answers with `reply`: nil when it was done, or why not.
+    func request(timeout: Duration = .seconds(30), _ message: (UUID) -> ClientMessage) async -> String? {
+        guard isConnected, let channel else { return String(localized: "No connection to the host") }
+        let requestId = UUID()
+        return await withCheckedContinuation { continuation in
+            pendingReplies[requestId] = continuation
+            channel.send(message(requestId))
+            Task { [weak self] in
+                try? await Task.sleep(for: timeout)
+                self?.pendingReplies.removeValue(forKey: requestId)?.resume(returning: String(localized: "The host didn't respond"))
+            }
+        }
+    }
+
+    // MARK: - Settings of the host in use
+
+    /// «Relevo suggests» while you type ("off", "suggest", "auto"); nil when the host doesn't let the iPhone change it.
+    var suggestMode: String? { suggestModeSent ?? snapshot?.hostSettings?.suggestMode }
+
+    func setSuggestMode(_ mode: String) {
+        guard isConnected else { toast = String(localized: "No connection to the host"); return }
+        suggestModeSent = mode
+        send(.setSettings(settings: RemoteSettingsChange(suggestMode: mode)))
+    }
+
+    // MARK: - Lists
+
+    /// Threads can be dragged into your own order, kept on the host for every client.
+    var ordersThreads: Bool { snapshot?.hostFeatures?.contains("threadOrder") == true }
+
+    /// Saves the order of a project's threads (an empty list: newest first again), and shows it here at once.
+    func reorderThreads(in projectId: UUID, _ ids: [UUID]) {
+        guard isConnected, var snapshot else { toast = String(localized: "No connection to the host"); return }
+        for i in snapshot.threads.indices where snapshot.threads[i].projectId == projectId {
+            if let at = ids.firstIndex(of: snapshot.threads[i].id) { snapshot.threads[i].order = at } else if ids.isEmpty { snapshot.threads[i].order = nil }
+        }
+        self.snapshot = snapshot
+        send(.reorderThreads(projectId: projectId, threadIds: ids))
     }
 
     // MARK: - Lookups

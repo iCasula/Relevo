@@ -208,10 +208,19 @@ struct SuggestionCard: View {
                     Button("Use") { viewModel.suggestion(.accept) }
                         .buttonStyle(.glassProminent)
                 }
-                Button("Hide", systemImage: "xmark") { viewModel.suggestion(.dismiss) }
-                    .labelStyle(.iconOnly)
-                    .buttonStyle(.plain)
-                    .foregroundStyle(.secondary)
+                Menu {
+                    Button("Hide until the next message", systemImage: "eye.slash") { viewModel.suggestion(.dismiss) }
+                    if viewModel.canTurnOffSuggestions {
+                        Button("Turn off suggestions", systemImage: "wand.and.stars.inverse") { viewModel.turnOffSuggestions() }
+                    }
+                } label: {
+                    Label("Hide", systemImage: "xmark")
+                        .labelStyle(.iconOnly)
+                        .frame(minWidth: 28, minHeight: 24)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.plain)
+                .foregroundStyle(.secondary)
             }
             .controlSize(.small)
         }

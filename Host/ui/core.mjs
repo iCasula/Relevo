@@ -18,6 +18,8 @@ export const app = {
   sel: load('selection', null), // { host, thread }
   expanded: new Set(load('expandedProjects', null) ?? []), // host/project keys (absent = expanded)
   collapsedProjects: new Set(load('collapsedProjects2', [])),
+  /** The orchestrator's requests you folded, per chat («host/thread» → the newest one then: a newer one unfolds them). */
+  foldedAsks: new Map(load('foldedAsks', [])),
   /** The sidebar lists the threads and projects you hid as well (dimmed). */
   showHidden: load('showHidden', false),
   /** Image previews you closed («itemId|path»). */

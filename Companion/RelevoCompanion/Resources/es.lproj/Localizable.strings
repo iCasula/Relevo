@@ -430,3 +430,58 @@
 "Show project" = "Mostrar proyecto";
 "Show hidden (%lld)" = "Mostrar ocultos (%lld)";
 "Don't show hidden" = "No mostrar los ocultos";
+
+/* Relevo suggests (turning model suggestions off) */
+"Relevo suggests" = "Relevo sugiere";
+"Choose the model for the task" = "Elegir el modelo para la tarea";
+"Suggest (accepted with one tap)" = "Sugerir (se acepta con un toque)";
+"Apply automatically" = "Aplicar automáticamente";
+"As you type, %@ suggests the subscription, model and reasoning for the task. Off, it doesn't suggest anything in any thread, here or on the computer." = "Mientras escribes, %@ sugiere la suscripción, el modelo y el razonamiento para la tarea. Desactivado, no sugiere nada en ningún hilo, ni aquí ni en el ordenador.";
+"Hide until the next message" = "Ocultar hasta el próximo mensaje";
+"Turn off suggestions" = "Desactivar las sugerencias";
+"Model suggestions are off. Settings › Relevo suggests turns them back on." = "Sugerencias de modelo desactivadas. Ajustes › Relevo sugiere las vuelve a activar.";
+"It couldn't be done" = "No se ha podido hacer";
+
+/* Reordering threads */
+"Reorder" = "Reordenar";
+"Sort by recent activity" = "Ordenar por actividad reciente";
+
+/* Orders to run commands and code blocks */
+"In %@" = "En %@";
+"Over %@" = "Sobre %@";
+"Heavy, one at a time" = "Pesada, de una en una";
+"Up to %@ min" = "Hasta %@ min";
+"Show %lld more lines" = "Mostrar %lld líneas más";
+"Wrap lines" = "Ajustar las líneas";
+"Don't wrap lines" = "No ajustar las líneas";
+
+/* Editing a team */
+"Edit the team" = "Editar el equipo";
+"Edit changes names, models, reasoning, instructions and who is in the team. The plan for when the quota runs out, the auditor and the periodic tasks, from Relevo on the computer." = "Editar cambia nombres, modelos, razonamiento, indicaciones y quién está en el equipo. El plan para cuando se acabe la cuota, el auditor y las tareas periódicas, desde Relevo en el ordenador.";
+"What the team has to achieve" = "Qué tiene que conseguir el equipo";
+"Tap one to change its name, model or instructions. Whoever leaves keeps its thread as a normal one." = "Toca uno para cambiar su nombre, modelo o indicaciones. Quien sale conserva su hilo como uno normal.";
+"Leaves the team" = "Sale del equipo";
+"Remove from the team" = "Sacar del equipo";
+"Add executor" = "Añadir ejecutor";
+"Add researcher" = "Añadir investigador";
+"New executor" = "Ejecutor nuevo";
+"New researcher" = "Investigador nuevo";
+"New" = "Nuevo";
+"Daily budget" = "Presupuesto diario";
+"No limit" = "Sin límite";
+"USD" = "USD";
+"Past it" = "Al superarlo";
+"Cut costs" = "Abaratar";
+"Guardrail" = "Guardarraíl";
+"The orchestrator decides permissions" = "El orquestador decide los permisos";
+"Budget in API-equivalent cost; cutting costs moves the orchestrator and the researcher to light models. The guardrail stops recursive deletions, git discards and writes outside the project and asks you. The orchestrator allows the others what fits their task and passes the sensitive permissions on to you." = "Presupuesto en coste equivalente a la API; abaratar pasa el orquestador y el investigador a modelos ligeros. El guardarraíl detiene los borrados recursivos, los descartes de git y las escrituras fuera del proyecto, y te pregunta. El orquestador permite a los demás lo que encaja con su tarea y te pasa los permisos delicados.";
+"Each agent needs a name" = "Cada agente necesita un nombre";
+"Two agents cannot have the same name" = "Dos agentes no pueden llamarse igual";
+"Team updated" = "Equipo actualizado";
+"Creating its worktree… in a large repository this takes a few minutes" = "Creando su worktree… en un repositorio grande tarda unos minutos";
+"No subscription" = "Sin suscripción";
+"Subscription" = "Suscripción";
+"The orchestrator uses it to give it orders." = "El orquestador lo usa para darle órdenes.";
+"It applies when you save; if it is in the middle of a turn, when that turn ends." = "Se aplica al guardar; si está a mitad de un turno, cuando acabe ese turno.";
+"Its role, how to report, what to avoid… (optional)" = "Su papel, cómo informar, qué evitar… (opcional)";
+"Instructions for this agent" = "Indicaciones para este agente";

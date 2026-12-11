@@ -70,6 +70,98 @@ public enum ClientMessage: Codable, Sendable {
     case setThreadHidden(threadId: UUID, hidden: Bool)
     /// Hides a project, with its threads, in the apps' lists, or shows it again (Relevo hosts that list "hideItems").
     case setProjectHidden(projectId: UUID, hidden: Bool)
+    /// Some of the host's settings (only what `settings` carries changes). The iPhone sends «Relevo suggests»
+    /// (`suggestMode`) when the host told it the current one in `hostSettings`. `requestId`: the host answers `reply`.
+    case setSettings(settings: RemoteSettingsChange, requestId: UUID? = nil)
+    /// Changes a team without starting over (Relevo hosts): what `changes` leaves out stays as it is. The
+    /// orchestrator is told what changed. `requestId`: the host answers `reply` (adding an executor in its own
+    /// worktree can take minutes in a big repository).
+    case updateTeam(teamId: String, changes: RemoteTeamChanges, requestId: UUID? = nil)
+    /// A team's guardrail for deletions and writes outside the project, on or off (Relevo hosts that list "guard").
+    case setGuard(teamId: String, on: Bool, requestId: UUID? = nil)
+    /// Whether a team's orchestrator decides the others' permissions (Relevo hosts that list "leadApproves").
+    case setLeadApproves(teamId: String, on: Bool, requestId: UUID? = nil)
+    /// The order you dragged a project's threads into, from the top (Relevo hosts that list "threadOrder"). An empty
+    /// list goes back to newest first. Threads left out (hidden ones) keep their place after these.
+    case reorderThreads(projectId: UUID, threadIds: [UUID], requestId: UUID? = nil)
+}
+
+/// The settings a client changes with `setSettings`: what is nil isn't sent, and stays as it is.
+public struct RemoteSettingsChange: Codable, Hashable, Sendable {
+    /// «Relevo suggests» while you type: "off", "suggest" or "auto".
+    public var suggestMode: String?
+
+    public init(suggestMode: String? = nil) {
+        self.suggestMode = suggestMode
+    }
+}
+
+/// What `updateTeam` changes. Anything nil is left out of the message, and stays as it is on the host.
+public struct RemoteTeamChanges: Codable, Hashable, Sendable {
+    /// A member's new name, subscription and model (always both: the host reads a missing model as the default),
+    /// reasoning effort ("" for the model's own) or instructions ("" for none).
+    public struct Member: Codable, Hashable, Sendable {
+        public var threadId: UUID
+        public var name: String?
+        public var accountId: UUID?
+        public var model: String?
+        public var effort: String?
+        public var notes: String?
+
+        public init(threadId: UUID, name: String? = nil, accountId: UUID? = nil, model: String? = nil, effort: String? = nil, notes: String? = nil) {
+            self.threadId = threadId
+            self.name = name
+            self.accountId = accountId
+            self.model = model
+            self.effort = effort
+            self.notes = notes
+        }
+    }
+
+    /// A new member: its subscription, model, effort and instructions.
+    public struct NewMember: Codable, Hashable, Sendable {
+        public var accountId: UUID
+        public var model: String
+        public var effort: String?
+        public var notes: String?
+
+        public init(accountId: UUID, model: String, effort: String? = nil, notes: String? = nil) {
+            self.accountId = accountId
+            self.model = model
+            self.effort = effort
+            self.notes = notes
+        }
+    }
+
+    public struct Added: Codable, Hashable, Sendable {
+        public var executors: [NewMember]?
+        public var researcher: NewMember?
+
+        public init(executors: [NewMember]? = nil, researcher: NewMember? = nil) {
+            self.executors = executors
+            self.researcher = researcher
+        }
+    }
+
+    public var goal: String?
+    public var members: [Member]?
+    /// Threads that leave the team (they carry on as normal threads).
+    public var remove: [UUID]?
+    public var add: Added?
+    /// The daily budget (usd 0: none).
+    public var budget: RemoteTeamBudget?
+
+    public init(goal: String? = nil, members: [Member]? = nil, remove: [UUID]? = nil, add: Added? = nil, budget: RemoteTeamBudget? = nil) {
+        self.goal = goal
+        self.members = members
+        self.remove = remove
+        self.add = add
+        self.budget = budget
+    }
+
+    public var isEmpty: Bool {
+        goal == nil && (members ?? []).isEmpty && (remove ?? []).isEmpty && (add?.executors ?? []).isEmpty && add?.researcher == nil && budget == nil
+    }
 }
 
 public enum LimitAction: String, Codable, Sendable {

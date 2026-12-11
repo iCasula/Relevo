@@ -957,3 +957,6 @@
 "A new version is available: %@" = "Hay una versión nueva: %@";
 "Up to date (latest released: %@)" = "Al día (última publicada: %@)";
 "Not checked yet" = "Sin comprobar todavía";
+"Turn off" = "Desactivar";
+"Stop suggesting a model as you type, in every thread. Settings › Relevo suggests turns it back on." = "Deja de sugerir un modelo mientras escribes, en todos los hilos. Ajustes › Relevo sugiere lo vuelve a activar.";
+"The Mac has no teams of agents" = "El Mac no tiene equipos de agentes";

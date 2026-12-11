@@ -320,6 +320,14 @@ final class CompanionPeer {
             break   // Relevo hosts only: the Mac app has no "Notifications" switches
         case .setThreadHidden, .setProjectHidden:
             break   // Relevo hosts only: the Mac app doesn't list "hideItems"
+        case .setSettings(let settings, let requestId):
+            if let mode = settings.suggestMode.flatMap(SuggestMode.init(rawValue:)) { store.setSuggestMode(mode) }
+            if let requestId { send(.reply(requestId: requestId, ok: true, path: nil, error: nil)) }
+        case .updateTeam(_, _, let requestId), .setGuard(_, _, let requestId), .setLeadApproves(_, _, let requestId):
+            // Teams live on Relevo hosts.
+            if let requestId { send(.reply(requestId: requestId, ok: false, path: nil, error: String(localized: "The Mac has no teams of agents"))) }
+        case .reorderThreads:
+            break   // Relevo hosts only: the Mac app doesn't list "threadOrder"
         }
     }
 

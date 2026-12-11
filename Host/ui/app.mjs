@@ -9,7 +9,7 @@ import {
   connect, post, sendTo, request, createThread, Client, uuid, shortTokens, usd, pct, reset, relative, clock, fullDate, usageColor, effortName, MODES,
   PLAN_SUMMARY, copyText, t, tn, localizePage,
   sendMessage, outgoingFor, dropOutgoing, editOutgoing, tc, messageLabel } from './core.mjs';
-import { orderRefLines } from './state.mjs';
+import { orderRefLines, sortThreads } from './state.mjs';
 import * as sheets from './sheets.mjs';
 import { usageBar, statusLabel, imageData, running } from './widgets.mjs';
 
@@ -128,8 +128,9 @@ function renderSidebar() {
         + `${icon('folder', { size: 15, cls: 'folder' })}<span class="name">${esc(p.name)}</span>`
         + `<button class="new-in" data-new-in="${esc(p.id)}" data-host="${esc(hostId)}" title="${t('New thread in {project}', { project: esc(p.name) })}">${icon('square.and.pencil', { size: 11 })}</button></div>`);
       if (!open) continue;
-      const threads = s.threads.filter((t) => t.projectId === p.id && listed(t)).sort((a, b) => b.updatedAt - a.updatedAt);
-      // A team's threads together, in the team's order, where its most recent one would be.
+      const threads = sortThreads(s.threads.filter((t) => t.projectId === p.id && listed(t)));
+      // A team's threads together, in the team's order, where its first one would be (its most recent, or where
+      // you dragged the team).
       const shown = new Set();
       for (const t of threads) {
         if (shown.has(t.id)) continue;
@@ -161,7 +162,9 @@ function threadRowHTML(hostId, s, th, nested = false, hidden = false) {
       : th.isWaiting ? `<span class="muted" title="${t('Waiting for a background task')}">${icon('clock', { size: 10 })}</span>`
         : `<span class="when">${esc(relative(th.updatedAt))}</span>`;
   const chip = th.team ? `<span class="role-chip r-${esc(th.team.role)}" title="${t('{member} of a team', { member: esc(th.team.name) })}">${esc(th.team.role === 'executor' ? th.team.name.replace(/^(?:Ejecutor|Executor)\b/, t('Ex.')) : t(ROLE[th.team.role]?.short ?? ''))}</span>` : '';
-  return `<button class="thread-row${selected ? ' selected' : ''}${nested ? ' nested' : ''}${hidden ? ' hidden-item' : ''}" data-thread="${esc(th.id)}" data-host="${esc(hostId)}" title="${esc(th.title)}">${dot}${chip}<span class="title">${esc(th.team ? th.title.replace(/^[^·]+·\s*/, '') : th.title)}</span>${extra}${status}</button>`;
+  // Dragged into your own order: a team moves as one block.
+  const drag = has(hostId, 'threadOrder') ? ` draggable="true" data-project="${esc(th.projectId)}" data-unit="${esc(th.team?.id ?? th.id)}"` : '';
+  return `<button class="thread-row${selected ? ' selected' : ''}${nested ? ' nested' : ''}${hidden ? ' hidden-item' : ''}" data-thread="${esc(th.id)}" data-host="${esc(hostId)}"${drag} title="${esc(th.title)}">${dot}${chip}<span class="title">${esc(th.team ? th.title.replace(/^[^·]+·\s*/, '') : th.title)}</span>${extra}${status}</button>`;
 }
 
 // MARK: - «Limits» footer (UsageFooter) — always visible
@@ -519,14 +522,22 @@ function renderAsks() {
   const asks = summary?.team?.role === 'orchestrator' && has(hostId, 'teamAsks') ? team?.asks ?? [] : [];
   const key = `${hostId}/${threadId}`;
   if (replyingTo.has(key) && !asks.some((a) => a.id === replyingTo.get(key))) replyingTo.delete(key);
-  const html = asks.length ? `<div class="asks-head">${icon('pin.fill', { size: 11 })}<span>${asks.length > 1 ? t('Asks you · {n}', { n: asks.length }) : t('Asks you')}</span><span class="caption">${t('They stay here until you answer them, mark them as done or discard them')}</span></div>`
+  // Folded to one line, until the orchestrator asks something newer than what you folded.
+  const newest = asks.reduce((n, a) => Math.max(n, a.id), 0);
+  if (team && app.foldedAsks.has(key) && !(asks.length && app.foldedAsks.get(key) >= newest)) { app.foldedAsks.delete(key); save('foldedAsks', [...app.foldedAsks]); }
+  const folded = app.foldedAsks.has(key);
+  const title = asks.length > 1 ? t('Asks you · {n}', { n: asks.length }) : t('Asks you');
+  const last = asks.find((a) => a.id === newest);
+  const head = `<button class="asks-head" data-asks-fold="${esc(key)}" data-newest="${newest}" title="${folded ? t('Show the requests') : t('Fold the requests to one line')}">${icon('pin.fill', { size: 11 })}<span>${title}</span>`
+    + (folded ? `<span class="asks-pv">${esc(last ? `P${last.id} · ${previewLine(last.text)}` : '')}</span>` : `<span class="caption grow">${t('They stay here until you answer them, mark them as done or discard them')}</span>`)
+    + `${icon(folded ? 'chevron.right' : 'chevron.down', { size: 10, cls: 'asks-chev' })}</button>`;
+  const html = !asks.length ? '' : folded ? head : head
     + asks.map((a) => `<div class="ask${replyingTo.get(key) === a.id ? ' on' : ''}"><span class="ask-n" title="${esc(fullDate(a.at))}">P${a.id}<span>${esc(clock(a.at))}</span></span>`
       + `<div class="ask-tx md selectable">${markdown(a.text)}</div>`
       + `<div class="ask-acts"><button class="btn small" data-ask-reply="${a.id}" title="${t('Write the answer below: the orchestrator gets it along with what it asked for, and the request is closed')}">${icon('arrow.uturn.backward', { size: 11 })} ${t('Reply')}</button>`
       + `<button class="btn small" data-ask-done="${a.id}" title="${t('Mark it as done without writing anything (the orchestrator is told)')}">${icon('checkmark', { size: 11 })} ${t('Done')}</button>`
-      + `<button class="icon-plain tert" data-ask-drop="${a.id}" title="${t('Discard it: you are not going to do it (the orchestrator is told)')}">${icon('xmark.circle.fill', { size: 13 })}</button></div></div>`).join('')
-    : '';
-  if (T.sig.asks !== html) { T.asks.innerHTML = html; T.asks.classList.toggle('hidden', !html); T.sig.asks = html; }
+      + `<button class="icon-plain tert" data-ask-drop="${a.id}" title="${t('Discard it: you are not going to do it (the orchestrator is told)')}">${icon('xmark.circle.fill', { size: 13 })}</button></div></div>`).join('');
+  if (T.sig.asks !== html) { T.asks.innerHTML = html; T.asks.classList.toggle('hidden', !html); T.asks.classList.toggle('folded', folded); T.sig.asks = html; }
   const id = replyingTo.get(key);
   const ask = id && asks.find((a) => a.id === id);
   const chip = ask ? `${icon('arrow.uturn.backward', { size: 11 })}<span>${t('Replying to <b>P{id}</b> · {text}', { id: ask.id, text: esc(previewLine(ask.text)) })}</span><button class="icon-plain" data-ask-unreply title="${t('Write without replying to a request')}">${icon('xmark', { size: 10 })}</button>` : '';
@@ -995,6 +1006,7 @@ function suggestionHTML(hostId, sg) {
   return `<div class="card suggest-card" title="${sg.byAI ? t("Task classified by the helper model") : t('Task classified without AI (local heuristic)')}">${icon('wand.and.stars', { size: 15, cls: 'w' })}`
     + `<div class="grow"><div class="l1"><span class="k">${sg.autoApplied ? t('Relevo chose') : t('Suggested')}</span>${badge(a, 14)}<b>${esc(what)}</b></div>${sg.reasons?.length ? `<div class="l2">${esc(sg.reasons.join(' · '))}</div>` : ''}</div>`
     + (sg.autoApplied ? `<button class="btn small" data-suggestion="undo">${t('Undo')}</button>` : `<button class="btn primary small" data-suggestion="accept" title="${t('Use this subscription, model and reasoning (Ctrl+Shift+U)')}">${t('Use')}</button>`)
+    + (has(hostId, 'settings') ? `<button class="btn small" data-suggest-off title="${t('Stop suggesting a model as you type, in every thread. Settings › Relevo suggests turns it back on.')}">${t('Turn off')}</button>` : '')
     + `<button class="icon-plain" data-suggestion="dismiss" title="${t('Hide until the next message')}">${icon('xmark', { size: 11 })}</button></div>`;
 }
 
@@ -1290,6 +1302,9 @@ function projectContextMenu(x, y, hostId, projectId) {
   if (has(hostId, 'worktrees')) items.push({ label: t('New thread in a worktree'), action: () => newThread(hostId, projectId, true) });
   if (has(hostId, 'teams')) items.push({ label: t('New team of agents…'), action: () => sheets.openNewTeam(hostId, projectId) });
   items.push(...projectMenuItems(hostId, projectId));
+  if (has(hostId, 'threadOrder') && snap(hostId)?.threads.some((th) => th.projectId === projectId && th.order != null)) {
+    items.push('-', { label: t('Sort threads by recent activity'), action: () => reorderThreads(hostId, projectId, []) });
+  }
   if (has(hostId, 'hideItems')) items.push('-', p.hidden
     ? { label: t('Show project'), action: () => setHidden(hostId, { setProjectHidden: { projectId, hidden: false } }) }
     : { label: t('Hide project'), action: () => setHidden(hostId, { setProjectHidden: { projectId, hidden: true } }, t('“{name}” hidden, with its threads. «Show hidden», at the end of the list, brings it back.', { name: p.name })) });
@@ -1498,6 +1513,12 @@ document.addEventListener('click', (e) => {
     });
     return;
   }
+  if (d.asksFold) {
+    if (!app.foldedAsks.delete(d.asksFold)) app.foldedAsks.set(d.asksFold, Number(d.newest) || 0);
+    save('foldedAsks', [...app.foldedAsks]);
+    renderAsks();
+    return;
+  }
   if (d.askDone || d.askDrop) {
     const id = summaryOf(hostId, threadId)?.team?.id;
     if (id) request(hostId, { teamAsk: { teamId: id, id: Number(d.askDone ?? d.askDrop), action: d.askDone ? 'hecha' : 'descartar' } }).then((r) => { if (!r.ok) toast(r.error); });
@@ -1537,6 +1558,10 @@ document.addEventListener('click', (e) => {
   if (d.limitAction) { sendTo(hostId, Client.limitAction(threadId, d.limitAction)); return; }
   if (d.limitDismiss !== undefined) { sendTo(hostId, Client.limitAction(threadId, thread?.runtime?.resumeAt ? 'cancelResume' : 'cancelRelay')); return; }
   if (d.suggestion) { sendTo(hostId, Client.suggestion(threadId, d.suggestion)); return; }
+  if (d.suggestOff !== undefined) {
+    request(hostId, { setSettings: { settings: { suggestMode: 'off' } } }).then((r) => toast(r.ok ? t('Model suggestions turned off. Settings › Relevo suggests turns them back on.') : r.error));
+    return;
+  }
   if (d.queuedNow) { sendTo(hostId, Client.sendQueuedNow(threadId, d.queuedNow)); return; }
   if (d.parkedSend !== undefined || d.parkedDrop !== undefined) {
     request(hostId, { teamParked: { threadId, action: d.parkedSend !== undefined ? 'send' : 'drop' } }).then((r) => { if (!r.ok) toast(r.error); });
@@ -1562,6 +1587,67 @@ document.addEventListener('input', (e) => {
     if (btn && it) btn.disabled = !it.questions.every((q, qi) => st.other[qi].trim() || st.picked[qi].size);
   }
 });
+
+// MARK: - Threads in your own order: drag one (or a team, as one block) above or below another of its project
+
+let dragging = null; // { hostId, projectId, unit }
+
+const projectRows = (hostId, projectId) => [...document.querySelectorAll('#side-list .thread-row[data-project]')]
+  .filter((r) => r.dataset.host === hostId && r.dataset.project === projectId);
+
+function endDrag() {
+  for (const el of document.querySelectorAll('.thread-row.dragging, .thread-row.drop-before, .thread-row.drop-after')) el.classList.remove('dragging', 'drop-before', 'drop-after');
+  dragging = null;
+}
+
+document.addEventListener('dragstart', (e) => {
+  const row = e.target.closest?.('.thread-row[draggable="true"]');
+  if (!row) return;
+  dragging = { hostId: row.dataset.host, projectId: row.dataset.project, unit: row.dataset.unit };
+  e.dataTransfer.effectAllowed = 'move';
+  e.dataTransfer.setData('text/plain', row.title);
+  for (const el of projectRows(dragging.hostId, dragging.projectId)) if (el.dataset.unit === dragging.unit) el.classList.add('dragging');
+});
+
+document.addEventListener('dragover', (e) => {
+  if (!dragging) return;
+  const row = e.target.closest?.('.thread-row[data-project]');
+  for (const el of document.querySelectorAll('.thread-row.drop-before, .thread-row.drop-after')) el.classList.remove('drop-before', 'drop-after');
+  if (!row || row.dataset.host !== dragging.hostId || row.dataset.project !== dragging.projectId || row.dataset.unit === dragging.unit) return;
+  e.preventDefault();
+  e.dataTransfer.dropEffect = 'move';
+  // Over a team, the mark goes above its first row or below its last one.
+  const rows = projectRows(dragging.hostId, dragging.projectId).filter((x) => x.dataset.unit === row.dataset.unit);
+  const top = rows[0].getBoundingClientRect().top, bottom = rows.at(-1).getBoundingClientRect().bottom;
+  const before = e.clientY < (top + bottom) / 2;
+  (before ? rows[0] : rows.at(-1)).classList.add(before ? 'drop-before' : 'drop-after');
+});
+
+document.addEventListener('drop', (e) => {
+  const mark = dragging && document.querySelector('.thread-row.drop-before, .thread-row.drop-after');
+  if (!mark) { endDrag(); return; }
+  e.preventDefault();
+  const { hostId, projectId, unit } = dragging;
+  const rows = projectRows(hostId, projectId);
+  const units = [...new Set(rows.map((r) => r.dataset.unit))].filter((u) => u !== unit);
+  units.splice(units.indexOf(mark.dataset.unit) + (mark.classList.contains('drop-before') ? 0 : 1), 0, unit);
+  const ids = units.flatMap((u) => rows.filter((r) => r.dataset.unit === u).map((r) => r.dataset.thread));
+  endDrag();
+  reorderThreads(hostId, projectId, ids);
+});
+
+document.addEventListener('dragend', endDrag);
+
+/** Saves a project's order on the host (an empty list: back to newest first), showing it here at once. */
+function reorderThreads(hostId, projectId, threadIds) {
+  for (const th of snap(hostId)?.threads ?? []) {
+    if (th.projectId !== projectId) continue;
+    const i = threadIds.indexOf(th.id);
+    if (i >= 0) th.order = i; else if (!threadIds.length) delete th.order;
+  }
+  renderSidebar();
+  request(hostId, { reorderThreads: { projectId, threadIds } }).then((r) => { if (!r.ok) toast(r.error); });
+}
 
 document.addEventListener('contextmenu', (e) => {
   const tr = e.target.closest('.thread-row');

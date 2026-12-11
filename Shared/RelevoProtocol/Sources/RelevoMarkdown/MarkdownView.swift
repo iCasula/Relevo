@@ -168,14 +168,36 @@ private struct CodeBlockView: View {
     let language: String
     let code: String
     @State private var copied = false
+    #if os(iOS)
+    // On the iPhone lines wrap (a long path or command reads whole without scrolling sideways), in a smaller
+    // font, and a long block shows its first and last lines: the end of a command's output is where it failed.
+    @State private var wraps = true
+    @State private var showsAll = false
+    static let foldOver = 16
+    static let keepHead = 6
+    static let keepTail = 6
+    static let font: Font = .system(.footnote, design: .monospaced)
+    #else
+    static let font: Font = .system(.callout, design: .monospaced)
+    #endif
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack {
+            HStack(spacing: 12) {
                 Text(language.isEmpty ? String(localized: "code") : language)
                     .font(.caption2)
                     .foregroundStyle(.secondary)
                 Spacer()
+                #if os(iOS)
+                Button {
+                    wraps.toggle()
+                } label: {
+                    Label(wraps ? "Don't wrap lines" : "Wrap lines", systemImage: wraps ? "arrow.left.and.right" : "text.alignleft")
+                        .labelStyle(.iconOnly)
+                        .font(.caption)
+                }
+                .buttonStyle(.borderless)
+                #endif
                 Button {
                     copy(code)
                     copied = true
@@ -194,16 +216,59 @@ private struct CodeBlockView: View {
             .padding(.horizontal, 10)
             .padding(.vertical, 5)
             Divider()
-            ScrollView(.horizontal) {
-                Text(code)
-                    .font(.system(.callout, design: .monospaced))
-                    .padding(10)
-                    .fixedSize(horizontal: true, vertical: false)
+            #if os(iOS)
+            let all = code.split(separator: "\n", omittingEmptySubsequences: false)
+            if !showsAll, all.count > Self.foldOver {
+                codeText(all.prefix(Self.keepHead))
+                Button {
+                    withAnimation(.snappy(duration: 0.2)) { showsAll = true }
+                } label: {
+                    Label("Show \(all.count - Self.keepHead - Self.keepTail) more lines", systemImage: "ellipsis")
+                        .font(.caption.weight(.medium))
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .padding(.horizontal, 10)
+                        .padding(.vertical, 6)
+                        .contentShape(.rect)
+                }
+                .buttonStyle(.borderless)
+                .background(.fill.quaternary)
+                codeText(all.suffix(Self.keepTail))
+            } else {
+                codeText(all[...])
             }
-            .scrollIndicators(.hidden)
+            #else
+            codeText(code)
+            #endif
         }
         .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 10, style: .continuous))
         .overlay(RoundedRectangle(cornerRadius: 10, style: .continuous).strokeBorder(.quaternary))
+    }
+
+    #if os(iOS)
+    @ViewBuilder
+    private func codeText(_ part: ArraySlice<Substring>) -> some View {
+        let text = part.joined(separator: "\n")
+        if wraps {
+            Text(text)
+                .font(Self.font)
+                .padding(10)
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .fixedSize(horizontal: false, vertical: true)
+        } else {
+            codeText(text)
+        }
+    }
+    #endif
+
+    private func codeText(_ text: String) -> some View {
+        ScrollView(.horizontal) {
+            Text(text)
+                .font(Self.font)
+                .padding(10)
+                .fixedSize(horizontal: true, vertical: false)
+        }
+        .scrollIndicators(.hidden)
+        .scrollBounceBehavior(.basedOnSize, axes: .horizontal)
     }
 
     private func copy(_ s: String) {

@@ -2,8 +2,10 @@
 
 `Companion/` is a native iOS app (SwiftUI, iOS 26, MVVM) to follow and drive your agents from your iPhone:
 threads by project with live transcripts, permission requests with big Allow/Deny buttons, the composer with
-subscription · model · reasoning · permission pickers, "Relevo suggests", one-tap handoffs when a limit is hit,
-teams and their board, and every subscription's limits.
+subscription · model · reasoning · permission pickers, "Relevo suggests" (which Settings can turn off), one-tap
+handoffs when a limit is hit, teams and their board, and every subscription's limits. A team can be edited from the
+phone (goal, each agent's name, subscription, model, reasoning and instructions, who is in it, budget, guardrail and
+who decides permissions), and **Reorder** puts a project's threads in your own order, the same on every client.
 
 The app follows the iPhone's language (English or Spanish); menu and button names below are the English ones.
 

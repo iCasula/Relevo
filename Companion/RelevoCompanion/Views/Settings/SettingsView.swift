@@ -59,6 +59,20 @@ struct SettingsView: View {
                     Text("Tokens, cache and cost (API equivalent) under each reply, and what switching model or provider cost.")
                 }
 
+                if let mode = viewModel.suggestMode {
+                    Section {
+                        Picker("Choose the model for the task", selection: Binding(get: { mode }, set: { viewModel.setSuggestMode($0) })) {
+                            Text("Off").tag("off")
+                            Text("Suggest (accepted with one tap)").tag("suggest")
+                            Text("Apply automatically").tag("auto")
+                        }
+                    } header: {
+                        Text("Relevo suggests")
+                    } footer: {
+                        Text("As you type, \(viewModel.macName) suggests the subscription, model and reasoning for the task. Off, it doesn't suggest anything in any thread, here or on the computer.")
+                    }
+                }
+
                 Section {
                     Toggle("Live Activity", isOn: $viewModel.liveActivitiesEnabled)
                     if !viewModel.systemAllowsLiveActivities {

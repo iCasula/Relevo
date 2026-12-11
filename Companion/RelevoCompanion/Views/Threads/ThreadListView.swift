@@ -5,6 +5,8 @@ import RelevoMarkdown
 struct ThreadListView: View {
     @State private var viewModel: ThreadListViewModel
     @Environment(AppRouter.self) private var router
+    /// «Reorder»: the threads show handles to drag them into your own order.
+    @State private var editMode: EditMode = .inactive
 
     init(client: CompanionClient) {
         _viewModel = State(initialValue: ThreadListViewModel(client: client))
@@ -62,10 +64,13 @@ struct ThreadListView: View {
                             }
                             .modifier(HideActions(viewModel: viewModel, thread: thread))
                         }
+                        .onMove(perform: viewModel.canReorder ? { viewModel.move(in: section, from: $0, to: $1) } : nil)
                     } header: {
                         ProjectHeader(project: section.project, isCreating: viewModel.creatingIn == section.project.id,
                                       canHide: viewModel.client.hidesItems && viewModel.client.isConnected,
-                                      setHidden: { viewModel.setHidden(section.project, $0) }) {
+                                      setHidden: { viewModel.setHidden(section.project, $0) },
+                                      isOrdered: viewModel.canReorder && viewModel.isOrdered(section.project),
+                                      sortByActivity: { viewModel.sortByActivity(section.project) }) {
                             Task { await viewModel.newThread(in: section.project) }
                         }
                     }
@@ -95,6 +100,8 @@ struct ThreadListView: View {
             }
             // With nothing hidden left, «show hidden» goes off: what you hide next leaves the list.
             .onChange(of: viewModel.hiddenCount) { _, count in if count == 0 { viewModel.showHidden = false } }
+            .environment(\.editMode, $editMode)
+            .onChange(of: viewModel.canReorder) { _, can in if !can { editMode = .inactive } }
             .listStyle(.insetGrouped)
             .searchable(text: $viewModel.searchText, prompt: "Search threads")
             .refreshable { await viewModel.refresh() }
@@ -113,6 +120,16 @@ struct ThreadListView: View {
 
     @ToolbarContentBuilder
     private var toolbar: some ToolbarContent {
+        if viewModel.canReorder || editMode.isEditing {
+            ToolbarItem(placement: .topBarTrailing) {
+                if editMode.isEditing {
+                    Button("Done") { withAnimation { editMode = .inactive } }
+                        .fontWeight(.semibold)
+                } else {
+                    Button("Reorder", systemImage: "arrow.up.arrow.down") { withAnimation { editMode = .active } }
+                }
+            }
+        }
         ToolbarItem(placement: .topBarTrailing) {
             Menu {
                 Section("New thread in…") {
@@ -195,6 +212,9 @@ private struct ProjectHeader: View {
     let isCreating: Bool
     var canHide = false
     var setHidden: (Bool) -> Void = { _ in }
+    /// Its threads are in an order you gave them: the menu offers going back to newest first.
+    var isOrdered = false
+    var sortByActivity: () -> Void = {}
     let newThread: () -> Void
 
     var body: some View {
@@ -209,14 +229,19 @@ private struct ProjectHeader: View {
             Spacer()
             if isCreating {
                 ProgressView()
-            } else if canHide {
+            } else if canHide || isOrdered {
                 // A tap starts a thread; touch and hold for the project's menu (a section header takes no context menu).
                 Menu {
                     Button("New thread in \(project.name)", systemImage: "square.and.pencil", action: newThread)
-                    if project.hidden == true {
-                        Button("Show project", systemImage: "eye") { setHidden(false) }
-                    } else {
-                        Button("Hide project", systemImage: "eye.slash") { setHidden(true) }
+                    if isOrdered {
+                        Button("Sort by recent activity", systemImage: "clock.arrow.circlepath", action: sortByActivity)
+                    }
+                    if canHide {
+                        if project.hidden == true {
+                            Button("Show project", systemImage: "eye") { setHidden(false) }
+                        } else {
+                            Button("Hide project", systemImage: "eye.slash") { setHidden(true) }
+                        }
                     }
                 } label: {
                     Label("New thread in \(project.name)", systemImage: "plus")

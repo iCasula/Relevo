@@ -10,7 +10,7 @@ enum CompanionMapper {
     static let transcriptLimit = 300
 
     static func snapshot(_ store: AppStore) -> RemoteSnapshot {
-        RemoteSnapshot(
+        var snapshot = RemoteSnapshot(
             macName: CompanionCredentials.macName,
             accounts: store.enabledAccounts.map { account($0, store: store) },
             projects: store.projects.map { RemoteProject(id: $0.id, name: $0.name, path: abbreviateHome($0.path)) },
@@ -18,6 +18,9 @@ enum CompanionMapper {
             autoRelay: store.settings.autoRelay,
             pushReady: LiveActivityPusher.shared.isConfigured
         )
+        // «Relevo suggests», so the iPhone can turn it off and on (`setSettings`).
+        snapshot.hostSettings = RemoteHostSettings(suggestMode: store.settings.suggestMode.rawValue)
+        return snapshot
     }
 
     static func account(_ a: Account, store: AppStore) -> RemoteAccount {

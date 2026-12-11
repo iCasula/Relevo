@@ -139,11 +139,15 @@ public struct RemoteThreadSummary: Codable, Hashable, Identifiable, Sendable {
     public var attention: RemoteAttention?
     /// You hid it in the apps' lists; it keeps working (Relevo hosts that list "hideItems").
     public var hidden: Bool?
+    /// Its place in the order you dragged its project's threads into (Relevo hosts that list "threadOrder");
+    /// nil: never placed, so it goes above those, newest first. See `sortedForList`.
+    public var order: Int?
 
     public init(id: UUID, projectId: UUID, title: String, updatedAt: Date, isRunning: Bool, needsApproval: Bool,
                 accountId: UUID?, preview: String?, isWaiting: Bool? = nil, team: RemoteTeamRef? = nil, attention: RemoteAttention? = nil,
-                hidden: Bool? = nil) {
+                hidden: Bool? = nil, order: Int? = nil) {
         self.hidden = hidden
+        self.order = order
         self.isWaiting = isWaiting
         self.team = team
         self.attention = attention
@@ -155,6 +159,17 @@ public struct RemoteThreadSummary: Codable, Hashable, Identifiable, Sendable {
         self.needsApproval = needsApproval
         self.accountId = accountId
         self.preview = preview
+    }
+}
+
+extension Array where Element == RemoteThreadSummary {
+    /// As the lists show them: threads you never placed (new ones) first, newest first, then the ones you placed
+    /// by dragging, in your order. Without an order (older hosts, the Mac app), newest first. Mirrors
+    /// `sortThreads` in the host's ui/state.mjs.
+    public func sortedForList() -> [RemoteThreadSummary] {
+        let fresh = filter { $0.order == nil }.sorted { $0.updatedAt > $1.updatedAt }
+        let placed = filter { $0.order != nil }.sorted { ($0.order!, $1.updatedAt) < ($1.order!, $0.updatedAt) }
+        return fresh + placed
     }
 }
 
@@ -238,6 +253,8 @@ public struct RemoteTeamMember: Codable, Hashable, Identifiable, Sendable {
     public var notes: String?
     public var accountId: UUID?
     public var model: String?
+    /// Its own reasoning effort (nil: the model's), the one it goes back to after a task given with another.
+    public var effort: String?
     public var task: Task?
     /// Messages kept for it until its next task.
     public var stash: Int?
@@ -289,6 +306,17 @@ public struct RemoteHeldMessage: Codable, Hashable, Identifiable, Sendable {
     public var at: Date?
 }
 
+/// A team's daily budget in API-equivalent dollars, and what happens past it: "pause" or "light" (cut costs).
+public struct RemoteTeamBudget: Codable, Hashable, Sendable {
+    public var usd: Double
+    public var action: String?
+
+    public init(usd: Double, action: String?) {
+        self.usd = usd
+        self.action = action
+    }
+}
+
 /// Tokens and cost of an agent's turns today.
 public struct RemoteSpend: Codable, Hashable, Sendable {
     public var tokens: Int
@@ -315,6 +343,12 @@ public struct RemoteTeam: Codable, Hashable, Identifiable, Sendable {
     public var heldList: [RemoteHeldMessage]?
     /// The orchestrator's requests to you still open (Relevo hosts that list "teamAsks").
     public var asks: [RemoteTeamAsk]?
+    /// Its daily budget (nil: none).
+    public var budget: RemoteTeamBudget?
+    /// Relevo's guardrail is on for all its agents (Relevo hosts that list "guard").
+    public var `guard`: Bool?
+    /// Its orchestrator decides the others' permissions (Relevo hosts that list "leadApproves").
+    public var leadApproves: Bool?
 
     public var milestonesDone: Int { milestones?.filter(\.done).count ?? 0 }
     public var currentMilestone: RemoteTeamMilestone? { milestones?.first { !$0.done } }
@@ -380,6 +414,14 @@ extension RemoteSnapshot {
 public struct RemoteHostSettings: Codable, Hashable, Sendable {
     /// The Notifications switches (hosts that list "notifyKinds"): kind → whether it notifies you.
     public var notify: [String: Bool]?
+    /// «Relevo suggests» while you type: "off", "suggest" or "auto". Sent by Relevo hosts and the Mac app;
+    /// when it is there, the iPhone can change it with `setSettings`.
+    public var suggestMode: String?
+
+    public init(notify: [String: Bool]? = nil, suggestMode: String? = nil) {
+        self.notify = notify
+        self.suggestMode = suggestMode
+    }
 }
 
 /// Where a Relevo host's own program stands: installed, newest published, installing, waiting to restart.

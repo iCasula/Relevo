@@ -16,6 +16,35 @@ struct AgentOrder: Hashable {
     /// The milestones it removes or the one it changes (quitar="80,81", editar="7").
     var quitar: String? = nil
     var editar: String? = nil
+    /// Where an order to run commands runs and over what (en="Ejecutor 1", commit="8ac35e8"), whether it is
+    /// heavy (pesada="sí", one at a time) and the minutes it may take (tiempo="45").
+    var en: String? = nil
+    var commit: String? = nil
+    var heavy = false
+    var minutes: String? = nil
+
+    /// The commands of an order to run them, as the host reads them: one per line, without blank lines,
+    /// comments, a prompt («$ ») or code fences. Numbered as the run's result numbers them.
+    var commands: [String]? {
+        guard type == "ejecutar" || type == "comprobar", quitar == nil else { return nil }
+        let lines = body.replacingOccurrences(of: "```[^\n]*\n?", with: "", options: .regularExpression)
+            .split(whereSeparator: \.isNewline)
+            .map { $0.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: #"^(?:PS[^>]*>|\$|>)\s+"#, with: "", options: .regularExpression) }
+            .filter { !$0.isEmpty && $0.range(of: #"^(#|//|rem\s)"#, options: [.regularExpression, .caseInsensitive]) == nil }
+        if type == "comprobar", lines.count == 1, ["no", "ninguna", "quitar"].contains(lines[0].lowercased()) { return nil }
+        return lines.isEmpty ? nil : lines
+    }
+
+    /// How an order to run commands runs: «In Executor 1 · Over 8ac35e8 · Heavy · Up to 45 min».
+    var runDetails: String? {
+        guard type == "ejecutar" else { return nil }
+        var out: [String] = []
+        if let en { out.append(String(localized: "In \(en)")) }
+        if let commit { out.append(String(localized: "Over \(commit)")) }
+        if heavy { out.append(String(localized: "Heavy, one at a time")) }
+        if let minutes = minutes?.filter(\.isNumber), !minutes.isEmpty { out.append(String(localized: "Up to \(minutes) min")) }
+        return out.isEmpty ? nil : out.joined(separator: " · ")
+    }
 
     /// The folded row's title: «Close T81», «Sub-milestone of #7», «Task → Executor 1 · #15».
     var title: String {
@@ -163,9 +192,12 @@ struct AgentOrder: Hashable {
                 let r = a.range(at: 1).location != NSNotFound ? a.range(at: 1) : a.range(at: 2)
                 return r.location == NSNotFound ? nil : (attrs as NSString).substring(with: r).trimmingCharacters(in: .whitespaces)
             }
+            let heavy = (named("pesada") ?? named("larga")).map { ["sí", "si", "yes", "true", "1"].contains($0.lowercased()) } ?? false
             out.append(.order(AgentOrder(type: type, to: to, body: body.trimmingCharacters(in: .whitespacesAndNewlines),
                                          tarea: named("tarea"), estado: named("estado"), padre: named("padre"), hito: named("hito"),
-                                         quitar: named("quitar"), editar: named("editar"))))
+                                         quitar: named("quitar"), editar: named("editar"),
+                                         en: named("en") ?? named("carpeta"), commit: named("commit") ?? named("rama"),
+                                         heavy: heavy, minutes: named("tiempo") ?? named("minutos"))))
             cursor = m.range.location + m.range.length
         }
         addText(ns.length)
@@ -256,8 +288,13 @@ private struct OrderRow: View {
 
             if isExpanded {
                 Divider()
-                MarkdownText(text: order.body)
-                    .padding(12)
+                if let commands = order.commands {
+                    CommandList(commands: commands, details: order.runDetails)
+                        .padding(12)
+                } else {
+                    MarkdownText(text: order.body)
+                        .padding(12)
+                }
             }
         }
         .background {
@@ -278,6 +315,40 @@ private struct OrderRow: View {
             }
         }
         .clipShape(.rect(cornerRadius: 12, style: .continuous))
+    }
+}
+
+/// The commands of an order to run them, one per line and numbered (as the result names them); a long one wraps.
+private struct CommandList: View {
+    let commands: [String]
+    let details: String?
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 8) {
+            if let details {
+                Text(details)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            VStack(alignment: .leading, spacing: 6) {
+                ForEach(Array(commands.enumerated()), id: \.offset) { index, line in
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text("\(index + 1)")
+                            .monospacedDigit()
+                            .foregroundStyle(.tertiary)
+                            .frame(minWidth: 14, alignment: .trailing)
+                        Text(line)
+                            .frame(maxWidth: .infinity, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                }
+            }
+            .font(.system(.footnote, design: .monospaced))
+            .padding(10)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .background(.fill.quaternary, in: RoundedRectangle(cornerRadius: 8, style: .continuous))
+        }
+        .textSelection(.enabled)
     }
 }
 

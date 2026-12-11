@@ -416,6 +416,12 @@ final class ThreadViewModel {
     func limitAction(_ action: LimitAction) { client.send(.limitAction(threadId: threadId, action: action)) }
 
     func suggestion(_ action: SuggestionAction) { client.send(.suggestion(threadId: threadId, action: action)) }
+    /// The host lets the iPhone turn «Relevo suggests» off (it says how it is set).
+    var canTurnOffSuggestions: Bool { client.suggestMode != nil }
+    func turnOffSuggestions() {
+        client.setSuggestMode("off")
+        client.toast = String(localized: "Model suggestions are off. Settings › Relevo suggests turns them back on.")
+    }
 
     func toggle(_ item: RemoteItem) { toggle(id: item.id) }
 
