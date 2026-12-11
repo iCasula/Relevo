@@ -4,6 +4,30 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.97 — 2026-12-11
+
+### Added
+
+- **Model suggestions turn off from the suggestion itself.** «Desactivar» on the desktop's suggestion card, «Turn
+  off» on the Mac's and «Turn off suggestions» in the iPhone card's menu stop Relevo suggesting a model as you type,
+  in every thread at once. The iPhone's Settings now has «Relevo suggests» too, to turn them back on.
+- **Threads in your own order.** Drag a project's threads in the desktop's sidebar, or use Reorder on the iPhone:
+  the host keeps the order and every client shows it, a team moving as one. A new thread still comes first, and
+  «Sort threads by recent activity» in the project's menu goes back to the usual order. Hosts and apps that don't
+  know of it ignore it.
+- **A team can be edited from the iPhone.** Edit in the team's sheet changes the goal, each agent's name,
+  subscription, model, reasoning and instructions, who is in the team, the daily budget, the guardrail and whether
+  the orchestrator decides permissions. The plan for when the quota runs out, the auditor and periodic tasks stay
+  on the desktop.
+
+### Changed
+
+- **A team's requests to you fold on the desktop.** The pinned requests fold to one line with the newest, and stay
+  folded until a new one comes.
+- **Commands and their output fit the iPhone's screen.** An order to run commands shows them one per line,
+  numbered as its result names them, with where and over what they run. Code blocks wrap in a smaller font (↔
+  scrolls them sideways again), and a long one shows its first and last lines, where a failure is.
+
 ## 0.7.96 — 2026-12-10
 
 ### Added
