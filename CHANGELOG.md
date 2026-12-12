@@ -4,6 +4,17 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.100 — 2026-12-12
+
+### Fixed
+
+- **An Antigravity agent no longer says it compacted when it didn't.** When a team member got a new task with a
+  big context, Relevo asked agy for `/compact`; an agy that hands it to the model as a message got an answer ("I
+  can't run /compact") and Relevo still said «Contexto compactado», so the session kept growing task after task.
+  A compaction now counts only when agy reports it. If agy took the command as a message, no session on that
+  subscription asks again until the host restarts, and the new task starts in a fresh session after a handoff
+  note instead of going into the big one.
+
 ## 0.7.99 — 2026-12-12
 
 ### Fixed
