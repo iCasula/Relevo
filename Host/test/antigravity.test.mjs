@@ -103,7 +103,9 @@ process.stdin.on('end', () => {
     process.stderr.write('Error: failed to construct executor: failed to resolve components: unknown component: tool "browser_click" not found in registry\\n');
     process.exit(1);
   }
-  if (message === '/compact') console.log(JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'c1', step_index: 4, state: 'DONE', step_type: 'checkpoint' } }));
+  // With COMPACT_AS_TEXT it hands /compact to the model, as an agy seen on Windows did: an answer, no checkpoint.
+  if (message === '/compact' && process.env.COMPACT_AS_TEXT) console.log(JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'c1', step_index: 1, state: 'DONE', step_type: 'agent_response', text: 'No puedo ejecutar /compact.' } }));
+  else if (message === '/compact') console.log(JSON.stringify({ event: 'step_update', step_update: { conversation_id: 'c1', step_index: 4, state: 'DONE', step_type: 'checkpoint' } }));
   console.log(JSON.stringify({ event: 'result', result: { conversation_id: 'c1', status: 'SUCCESS', response: message === '/compact' ? '' : 'ok' } }));
 });
 `, { mode: 0o755 });
@@ -135,6 +137,13 @@ process.stdin.on('end', () => {
   assert.ok(!run.args.includes('--disable-slash-commands'), 'its own /compact goes as a command');
   assert.deepEqual(compacted, [{ ok: true }]);
   assert.deepEqual(notices, [], 'a compaction it asked for is not news');
+
+  // An agy that answers /compact instead of running it compacted nothing, whatever the turn says.
+  const asText = new AntigravitySession({ bin, cwd: dir, env: { ...process.env, COMPACT_AS_TEXT: '1' }, model: 'gemini-4-neon-medium', mode: 'full', agent: 'relevo' });
+  const said = [];
+  asText.on('compacted', (c) => said.push(c));
+  await turn(asText, () => asText.compact());
+  assert.deepEqual(said, [{ ok: false, asText: true }]);
 
   // A newer agy that doesn't build the agent: the same turn again with agy's own, once, and a notice.
   fs.rmSync(log);

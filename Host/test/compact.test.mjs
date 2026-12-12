@@ -169,3 +169,44 @@ test('Claude Code compacts with /compact; a compaction that didn\'t happen says 
   assert.deepEqual(events, [['notice', 'Claude ha compactado el contexto'], ['selfCompacted', undefined]]);
   assert.equal(new ClaudeSession({ bin: 'claude', cwd: '/', env: {}, model: 'default', mode: 'full' }).compact(), false, 'no session yet');
 });
+
+test('a CLI that takes its compaction command as a message compacted nothing: no session on that subscription tries again, and a task it made room for starts after a handoff note', async () => {
+  const { h, t, r, notices, nexts, compacts } = stand({ team: true });
+  const renewals = [];
+  h.teams.renewIfFull = (th, o) => { renewals.push(o); return true; };
+  t.accountId = 'AGY';
+  r.context = { used: 126_000, window: 1_000_000 };
+  assert.equal(h._compact(t, 'Tarea nueva', { forTask: true }), true);
+  await new Promise((resolve) => setImmediate(resolve));
+  assert.deepEqual(compacts, [1]);
+  // What the session says as its turn ends (Host wires it to r.compacting), then the turn ending.
+  r.compacting.ok = false;
+  r.compacting.asText = true;
+  h._compactDone(t, false);
+  clearTimeout(r.compactTimer);
+  assert.match(notices.at(-1), /recibió su comando de compactar como un mensaje y no ha compactado nada/);
+  assert.ok(!notices.some((n) => /Contexto compactado/.test(n)), 'never "compacted" when it wasn\'t');
+  assert.deepEqual(renewals, [{ forTask: true }], 'the task it made room for waits for a fresh session, whatever the size');
+  assert.deepEqual(nexts, [], 'the task doesn\'t go into the big session');
+
+  // Another session on that subscription (a new one, or another member) doesn't try: its note instead.
+  t.sessionId = 's2';
+  r.isRunning = false;
+  t.compactedAt = 0;
+  assert.equal(h._compact(t, 'La sesión va por 450 k'), false);
+  const other = stand();
+  other.t.accountId = 'CX';
+  other.h.compactAsText = h.compactAsText;
+  assert.equal(other.h._compact(other.t, 'otra suscripción'), true, 'another subscription still compacts');
+  clearTimeout(other.r.compactTimer);
+
+  // A plain failure (a timeout, an error) is not that: other sessions may still try.
+  const plain = stand({ team: true });
+  plain.t.accountId = 'AGY2';
+  plain.h.teams.renewIfFull = () => false;
+  assert.equal(plain.h._compact(plain.t, 'x'), true);
+  plain.h._compactDone(plain.t, false);
+  clearTimeout(plain.r.compactTimer);
+  assert.equal(plain.h.compactAsText?.has('AGY2') ?? false, false);
+  assert.match(plain.notices.at(-1), /no ha podido compactar su contexto/);
+});

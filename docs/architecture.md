@@ -108,7 +108,10 @@ arrives.
   left, move to given ones in order, or wait for the reset and carry on.
 - Long sessions **compact or renew themselves**. An agent whose CLI has its own compaction (Claude Code's
   `/compact`, Codex's `thread/compact/start`, Antigravity's `/compact`) runs it in place: no note turn and nothing
-  handed over. Otherwise, or if the context is still too big right after one, the agent writes its own handoff
+  handed over. It counts only when the CLI says it compacted (Claude Code's compact boundary, an Antigravity
+  checkpoint): an agy that hands `/compact` to the model as a message gets an answer and compacts nothing, and then
+  no session on that subscription asks again until the host restarts. Otherwise, or if the context is still too
+  big right after one, the agent writes its own handoff
   note and continues in a fresh session, whose trace file holds only the session that ended and names the one
   before. With `renewIdle` on, an idle agent does it shortly before its provider's prompt cache expires (five
   minutes; an hour for Claude Code with a subscription). A team member does it too when it gets a new task once

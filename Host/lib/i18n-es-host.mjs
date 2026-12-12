@@ -201,6 +201,7 @@ export const ES_HOST = {
   'Context compacted': 'Contexto compactado',
   'it was at {k} k tokens': 'iba por {k} k tokens',
   "The agent couldn't compact its context: it is renewed with its handoff note when its context is full": 'El agente no ha podido compactar su contexto: se renovará con su nota de traspaso cuando lo tenga lleno',
+  'The agent took its compaction command as a message and compacted nothing: on this subscription it is renewed with its handoff note instead': 'El agente recibió su comando de compactar como un mensaje y no ha compactado nada: con esta suscripción se renovará con su nota de traspaso',
   'Idle for a few minutes with {k} k tokens of context, while the cache is warm': 'Lleva unos minutos parado con {k} k tokens de contexto y la caché aún caliente',
   'The session is at {k} k tokens of context': 'La sesión va por {k} k tokens de contexto',
   'the last one was at {k} k tokens of context': 'la anterior iba por {k} k tokens de contexto',

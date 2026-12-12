@@ -1373,7 +1373,7 @@ test('«Avisos»: each push goes out only if its switch is on; what asks you and
 });
 
 test('a new task once the last one is done starts light: compacted first, or a handoff note where it can\'t compact', () => {
-  const { teams, team, lead, exec } = stand();
+  const { teams, team, lead, exec, notices } = stand();
   teams._deliver = Teams.prototype._deliver;
   const rts = new Map();
   const rt = (t) => { if (!rts.has(t.id)) rts.set(t.id, { isRunning: false, approvals: new Map(), backgroundTasks: [], context: { used: 85_000, window: null } }); return rts.get(t.id); };
@@ -1414,6 +1414,12 @@ test('a new task once the last one is done starts light: compacted first, or a h
   finish(); E.accountId = 'gem'; canCompact = false; give();
   assert.equal(started[0]?.label, 'traspaso');
   assert.equal(exec.noteRequested, true);
+  // Its compaction for the task failed (Host._compactDone): the same, whatever its size; otherwise only if full.
+  exec.noteRequested = false; finish();
+  assert.equal(teams.renewIfFull(E), false, 'not full: nothing now');
+  assert.equal(teams.renewIfFull(E, { forTask: true }), true);
+  assert.equal(started[0]?.label, 'traspaso');
+  assert.match(notices.at(-1) ?? '', /Tarea nueva con la anterior ya terminada y 85 k tokens de contexto: antes, el agente escribe su nota de traspaso/);
 });
 
 test('sesion= reads the same for a task and for an inquiry: an inquiry no longer ignores sesion="limpia"', () => {

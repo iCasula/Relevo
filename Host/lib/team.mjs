@@ -2416,7 +2416,7 @@ export class Teams {
     const h = this.host;
     if (h.accountsById?.get(t.accountId)?.usesAPIKey) return false;
     const k = Math.round(used / 1000);
-    if (h._compact?.(t, i18n.t('A new task once the last one is done, with {k} k tokens of context', { k }))) {
+    if (h._compact?.(t, i18n.t('A new task once the last one is done, with {k} k tokens of context', { k }), { forTask: true })) {
       t.teamPrimed = false; // the summary may keep little of the team's instructions: the task brings them again
       return true;
     }
@@ -2469,12 +2469,16 @@ export class Teams {
     return this._maybeRefresh(team, member, t);
   }
 
-  /** Its compaction didn't work (Host._compactDone): renewed with its handoff note now if its context is full. */
-  renewIfFull(t) {
+  /**
+   * Its compaction didn't work (Host._compactDone): renewed with its handoff note now if its context is full, or
+   * whatever its size if it was making room for a new task (`forTask`), which then starts in the fresh session
+   * instead of going into the big one it was meant to leave.
+   */
+  renewIfFull(t, { forTask = false } = {}) {
     const team = this.of(t);
     const member = this.memberOf(t);
     if (!team || !member || team.status !== 'active' || member.awaitingAnswer || member.noteRequested) return false;
-    return this._maybeRefresh(team, member, t);
+    return this._maybeRefresh(team, member, t, forTask ? 'auto' : false);
   }
 
   /** You asked for this agent's session to be renewed now: true if it starts at once (else, when its turn ends). */

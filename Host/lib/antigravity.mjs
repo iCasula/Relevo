@@ -243,7 +243,11 @@ export class AntigravitySession extends EventEmitter {
     this._run(prompt, skipPermissions, false);
   }
 
-  /** agy's own compaction (/compact): it summarises the conversation's older steps in place and ends the turn. */
+  /**
+   * agy's own compaction (/compact): it summarises the conversation's older steps in place and ends the turn. It
+   * compacted only if a checkpoint came: an agy that hands /compact to the model as a message gets an answer
+   * instead ("no puedo ejecutar /compact"), and that compacted nothing.
+   */
   compact() {
     this.compacting = true;
     this._run('/compact', this.mode === 'full' && !this.guarded, true);
@@ -261,6 +265,7 @@ export class AntigravitySession extends EventEmitter {
     this.failed = false;
     this.streamed = new Set();
     this.anyText = false;
+    this.checkpointed = false;
     this.calls = { count: 0, tokens: 0, cache: 0 }; // this turn's model calls, added up
     this.lastActive = Date.now();
     this.emit('status', t('{agent} is working…', { agent: 'Gemini' }));
@@ -364,7 +369,12 @@ export class AntigravitySession extends EventEmitter {
         this.lastUsage = { conversation: this.conversationId, total, cache: cacheTotal };
         if (tokens > 0) this.emit('tokens', { tokens, cacheShare: Math.min(1, Math.max(0, cache / tokens)), cost: null, conversationTotal: total });
       }
-      if (this.compacting) { this.compacting = false; this.emit('compacted', { ok: !this.failed }); }
+      if (this.compacting) {
+        // No checkpoint: it didn't compact. If the model answered, /compact reached it as a message (`asText`).
+        this.compacting = false;
+        const ok = !this.failed && this.checkpointed;
+        this.emit('compacted', ok ? { ok } : { ok, ...(!this.failed && this.anyText ? { asText: true } : {}) });
+      }
       this.turnActive = false;
       this.emit('turnFinished');
       const denied = r.denied_actions ?? [];
@@ -391,7 +401,8 @@ export class AntigravitySession extends EventEmitter {
     } else if (s.step_type === 'checkpoint') {
       // agy compacted the conversation (its /compact, or by itself past AGY_COMPACT_AT): the size it had is gone,
       // and the next model call says the new one.
-      if (state === 'DONE' && !this.compacting) { this.emit('notice', t('{agent} compacted the context', { agent: 'Antigravity' })); this.emit('selfCompacted'); }
+      if (state === 'DONE' && this.compacting) this.checkpointed = true;
+      else if (state === 'DONE') { this.emit('notice', t('{agent} compacted the context', { agent: 'Antigravity' })); this.emit('selfCompacted'); }
     } else if (s.step_type === 'tool') {
       const info = s.tool_info ?? {};
       const name = s.tool_name ?? info.name ?? t('tool');

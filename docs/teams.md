@@ -110,7 +110,8 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
   just the team's memory and the task, for work that doesn't need what the agent had in mind;
 - starts a new task light: when an executor or the researcher gets one once its last task is done, with 60 k
   tokens of context or more, its agent compacts that context first (one call; a summary of what it did stays), or
-  writes its handoff note and starts the task in a fresh session where it can't compact. Otherwise every call of
+  writes its handoff note and starts the task in a fresh session where it can't compact or its compaction fails
+  (the task never goes into the big session it was meant to leave). Otherwise every call of
   the new task would reread the old one. Not for an urgent task, an agent on an API key, or a task the
   orchestrator gives with `sesion="sigue"`, to go on with what the agent has in mind;
 - runs itself what needs no model (`<relevo:ejecutar>`): commands the orchestrator already wrote in full, such as

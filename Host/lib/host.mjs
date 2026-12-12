@@ -2102,7 +2102,7 @@ export class Host {
       // What a model call processed is what it cost: a team member's task adds it up.
       if (call && t.team) { try { this.teams.onModelCall(t, used); } catch (e) { this.log(i18n.t('team: {error}', { error: e.message })); } }
     });
-    s.on('compacted', (c) => { if (r.compacting) r.compacting.ok = c?.ok !== false; });
+    s.on('compacted', (c) => { if (r.compacting) { r.compacting.ok = c?.ok !== false; r.compacting.asText = !!c?.asText; } });
     // It compacted by itself in the middle of its work: a team member's task counts it.
     s.on('selfCompacted', () => { if (t.team) { try { this.teams.onSelfCompact(t); } catch (e) { this.log(i18n.t('team: {error}', { error: e.message })); } } });
     s.on('failure', (f) => {
@@ -2423,15 +2423,17 @@ export class Host {
    * The agent's own compaction (Claude Code's /compact, Codex's thread/compact/start, agy's /compact): it summarises
    * its older context in place and keeps its session, with no note turn and nothing handed over. Its turn isn't
    * work: it isn't reported to a team, and what waits goes after it. False if this agent can't (no session, a CLI
-   * without it) or compacted a moment ago: then the caller renews with a handoff note.
+   * without it, one that took it as a message on this subscription) or compacted a moment ago: then the caller
+   * renews with a handoff note. `forTask`: it makes room for a new task, which waits for it.
    */
-  _compact(t, why) {
+  _compact(t, why, { forTask = false } = {}) {
     const s = this.agents.get(t.id);
     const r = this._rt(t);
     if (!s?.compact || !t.sessionId || r.isRunning || r.compacting || this.settings.compact === false) return false;
     if (t.noCompact === t.sessionId || (t.compactedAt && now() - t.compactedAt < COMPACT.again)) return false;
+    if (this.compactAsText?.has(t.accountId)) return false;
     const used = r.context?.used ?? 0;
-    r.compacting = { at: now(), used };
+    r.compacting = { at: now(), used, forTask };
     r.isRunning = true;
     r.turnStartedAt = now();
     r.turnItems = [];
@@ -2448,7 +2450,11 @@ export class Host {
 
   /**
    * A compaction ended (`ok`: the agent says it compacted): the thread goes on with what waits for it. If it
-   * couldn't, this session doesn't try again, and one with its context full is renewed with its handoff note.
+   * couldn't, this session doesn't try again, and one with its context full is renewed with its handoff note; so is
+   * one making room for a new task, whatever its size, before the task goes. A CLI that took the command as a
+   * message (the model answered "I can't run /compact") won't do better next time: no session on that subscription
+   * tries again until the host restarts. An Antigravity researcher spent four of them in a day that way, and its
+   * context grew from 66 k to 126 k tokens while each one said "Contexto compactado".
    */
   _compactDone(t, ok, { goOn = true } = {}) {
     const r = this._rt(t);
@@ -2461,11 +2467,14 @@ export class Host {
     r.finishedAt = Date.now();
     if (ok) { r.context = null; r.sessionTokens = 0; }
     else t.noCompact = t.sessionId ?? true;
-    this._append(t, { id: uuid(), kind: 'notice', text: ok ? `${i18n.t('Context compacted')}${c.used ? ` (${i18n.t('it was at {k} k tokens', { k: Math.round(c.used / 1000) })})` : ''}` : i18n.t("The agent couldn't compact its context: it is renewed with its handoff note when its context is full") });
+    if (!ok && c.asText && t.accountId) (this.compactAsText ??= new Set()).add(t.accountId);
+    const failed = c.asText ? i18n.t('The agent took its compaction command as a message and compacted nothing: on this subscription it is renewed with its handoff note instead')
+      : i18n.t("The agent couldn't compact its context: it is renewed with its handoff note when its context is full");
+    this._append(t, { id: uuid(), kind: 'notice', text: ok ? `${i18n.t('Context compacted')}${c.used ? ` (${i18n.t('it was at {k} k tokens', { k: Math.round(c.used / 1000) })})` : ''}` : failed });
     this._changed(t);
     this._saveThread(t);
     if (!goOn) return;
-    if (!ok && (t.team ? this.teams.renewIfFull(t) : this._maybeRenewSolo(t))) return;
+    if (!ok && (t.team ? this.teams.renewIfFull(t, { forTask: c.forTask }) : this._maybeRenewSolo(t))) return;
     this._checkRestart();
     this._next(t);
   }
