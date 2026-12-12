@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
-import { Teams, parseOrders, looksLikeRecord, milestonesBlock, decisionsBlock, currentMilestone, preamble } from '../lib/team.mjs';
+import { Teams, parseOrders, looksLikeRecord, milestonesBlock, decisionsBlock, currentMilestone, preamble, sessionRenew } from '../lib/team.mjs';
 import { openLedger } from '../lib/ledger.mjs';
 import { Host, NOTIFY_DEFAULTS, notifyGroup } from '../lib/host.mjs';
 
@@ -1414,6 +1414,24 @@ test('a new task once the last one is done starts light: compacted first, or a h
   finish(); E.accountId = 'gem'; canCompact = false; give();
   assert.equal(started[0]?.label, 'traspaso');
   assert.equal(exec.noteRequested, true);
+});
+
+test('sesion= reads the same for a task and for an inquiry: an inquiry no longer ignores sesion="limpia"', () => {
+  assert.equal(sessionRenew({ sesion: 'limpia' }), 'clean');
+  assert.equal(sessionRenew({ 'sesión': 'Nueva' }), true);
+  assert.equal(sessionRenew({ sesion: 'sigue' }), false);
+  assert.equal(sessionRenew({}), 'auto');
+  assert.equal(sessionRenew(undefined, false), false, 'an urgent task keeps the session it has');
+  const { teams, team, delivered, lead } = stand();
+  const ask = (attrs) => teams._order(team, lead, { type: 'investigar', to: null, body: 'revisa el diff', ...(attrs ? { attrs } : {}) });
+  ask({ sesion: 'limpia' });
+  ask({ sesion: 'sigue' });
+  ask();
+  assert.deepEqual(delivered.filter((d) => d.to === 'Investigador').map((d) => d.from.renew), ['clean', false, 'auto']);
+  // A task still reads it as before, an urgent one included.
+  teams._order(team, lead, { type: 'urgente', to: 'Ejecutor 1', body: 'para', attrs: { sesion: 'limpia' } });
+  teams._order(team, lead, { type: 'urgente', to: 'Ejecutor 1', body: 'para otra vez' });
+  assert.deepEqual(delivered.filter((d) => d.to === 'Ejecutor 1').map((d) => d.from.renew), ['clean', undefined]);
 });
 
 test('sesion="limpia": no handoff note, a clean session at once with the team\'s memory and the task, not the task twice', () => {

@@ -46,7 +46,7 @@ language the apps are shown in:
 |---|---|
 | `<relevo:tarea para="…">` | Give a task to an executor (optionally in a fresh session after its handoff note, `sesion="nueva"`, a clean one at once, `sesion="limpia"`, or the same session as it is, `sesion="sigue"`; or with a reasoning level; `pesada="sí"` for one that builds or runs QEMU) |
 | `<relevo:urgente para="…">` | Interrupt what an agent is doing |
-| `<relevo:investigar>` | Ask the researcher |
+| `<relevo:investigar>` | Ask the researcher (`sesion=` works as for a task) |
 | `<relevo:pregunta>` / `<relevo:respuesta para="…">` | A question to the orchestrator, and its answer |
 | `<relevo:pedir>` | Ask **you** for something. It is the only thing that reaches your phone as a request |
 | `<relevo:hito>` / `<relevo:hecho>` | Add a milestone or sub-milestone; mark one as reached |
@@ -106,8 +106,8 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
   nor says anything (a search over a whole disk, a wait for a process that never ends), once per command, so it
   stops it or lets a long build go on (`RELEVO_TOOL_STALL`, in seconds; 0 turns it off). An Antigravity member's
   steps show their command, search or file, which agy names its own way;
-- lets the orchestrator start a task in a clean session (`sesion="limpia"`): no note and no summary, just the
-  team's memory and the task, for work that doesn't need what the agent had in mind;
+- lets the orchestrator start a task or an inquiry in a clean session (`sesion="limpia"`): no note and no summary,
+  just the team's memory and the task, for work that doesn't need what the agent had in mind;
 - starts a new task light: when an executor or the researcher gets one once its last task is done, with 60 k
   tokens of context or more, its agent compacts that context first (one call; a summary of what it did stays), or
   writes its handoff note and starts the task in a fresh session where it can't compact. Otherwise every call of
