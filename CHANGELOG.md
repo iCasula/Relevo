@@ -4,6 +4,14 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.99 — 2026-12-12
+
+### Fixed
+
+- **An inquiry starts in the session the orchestrator asks for.** `sesion="limpia"`, `"nueva"` and `"sigue"` on
+  `<relevo:investigar>` were ignored: the researcher always went on in its old session, which could already be
+  compacted and lose the task it was given. They now work as they do on a task.
+
 ## 0.7.98 — 2026-12-11
 
 ### Fixed
