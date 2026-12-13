@@ -20,7 +20,7 @@
 
 *Relevo* is Spanish for "relay", as in a relay race. It is a tool for sharing out work among AI coding agents
 and coordinating them. It runs the official command-line agents you already use (Claude Code, Codex,
-Antigravity, Grok Build and others) on your own computer, and lets you follow and steer them from a desktop app or from
+Antigravity, Grok Build, OpenCode and others) on your own computer, and lets you follow and steer them from a desktop app or from
 your iPhone.
 
 - 👥 **Agents that work as a team.** An orchestrator hands out tasks to executors, a researcher and an auditor,
@@ -46,6 +46,7 @@ flowchart LR
   core --> codex["Codex"]
   core --> agy["Antigravity"]
   core --> grok["Grok Build"]
+  core --> opencode["OpenCode"]
   core --> more["ACP and API agents"]
 ```
 
@@ -95,6 +96,7 @@ More detail in [Architecture](docs/architecture.md).
 | Codex | Your own ChatGPT subscription, or an OpenAI API key (pay-per-use) |
 | Antigravity (Gemini) | Your own Google account, signed in with Antigravity's CLI in a terminal on the host |
 | Grok Build | Your own Grok plan, signed in with `grok login` in a terminal on the host, or a Grok API key (pay-per-use). See [Grok Build](#grok-build) |
+| OpenCode | Your own OpenCode plan (OpenCode Go, for example), signed in with OpenCode's own sign-in in a terminal on the host. See [OpenCode](#opencode) |
 | Anthropic-compatible APIs (DeepSeek, Anthropic API, others) | An API key, pay-per-use |
 | ACP agents (Gemini CLI, DeepSeek Harness, any other) | Whatever the agent uses |
 
@@ -128,7 +130,7 @@ From a computer with this repository, over ssh:
 Host/deploy/install.sh user@server /path/to/relevo-host /path/to/projects
 ```
 
-Then on the server: `relevo-host login claude` (and `codex`, `grok`… for each provider you use) and
+Then on the server: `relevo-host login claude` (and `codex`, `grok`, `opencode`… for each provider you use) and
 `relevo-host pair`.
 
 ### macOS
@@ -191,7 +193,7 @@ terms, and it is not a way around their limits.
 - **Official CLIs, unmodified.** Relevo starts each provider's own program as published. It doesn't patch it,
   remove any of its sign-in methods or reuse its credentials anywhere else.
 - **Sign-in stays between you and the provider.** You sign in to a Claude account in Claude Code's own flow, and
-  to Grok Build with `grok login`, in a terminal on your host. Relevo never sees, stores or relays credentials,
+  to Grok Build with `grok login` and to OpenCode with its own sign-in (`opencode acp --login`), in a terminal on your host. Relevo never sees, stores or relays credentials,
   sign-in codes or session tokens.
 - **Limits are respected.** When a subscription reaches its limit, its agent waits for the reset, or the work
   continues with a different provider or a pay-per-use API key, whichever you chose.
@@ -227,14 +229,32 @@ Notes from SpaceXSI's [consumer terms](https://spacexsi.com/legal/terms-of-servi
 Grok Bot, SpaceXSI's assistant for Slack and Teams, runs on its own cloud computer and has no local agent
 interface, so Relevo doesn't drive it.
 
+### OpenCode
+
+- **Only through `opencode acp`.** Relevo starts the official `opencode` program and talks to it only over
+  `opencode acp`, the Agent Client Protocol interface OpenCode documents for other programs: for its sessions, to
+  check the account and to sign in. Relevo never calls OpenCode's or any model provider's API itself, and runs no
+  other provider's CLI for it.
+- **You sign in, in OpenCode's own flow.** `relevo-host login opencode` runs `opencode acp --login` in a terminal
+  on the host, which starts OpenCode's own sign-in: you choose your plan and sign in on its page. The sign-in is kept in the account's own folder on
+  the host, apart from the OpenCode you use yourself, and Relevo never reads it.
+- **Limits are OpenCode's to set.** OpenCode Go has a 5-hour, a weekly and a monthly limit. OpenCode doesn't report
+  them to other programs (Go's usage endpoint takes your API key, which Relevo never has), so Relevo can't show them
+  ahead of time. When a turn reports the limit, the thread waits or moves on as you chose.
+- **A plan covers you.** OpenCode Go and Go Plus cover the person who subscribes. Keep the host signed in to your
+  plan for your own use.
+- **Its models are OpenCode's.** Relevo lists the models OpenCode offers the account, with the effort levels each
+  one has, and you choose one per thread or team member, for example a model from another family as the team's
+  auditor.
+
 ## Good to know
 
 - **Language.** The apps are in English and Spanish, following your system's language. The instructions agents
   give each other, and the tags they use to coordinate, are in Spanish; that is a protocol between agents, not
   text you need to read.
 - **Not affiliated.** Relevo is an independent project. It is not built, endorsed or sponsored by Anthropic,
-  OpenAI, Google, SpaceXSI or any other provider. Claude, Claude Code, Codex, ChatGPT, Gemini, Antigravity, Grok,
-  Grok Build and the other names and logos belong to their owners and are used only to identify the services Relevo connects to.
+  OpenAI, Google, SpaceXSI, Anomaly or any other provider. Claude, Claude Code, Codex, ChatGPT, Gemini, Antigravity, Grok,
+  Grok Build, OpenCode and the other names and logos belong to their owners and are used only to identify the services Relevo connects to.
 
 ## License
 

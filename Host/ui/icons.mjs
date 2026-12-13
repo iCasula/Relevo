@@ -118,6 +118,7 @@ const GLYPH = {
   key: '<circle cx="8" cy="15" r="3.5" stroke-width="2.6"/><path d="m10.6 12.4 8-8M16 7l2.5 2.5" stroke-width="2.6"/>',
   cpu: '<rect x="6" y="6" width="12" height="12" rx="2" stroke-width="2.6"/>',
   'slash.circle': '<circle cx="12" cy="12" r="7" stroke-width="2.6"/><path d="m16.5 7.5-9 9" stroke-width="2.6"/>',
+  'chevron.left.forwardslash.chevron.right': '<path d="m8 7.5-4 4.5 4 4.5M16 7.5l4 4.5-4 4.5M13.6 5.5l-3.2 13" stroke-width="2.4"/>',
 };
 
 /** The Mac's ProviderBadge: a rounded square in the provider's tint (gradient) with its symbol in white. */

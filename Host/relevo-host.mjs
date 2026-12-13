@@ -61,7 +61,7 @@ function config() {
   const findBins = () => ({
     claude: cli('claude', env.RELEVO_CLAUDE, ['Claude']), codex: cli('codex', env.RELEVO_CODEX, ['Codex']),
     gemini: cli('gemini', env.RELEVO_GEMINI), antigravity: cli('agy', env.RELEVO_AGY, ['Antigravity', 'antigravity-cli', 'Google\\Antigravity']),
-    grok: cli('grok', env.RELEVO_GROK),
+    grok: cli('grok', env.RELEVO_GROK), opencode: cli('opencode', env.RELEVO_OPENCODE, ['OpenCode']),
   });
   const bins = findBins();
   const c = {
@@ -214,6 +214,7 @@ switch (command) {
       process.exit(2);
     }
     fs.mkdirSync(account.home, { recursive: true });
+    account.prepare?.();
     if (!account.bin) { console.error(t('{name}: program not found (set its path in Settings › Subscriptions › Program).', { name: account.name })); process.exit(1); }
     console.log(`${account.name} login for this host (${account.home}).`);
     if (account.loginInTerminal) console.log('Open the link it shows, sign in, and paste the code here if it asks for one. The sign-in happens between you and the provider: Relevo only starts its program.');

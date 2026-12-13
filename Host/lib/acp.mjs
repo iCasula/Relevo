@@ -1,5 +1,6 @@
 // Agent Client Protocol (JSON-RPC 2.0 over stdio), like ACPAgent.swift on the Mac: any ACP agent — Gemini CLI
-// (`gemini --experimental-acp`), Grok Build (`grok agent stdio`) or another — with the same events as ClaudeSession.
+// (`gemini --experimental-acp`), Grok Build (`grok agent stdio`), OpenCode (`opencode acp`) or another — with the
+// same events as ClaudeSession.
 
 import { EventEmitter } from 'node:events';
 import readline from 'node:readline';
@@ -13,8 +14,32 @@ const MODE_KEYWORDS = {
   full: ['never ask', 'auto', 'bypass', 'full'],
   plan: ['plan'],
 };
+/** Effort levels Relevo knows, low to high. */
+const EFFORT_ORDER = ['minimal', 'low', 'medium', 'high', 'xhigh', 'max'];
+/** How long a new session's mode, model and effort may take before its first prompt goes anyway. */
+const CONFIGURE_WAIT_MS = 15_000;
 const cap = (s, n = 4000) => (s.length > n ? `${s.slice(0, n)}\n…` : s);
 const text = (v) => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v, null, 1));
+
+/**
+ * The value of an agent's effort option (a config option of category `thought_level`) for Relevo's effort: the same
+ * level, else the nearest below it, else its lowest; its `default` when there is none. null: nothing to set.
+ */
+export function effortValue(effort, values) {
+  if (!values?.length) return null;
+  if (!effort) return values.includes('default') ? 'default' : null;
+  if (values.includes(effort)) return effort;
+  const i = EFFORT_ORDER.indexOf(effort);
+  const known = values.filter((v) => EFFORT_ORDER.includes(v)).sort((a, b) => EFFORT_ORDER.indexOf(a) - EFFORT_ORDER.indexOf(b));
+  if (i < 0 || !known.length) return null;
+  return [...known].reverse().find((v) => EFFORT_ORDER.indexOf(v) <= i) ?? known[0];
+}
+
+/** A select config option's choices, flat (ACP may group them): { id, name, detail }. */
+export function choices(option) {
+  const flat = (list) => (list ?? []).flatMap((o) => (Array.isArray(o?.options) ? flat(o.options) : [o]));
+  return flat(option?.options).map((o) => ({ id: o?.value ?? o?.id, name: o?.name ?? o?.label ?? o?.value ?? o?.id, detail: o?.description ?? null })).filter((o) => o.id);
+}
 
 function flatten(content) {
   if (typeof content === 'string') return content;
@@ -24,7 +49,7 @@ function flatten(content) {
   return content == null ? '' : text(content);
 }
 
-class RPC extends EventEmitter {
+export class RPC extends EventEmitter {
   constructor(bin, args, { cwd, env }) {
     super();
     this.next = 1;
@@ -66,9 +91,9 @@ export class ACPSession extends EventEmitter {
    * `authenticate(initResult)`: for an agent that wants an `authenticate` call before a session (Grok Build),
    * the id of the method to use among those `initialize` offers, or null when the one it needs isn't offered.
    */
-  constructor({ bin, args = [], cwd, env, model, mode, resumeId, agentName = t('The agent'), loginHint, guarded = false, authenticate = null }) {
+  constructor({ bin, args = [], cwd, env, model, effort = null, mode, resumeId, agentName = t('The agent'), loginHint, guarded = false, authenticate = null }) {
     super();
-    Object.assign(this, { bin, args, cwd, env, model: model === 'default' ? '' : model, mode, resumeId, agentName, loginHint, guarded, authenticate });
+    Object.assign(this, { bin, args, cwd, env, model: model === 'default' ? '' : model, effort: effort || null, mode, resumeId, agentName, loginHint, guarded, authenticate });
     this.rpc = null;
     this.sessionId = null;
     this.ready = false;
@@ -78,7 +103,14 @@ export class ACPSession extends EventEmitter {
     this.counter = 0;
     this.lastKind = null;
     this.modes = [];
+    this.modeConfigId = null; // the modes come as a config option (OpenCode's agents), not as session modes
+    this.baseMode = null; // the agent's own mode when the session opened
+    this.currentMode = null;
     this.modelConfigId = null;
+    this.effortConfigId = null;
+    this.effortValues = [];
+    this.currentEffort = null;
+    this.effortSet = false; // Relevo chose an effort in this session (so «automatic» goes back to the agent's default)
     this.loadSupported = false;
     this.loading = false;
     this.lastActive = Date.now();
@@ -138,40 +170,101 @@ export class ACPSession extends EventEmitter {
     this._ready(result.sessionId, result);
   }
 
-  _ready(id, info) {
+  async _ready(id, info) {
     this.sessionId = id;
-    this.ready = true;
     this.emit('session', id);
+    const options = Array.isArray(info?.configOptions) ? info.configOptions : [];
     let models = (info?.models?.availableModels ?? []).filter((m) => m.modelId).map((m) => ({ id: m.modelId, name: m.name ?? m.modelId, detail: m.description ?? null }));
     if (!models.length) {
-      const option = (info?.configOptions ?? []).find((o) => /model/i.test(o.id ?? ''));
+      const option = options.find((o) => o?.category === 'model') ?? options.find((o) => /model/i.test(o?.id ?? ''));
       if (option) {
         this.modelConfigId = option.id;
-        models = (option.options ?? []).map((o) => ({ id: o.value ?? o.id, name: o.name ?? o.label ?? o.value ?? o.id, detail: o.description ?? null })).filter((m) => m.id);
+        models = choices(option);
       }
     }
     if (models.length) this.emit('models', [{ id: 'default', name: t('Default') }, ...models]);
     this.modes = (info?.modes?.availableModes ?? []).filter((m) => m.id).map((m) => ({ id: m.id, name: `${m.name ?? m.id} ${m.description ?? ''}`.toLowerCase() }));
-    this._applyMode();
-    this._applyModel();
+    this.baseMode = this.currentMode = info?.modes?.currentModeId ?? null;
+    this._readOptions(options, true);
+    // Its mode, model and effort before its first prompt, so that turn already runs with them.
+    const rpc = this.rpc;
+    await Promise.race([this._configure(), new Promise((resolve) => { setTimeout(resolve, CONFIGURE_WAIT_MS).unref?.(); })]);
+    if (this.rpc !== rpc || this.closed) return;
+    this.ready = true;
     const pending = this.queued;
     this.queued = [];
     for (const p of pending) this._prompt(p);
   }
 
-  _applyMode() {
-    if (!this.sessionId || !this.modes.length) return;
-    // Under the guard, full access asks (and Relevo answers at once, except what it holds for you).
-    for (const k of MODE_KEYWORDS[this.mode === 'full' && this.guarded ? 'autoEdit' : this.mode] ?? []) {
-      const m = this.modes.find((x) => x.id.toLowerCase().includes(k) || x.name.includes(k));
-      if (m) { this.rpc?.request('session/set_mode', { sessionId: this.sessionId, modeId: m.id }); return; }
+  async _configure() {
+    await this._applyMode();
+    await this._applyModel();
+    await this._applyEffort();
+  }
+
+  /**
+   * What the session's config options say: its effort levels (category `thought_level`) and, for an agent that
+   * gives its modes as an option rather than as session modes (OpenCode's build and plan agents), its modes.
+   * They change with the model, so they're read again after every change.
+   */
+  _readOptions(options, opening = false) {
+    if (!Array.isArray(options)) return;
+    const effort = options.find((o) => o?.category === 'thought_level');
+    this.effortConfigId = effort?.id ?? null;
+    this.effortValues = choices(effort).map((c) => c.id);
+    this.currentEffort = effort?.currentValue ?? null;
+    const mode = options.find((o) => o?.category === 'mode');
+    if (mode && (this.modeConfigId || !this.modes.length)) {
+      this.modeConfigId = mode.id;
+      this.modes = choices(mode).map((m) => ({ id: m.id, name: `${m.name} ${m.detail ?? ''}`.toLowerCase() }));
+      this.currentMode = mode.currentValue ?? this.currentMode;
+      if (opening) this.baseMode = this.currentMode;
     }
   }
 
-  _applyModel() {
+  async _setOption(configId, value) {
+    const r = await this.rpc?.request('session/set_config_option', { sessionId: this.sessionId, configId, value });
+    if (r?.result?.configOptions) this._readOptions(r.result.configOptions);
+    return r;
+  }
+
+  /** The agent's mode for one of Relevo's (ask, autoEdit, full, plan), or null to leave it as it is. */
+  _modeFor(mode) {
+    // Under the guard, full access asks (and Relevo answers at once, except what it holds for you).
+    for (const k of MODE_KEYWORDS[mode === 'full' && this.guarded ? 'autoEdit' : mode] ?? []) {
+      const m = this.modes.find((x) => x.id.toLowerCase().includes(k) || x.name.includes(k));
+      if (m) return m.id;
+    }
+    // None named for it (OpenCode has build and plan): out of plan, back to the mode the session opened in.
+    return mode !== 'plan' && this.baseMode && !/plan/i.test(this.baseMode) ? this.baseMode : null;
+  }
+
+  async _applyMode() {
+    if (!this.sessionId || !this.modes.length) return;
+    const want = this._modeFor(this.mode);
+    if (!want || (this.modeConfigId && want === this.currentMode)) return;
+    this.currentMode = want;
+    const r = this.modeConfigId ? await this._setOption(this.modeConfigId, want) : await this.rpc?.request('session/set_mode', { sessionId: this.sessionId, modeId: want });
+    if (r?.error) this.currentMode = null;
+  }
+
+  async _applyModel() {
     if (!this.sessionId || !this.model) return;
-    if (this.modelConfigId) this.rpc?.request('session/set_config_option', { sessionId: this.sessionId, configId: this.modelConfigId, value: this.model });
-    else this.rpc?.request('session/set_model', { sessionId: this.sessionId, modelId: this.model });
+    if (this.modelConfigId) await this._setOption(this.modelConfigId, this.model);
+    else await this.rpc?.request('session/set_model', { sessionId: this.sessionId, modelId: this.model });
+  }
+
+  /** Relevo's effort as the agent's effort option, for an agent that has one (OpenCode's model variants). */
+  async _applyEffort() {
+    if (!this.sessionId || !this.effortConfigId) return;
+    // Automatic: the agent's own level (its configuration may set one), unless Relevo changed it in this session.
+    if (!this.effort && !this.effortSet) return;
+    const value = effortValue(this.effort, this.effortValues);
+    if (!value || value === this.currentEffort) return;
+    this.currentEffort = value;
+    this.effortSet = !!this.effort;
+    const r = await this._setOption(this.effortConfigId, value);
+    if (r?.error) this.currentEffort = null;
   }
 
   send(prompt) {
@@ -206,8 +299,8 @@ export class ACPSession extends EventEmitter {
 
   interrupt() { if (this.sessionId) this.rpc?.notify('session/cancel', { sessionId: this.sessionId }); }
   setMode(mode) { this.mode = mode; this._applyMode(); }
-  setModel(model) { this.model = model === 'default' ? '' : model; this._applyModel(); }
-  setEffort() {}
+  setModel(model) { this.model = model === 'default' ? '' : model; this._applyModel().then(() => this._applyEffort()); }
+  setEffort(effort) { this.effort = effort || null; this._applyEffort(); }
   refreshUsage() {}
 
   close(keepSession = false) {
@@ -227,7 +320,9 @@ export class ACPSession extends EventEmitter {
 
   _notification(method, params) {
     const u = params?.update;
-    if (method !== 'session/update' || this.loading || !u) return;
+    if (method !== 'session/update' || !u) return;
+    if (u.sessionUpdate === 'config_option_update') { this._readOptions(u.configOptions); return; }
+    if (this.loading) return;
     switch (u.sessionUpdate) {
       case 'agent_message_chunk':
         if (this.lastKind !== 'message') this.counter++;

@@ -111,7 +111,7 @@ export function notifyGroup(kind) {
   return null;
 }
 
-export const HOST_FEATURES = ['notifyKinds', 'hostUpdate', 'teamChores', 'steer', 'renewIdle', 'askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'grok', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
+export const HOST_FEATURES = ['notifyKinds', 'hostUpdate', 'teamChores', 'steer', 'renewIdle', 'askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'grok', 'opencode', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
   'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks', 'sendAck', 'editQueued', 'cleanSession', 'hideItems', 'threadOrder'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
@@ -139,6 +139,7 @@ export const PROVIDERS = {
   },
   antigravity: { name: 'Gemini' },
   grok: { name: 'Grok Build' },
+  opencode: { name: 'OpenCode' },
 };
 
 const uuid = () => crypto.randomUUID().toUpperCase();
@@ -819,7 +820,7 @@ export class Host {
     if (changes.cliPaths && typeof changes.cliPaths === 'object') {
       const paths = { ...(next.cliPaths ?? {}) };
       for (const [k, v] of Object.entries(changes.cliPaths)) {
-        if (!['claude', 'codex', 'antigravity', 'gemini', 'grok'].includes(k)) continue;
+        if (!['claude', 'codex', 'antigravity', 'gemini', 'grok', 'opencode'].includes(k)) continue;
         const p = String(v ?? '').trim().replace(/^"(.*)"$/, '$1');
         if (!p) { delete paths[k]; continue; }
         if (!fs.existsSync(p) || fs.statSync(p).isDirectory()) throw new Error(i18n.t("The program {path} doesn't exist", { path: p }));
@@ -1991,7 +1992,14 @@ export class Host {
     };
     const assistant = () => ({ id: uuid(), kind: 'assistant', text: '', accountId: account.id, model: t.model });
     s.on('session', (id) => { t.sessionId = id; this._saveThread(t); });
-    s.on('models', (models) => { account.models = models; this._saveState(); this._broadcastSnapshot(); });
+    // An account whose check lists its models (OpenCode, with every model's efforts) keeps that list: a session
+    // knows the efforts of its current model only.
+    s.on('models', (models) => {
+      if (account.listsModels && account.models?.length > 1) return;
+      account.models = models;
+      this._saveState();
+      this._broadcastSnapshot();
+    });
     s.on('status', (text) => { r.statusLine = text; this._changed(t, false); });
     const read = () => { r.carry = null; }; // the agent is answering: it got what this turn carried
     s.on('textDelta', (key, text) => { read(); r.lastOutputAt = now(); r.waitingTimer = false; const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text += text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false); });
@@ -2882,7 +2890,7 @@ export class Host {
   }
 
   _missingCLI(a) {
-    const name = { claude: 'claude', api: 'claude', codex: 'codex', antigravity: 'agy' }[a.def?.type] ?? a.def?.command ?? a.agentName;
+    const name = { claude: 'claude', api: 'claude', codex: 'codex', antigravity: 'agy', opencode: 'opencode' }[a.def?.type] ?? a.def?.command ?? a.agentName;
     return i18n.t("can't find “{program}” on {host}. Install it or say where it is in Settings › Subscriptions › {account} › Program.", { program: name, host: this.config.name, account: a.name });
   }
 

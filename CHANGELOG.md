@@ -4,6 +4,26 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- **OpenCode as a provider.** A host can run [OpenCode](https://opencode.ai) with your own plan (OpenCode Go, say)
+  as one more subscription: add it in Settings › Subscriptions and sign in with `relevo-host login opencode` in a
+  terminal on the host. Relevo talks to it only over `opencode acp`, for its sessions, its check and its sign-in
+  (`opencode acp --login`), and runs no other command or provider's CLI for it. The account keeps its sign-in and
+  sessions in its own folder, apart from the OpenCode you use yourself. Its check opens a session without a prompt,
+  so nothing is spent: the models it offers, with each one's effort levels, are the ones you pick for a thread or a
+  team member, for example as the team's auditor in Edit team › Auditor. OpenCode doesn't report its quota to
+  other programs, so Relevo can't show it. Install it with `npm install -g @opencode/cli`.
+
+### Fixed
+
+- **An ACP agent's mode and effort apply.** An agent that gives its modes and effort levels as session options
+  (OpenCode's build and plan agents, its models' variants) kept its defaults: plan mode, which keeps the auditor
+  read-only, and the effort you chose were ignored. They now apply before the session's first prompt, and the
+  auditor may read with an ACP agent's search and fetch tools.
+
 ## 0.7.100 — 2026-12-12
 
 ### Fixed

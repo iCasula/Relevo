@@ -128,6 +128,7 @@ const HELP = {
   codex: 'Opens the ChatGPT sign-in (Plus/Pro/Team plan) through Codex, with a device code.',
   gemini: 'Sign in to Antigravity CLI (<code>agy</code>) with your Google account: open the link it shows.',
   grok: 'Sign in to Grok Build (<code>grok login</code>) with your own Grok plan, in a terminal on the host: open the link it shows and enter the code there.',
+  opencode: 'Sign in to OpenCode with your own plan, such as OpenCode Go, in a terminal on the host (<code>opencode acp --login</code>, the sign-in of OpenCode itself): choose it there and sign in on the page it opens. Its models and their efforts appear once it is signed in.',
 };
 
 function drawAccounts(body, state, redraw) {
@@ -159,15 +160,15 @@ function drawAccounts(body, state, redraw) {
   const detail = body.querySelector('[data-detail]');
   const a = accountOf(hostId, state.account);
   if (!a) {
-    detail.innerHTML = `<div class="center"><div>${t('Choose a subscription')}</div><div class="caption" style="max-width:300px;text-align:center">${t("Relevo uses each CLI's official sign-in: Claude Code, Codex, Antigravity and Grok Build. It also supports pay-per-use APIs such as DeepSeek.")}</div></div>`;
+    detail.innerHTML = `<div class="center"><div>${t('Choose a subscription')}</div><div class="caption" style="max-width:300px;text-align:center">${t("Relevo uses each CLI's official sign-in: Claude Code, Codex, Antigravity, Grok Build and OpenCode. It also supports pay-per-use APIs such as DeepSeek.")}</div></div>`;
     return;
   }
   const def = defs.find((d) => d.id === a.id) ?? {};
   const s = a.status ?? {};
   const isAPI = !!a.usesAPIKey;
   const kind = a.kind.split(':')[0];
-  const cliKey = { claude: 'claude', api: 'claude', codex: 'codex', antigravity: 'antigravity', grok: 'grok' }[def.type] ?? null;
-  const cliName = { claude: 'claude', codex: 'codex', antigravity: 'agy', grok: 'grok' }[cliKey];
+  const cliKey = { claude: 'claude', api: 'claude', codex: 'codex', antigravity: 'antigravity', grok: 'grok', opencode: 'opencode' }[def.type] ?? null;
+  const cliName = { claude: 'claude', codex: 'codex', antigravity: 'agy', grok: 'grok', opencode: 'opencode' }[cliKey];
   const custom = sn.hostSettings?.cliPaths?.[cliKey] ?? '';
   const found = cliKey ? sn.hostCLIs?.[cliKey] ?? null : null;
   const canLogin = has(hostId, 'login') && !isAPI && (def.type !== 'acp' || sn.hostProviders?.acp.find((p) => p.id === def.preset)?.login);
@@ -339,6 +340,7 @@ function addAccountMenu(anchor, hostId, state, redraw) {
     ...(has(hostId, 'codexKey') ? [{ label: 'OpenAI API · Codex (API key)', action: () => addCodexKey() }] : []),
     { label: 'Gemini (Antigravity)', action: () => add({ type: 'antigravity' }) },
     ...(has(hostId, 'grok') ? [{ label: 'Grok Build', action: () => add({ type: 'grok' }) }, { label: 'Grok API · Grok Build (API key)', action: () => addGrokKey() }] : []),
+    ...(has(hostId, 'opencode') ? [{ label: 'OpenCode', action: () => add({ type: 'opencode' }) }] : []),
     '-',
     ...prov.api.map((p) => ({ label: p.id === 'custom' ? t('Another Anthropic-compatible API…') : `${p.name} (API)`, action: () => add({ type: 'api', preset: p.id }) })),
     '-',

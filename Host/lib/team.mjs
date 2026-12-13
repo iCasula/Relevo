@@ -3558,7 +3558,8 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     // Antigravity (headless) asks afterwards, to run again what it denied: the denied actions are in its text.
     const raw = req.input?.command ?? req.command ?? (/^agy$/i.test(tool) ? req.text : '') ?? '';
     const cmd = raw ? String(shellCommand(raw) ?? raw) : '';
-    const readTool = /^(Read|Glob|Grep|LS|WebSearch|WebFetch|NotebookRead|TodoWrite|Task|Agent)$/i.test(tool);
+    // ACP agents name a tool by its kind: read, search, fetch and think only read.
+    const readTool = /^(Read|Glob|Grep|LS|WebSearch|WebFetch|NotebookRead|TodoWrite|Task|Agent|search|fetch|think)$/i.test(tool);
     const ok = !held && (cmd ? isReadOnlyCommand(cmd) || !writesSomething(cmd) : readTool);
     if (ok) { req.respond(opt(true)); return 'allowed'; }
     return deny(`Eres el auditor y solo lees: ${held ? `Relevo lo detiene (${held.reason})` : cmd ? 'ese comando escribe, compila o arranca algo' : `${tool || 'esa herramienta'} cambia cosas`}. Sigue con lecturas: git log/show/diff, rg, cat, ls, Read.`);

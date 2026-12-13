@@ -25,7 +25,7 @@ const hostWith = (accounts) => {
 };
 
 test('a subscription is a sign-in with a provider plan; an API key or an ACP agent is not', () => {
-  assert.deepEqual([...SUBSCRIPTION_TYPES], ['claude', 'codex', 'antigravity', 'grok']);
+  assert.deepEqual([...SUBSCRIPTION_TYPES], ['claude', 'codex', 'antigravity', 'grok', 'opencode']);
   assert.equal(isSubscription({ type: 'claude' }), true);
   assert.equal(isSubscription({ type: 'codex' }), true);
   assert.equal(isSubscription({ type: 'antigravity' }), true);
