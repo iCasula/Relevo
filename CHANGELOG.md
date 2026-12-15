@@ -4,6 +4,17 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- **A tag that is only named is not taken for an order.** When an agent named a tag in a code span
+  (`` `<relevo:pedir>` ``) and gave the real order further on, the mention was read as the order's start and
+  swallowed everything up to the real closing tag: the request, task or command went out with the prose in
+  between as its text, and an order in between (a decision, a record) was lost. Tags in one-line code spans now
+  stay text, as those in code blocks already did, for the host, the desktop and web interface and the iPhone app.
+  The notice about an order that doesn't exist leaves them alone too.
+
 ## 0.7.102 — 2026-12-15
 
 ### Fixed

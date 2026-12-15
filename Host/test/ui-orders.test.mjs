@@ -70,3 +70,10 @@ test('removing milestones, changing one and rewriting the goal fold to what they
   assert.match(t, /Cambia el hito #7 Partida cargada/);
   assert.match(t, /Objetivo del equipo 60 fps estables/);
 });
+
+test('a tag only named in a code span stays text and leaves the real orders after it as orders', () => {
+  const html = replyHTML('Le paso la consulta formal con `<relevo:pedir>` mientras seguimos con `p181`.\n<relevo:registro>F3 aparcado</relevo:registro>\n<relevo:pedir>¿Autorizas la excepción?</relevo:pedir>', 'm9', null, null, team);
+  assert.equal((html.match(/class="order[ "]/g) ?? []).length, 2, 'the record and the request, each its own order');
+  assert.match(text(html), /consulta formal con &lt;relevo:pedir&gt; mientras seguimos con p181/);
+  assert.doesNotMatch(text(html), /¿Autorizas[^]*F3 aparcado/, 'the request does not carry the record inside it');
+});

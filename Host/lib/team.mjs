@@ -225,6 +225,17 @@ const TAG = tagPattern(String.raw`(${ORDER_NAMES.map((n) => ACCENTED[n] ?? n).jo
 /** The same shape under any name: what would have been an order, had its name been one. */
 const ANY_TAG = tagPattern(String.raw`([^\s/>]{1,40})(?=[\s/>])`);
 const FENCED = /```[\s\S]*?(?:```|$)/g;
+/** A code span on one line: `x` or ``x``. */
+const INLINE_CODE = /``[^\n]*?``|`[^`\n]+`/g;
+/**
+ * A tag an agent only names, in a code span or block («la consulta formal con `<relevo:pedir>`»), is not an order.
+ * Its «<» is hidden while the reply is read, keeping the length so positions still match the text; read as an
+ * order, it would swallow everything up to the real tag's end, the real orders in between included.
+ */
+const MENTION = '\u0000';
+const hideMentions = (s) => s.replace(/<(?=\/?relevo:)/gi, MENTION);
+const masked = (text) => String(text ?? '').replace(FENCED, hideMentions).replace(INLINE_CODE, hideMentions);
+const unmasked = (s) => s.replaceAll(MENTION, '<');
 /** What the orchestrator most likely meant by an order that doesn't exist: the one to use instead (all take para="…"). */
 const ORDER_MEANT = new Map(Object.entries({
   encargar: 'tarea', asignar: 'tarea', delegar: 'tarea', encomendar: 'tarea',
@@ -267,7 +278,6 @@ const stateShown = (table, context, value) => (table[value] ? i18n.tc(context, t
 /** Who did something, as you read it: «usuario» is the value stored for you. */
 const shownBy = (by) => (by === 'usuario' ? i18n.tc('by', 'user') : by);
 
-/** The orders in a reply, outside code blocks: [{ type, to, body }]. */
 // sesion="nueva": a fresh session after its handoff note; sesion="limpia": a clean one at once, without it;
 // sesion="sigue": the same session as it is. Without it, `fallback`: 'auto' starts a task light once the last one
 // is done (_deliver). Read the same way for a task and for an inquiry, so neither ignores what the lead asked for.
@@ -279,8 +289,9 @@ export function sessionRenew(attrs, fallback = 'auto') {
   return fallback;
 }
 
+/** The orders in a reply, outside code blocks and code spans: [{ type, to, body }]. */
 export function parseOrders(text) {
-  const plain = String(text ?? '').replace(FENCED, '');
+  const plain = masked(String(text ?? '').replace(FENCED, ''));
   const out = [];
   for (const m of plain.matchAll(TAG)) {
     // para="…" (or de="…" for integrar) anywhere among the attributes, quoted or not.
@@ -289,7 +300,7 @@ export function parseOrders(text) {
     // Every attribute (hito="7", tarea="12", estado="descartada", padre="7"), and bare flags as true.
     const attrs = {};
     for (const a of String(m[2] ?? '').matchAll(/([\p{L}_]+)(?:\s*=\s*(?:["“']([^"”']*)["”']|([^\s"”'>/]+)))?/gu)) attrs[a[1].toLowerCase()] = a[2] ?? a[3] ?? true;
-    const o = { type: m[1].toLowerCase().replace('decisión', 'decision').replace('periódica', 'periodica'), to, body: (m[3] ?? '').trim() };
+    const o = { type: m[1].toLowerCase().replace('decisión', 'decision').replace('periódica', 'periodica'), to, body: unmasked((m[3] ?? '').trim()) };
     if (Object.keys(attrs).some((k) => k !== 'para' && k !== 'de')) o.attrs = attrs;
     out.push(o);
   }
@@ -298,12 +309,12 @@ export function parseOrders(text) {
 
 /**
  * The tags in a reply written like an order under a name that is none (<relevo:encargar>, <relevo:responder>): those
- * names, each once. Read as parseOrders reads the real ones (outside code blocks, opened and closed, or closed in
+ * names, each once. Read as parseOrders reads the real ones (outside code blocks and spans, opened and closed, or closed in
  * themselves) and only in what is left once those are taken out, so what an order carries inside is never one, and
  * neither is a name merely mentioned (<relevo:encargar> with nothing closing it).
  */
 export function unknownOrders(text) {
-  const rest = String(text ?? '').replace(FENCED, '').replace(TAG, ' ');
+  const rest = masked(String(text ?? '').replace(FENCED, '')).replace(TAG, ' ');
   return [...new Set([...rest.matchAll(ANY_TAG)].map((m) => m[1].toLowerCase()))];
 }
 
@@ -315,7 +326,7 @@ export function blankCommands(items) {
 
 /** The reply without the order tags (what's left is the agent's own comment). */
 export function withoutOrders(text) {
-  return String(text ?? '').replace(TAG, '').replace(/\n{3,}/g, '\n\n').trim();
+  return unmasked(masked(text).replace(TAG, '')).replace(/\n{3,}/g, '\n\n').trim();
 }
 
 const norm = (s) => String(s ?? '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '').replace(/[^a-z0-9]/g, '');

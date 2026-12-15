@@ -160,15 +160,25 @@ struct AgentOrder: Hashable {
     private static let tag = try! NSRegularExpression(
         pattern: #"<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor|objetivo|ejecutar|comprobar)\b([^>]*?)(?:/>|>([\s\S]*?)</relevo:\1\s*>)"#,
         options: [.caseInsensitive])
-    private static let fenced = try! NSRegularExpression(pattern: "```[\\s\\S]*?(?:```|$)")
+    /// Code blocks and one-line code spans, where a tag is only named (`<relevo:pedir>`), not given.
+    private static let code = try! NSRegularExpression(pattern: "```[\\s\\S]*?(?:```|$)|``[^\\n]*?``|`[^`\\n]+`")
+    private static let mention = try! NSRegularExpression(pattern: "<(?=/?relevo:)", options: [.caseInsensitive])
     private static let attr = try! NSRegularExpression(pattern: #"\b(?:para|de)\s*=\s*(?:["“']([^"”']+)["”']|([^\s"”'>/]+))"#, options: [.caseInsensitive])
 
-    /// The reply cut into prose and orders, in order. Tags inside code blocks stay text (as the host reads them).
+    /// The reply cut into prose and orders, in order. Tags inside code blocks and code spans stay text (as the host
+    /// reads them): their «<» is hidden while reading, at the same length so positions hold. Read as an order, a
+    /// named tag would swallow the text up to the real tag's end.
     static func segments(in text: String) -> [Segment] {
         guard text.contains("<relevo:") else { return [.text(text)] }
         let ns = text as NSString
         let whole = NSRange(location: 0, length: ns.length)
-        let code = fenced.matches(in: text, range: whole).map(\.range)
+        let scan = NSMutableString(string: text)
+        for m in code.matches(in: text, range: whole) {
+            let span = ns.substring(with: m.range)
+            let hidden = mention.stringByReplacingMatches(in: span, range: NSRange(location: 0, length: (span as NSString).length), withTemplate: "\u{0}")
+            scan.replaceCharacters(in: m.range, with: hidden)
+        }
+        let read = scan as String
         var out: [Segment] = []
         var cursor = 0
         func addText(_ upTo: Int) {
@@ -176,11 +186,11 @@ struct AgentOrder: Hashable {
             let chunk = ns.substring(with: NSRange(location: cursor, length: upTo - cursor)).trimmingCharacters(in: .whitespacesAndNewlines)
             if !chunk.isEmpty { out.append(.text(chunk)) }
         }
-        for m in tag.matches(in: text, range: whole) where !code.contains(where: { NSIntersectionRange($0, m.range).length > 0 }) {
+        for m in tag.matches(in: read, range: whole) {
             addText(m.range.location)
             let type = ns.substring(with: m.range(at: 1)).lowercased()
             let attrs = m.range(at: 2).location == NSNotFound ? "" : ns.substring(with: m.range(at: 2))
-            let body = m.range(at: 3).location == NSNotFound ? "" : ns.substring(with: m.range(at: 3))
+            let body = m.range(at: 3).location == NSNotFound ? "" : ns.substring(with: m.range(at: 3))  // the text's own, mentions as they were
             var to: String?
             if let a = attr.firstMatch(in: attrs, range: NSRange(location: 0, length: (attrs as NSString).length)) {
                 let r = a.range(at: 1).location != NSNotFound ? a.range(at: 1) : a.range(at: 2)

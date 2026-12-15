@@ -91,6 +91,13 @@ after(() => {
   setTimeout(() => fs.rmSync(dir, { recursive: true, force: true }), 500).unref();
 });
 
+test('a tag only named in a code span is not an order and does not swallow the real ones', () => {
+  const text = 'Le paso la consulta formal con `<relevo:pedir>` mientras seguimos con `p181`.\n<relevo:registro>F3 aparcado</relevo:registro>\n<relevo:pedir>¿Autorizas la excepción? Usa `<relevo:pedir quitar="7"/>` si no.</relevo:pedir>';
+  assert.deepEqual(parseOrders(text), [{ type: 'registro', to: null, body: 'F3 aparcado' }, { type: 'pedir', to: null, body: '¿Autorizas la excepción? Usa `<relevo:pedir quitar="7"/>` si no.' }]);
+  assert.equal(withoutOrders(text), 'Le paso la consulta formal con `<relevo:pedir>` mientras seguimos con `p181`.');
+  assert.deepEqual(parseOrders('Cierra con ``<relevo:cerrar tarea="3"/>`` cuando acabe.'), []);
+});
+
 test('orders are read outside code blocks and members found by name', () => {
   const text = 'Plan:\n<relevo:tarea para="Ejecutor 2">haz el login</relevo:tarea>\n```xml\n<relevo:fin>no</relevo:fin>\n```\n<relevo:investigar>librerías OAuth</relevo:investigar>';
   assert.deepEqual(parseOrders(text), [{ type: 'tarea', to: 'Ejecutor 2', body: 'haz el login' }, { type: 'investigar', to: null, body: 'librerías OAuth' }]);
@@ -738,7 +745,7 @@ test('you ask for an agent to start a fresh session now: it writes its note and 
   assert.match((await next((m) => m.toast)).toast._0, /aún no tiene una sesión/);
 });
 
-test('orders that do not exist are read as the real ones are: outside code blocks, opened and closed, never inside an order', async () => {
+test('orders that do not exist are read as the real ones are: outside code blocks and spans, opened and closed, never inside an order', async () => {
   const { unknownOrders } = await import('../lib/team.mjs');
   assert.deepEqual(unknownOrders('<relevo:encargar a="Investigador">busca</relevo:encargar>'), ['encargar']);
   assert.deepEqual(unknownOrders('<relevo:responder tarea="7">Azul</relevo:responder> <relevo:Responder a="Ejecutor 1">Rojo</relevo:responder> <relevo:difundir todos/>'), ['responder', 'difundir'], 'each name once, whatever its attributes, closed in itself too');
@@ -746,9 +753,10 @@ test('orders that do not exist are read as the real ones are: outside code block
   assert.deepEqual(unknownOrders('Así no:\n```xml\n<relevo:encargar a="Ejecutor 1">haz A</relevo:encargar>\n```'), [], 'a code block is not read');
   assert.deepEqual(unknownOrders('<relevo:tarea para="Ejecutor 1">no escribas <relevo:encargar>x</relevo:encargar></relevo:tarea>'), [], "what an order carries inside is that order's text");
   assert.deepEqual(unknownOrders('Ya no uso <relevo:encargar>, sino <relevo:tarea para="Ejecutor 1">.'), [], 'a name only mentioned is not an order');
-  // Backticks on one line hide nothing from the parser (a real order there is carried out), so nothing from this either.
-  assert.equal(parseOrders('`<relevo:fin>hecho</relevo:fin>`').length, 1);
-  assert.deepEqual(unknownOrders('`<relevo:encargar a="Ejecutor 1">haz A</relevo:encargar>`'), ['encargar']);
+  // A code span hides a tag from the parser (it is only named there), so from this too.
+  assert.equal(parseOrders('`<relevo:fin>hecho</relevo:fin>`').length, 0);
+  assert.deepEqual(unknownOrders('`<relevo:encargar a="Ejecutor 1">haz A</relevo:encargar>`'), []);
+  assert.deepEqual(unknownOrders('No uses `<relevo:encargar>`: <relevo:registro>hecho</relevo:registro> y `</relevo:encargar>` tampoco.'), [], 'named in two spans, with a real order between them');
 });
 
 // Orders that don't exist: one team (with a researcher) for the tests below.

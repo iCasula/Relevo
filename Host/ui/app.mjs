@@ -777,19 +777,25 @@ const teamRoles = (hostId) => {
 const ORDER_TAG = /<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor|objetivo|ejecutar|comprobar)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/relevo:\1\s*>)/gi;
 const ORDER_TO = /\b(?:para|de)\s*=\s*(?:["“']([^"”']+)["”']|([^\s"”'>/]+))/i;
 
-/** The reply cut into prose and orders, in order; tags inside code blocks stay text (as the host reads them). */
+/** Code blocks and one-line code spans, where a tag is only named (`<relevo:pedir>`), not given. */
+const ORDER_CODE = /```[\s\S]*?(?:```|$)|``[^\n]*?``|`[^`\n]+`/g;
+
+/**
+ * The reply cut into prose and orders, in order; tags inside code blocks and code spans stay text (as the host
+ * reads them). Their «<» is hidden while reading, at the same length so positions hold: read as an order, a named
+ * tag would swallow the text up to the real tag's end.
+ */
 function orderSegments(text) {
   if (!text?.includes('<relevo:')) return null;
-  const code = [...text.matchAll(/```[\s\S]*?(?:```|$)/g)].map((m) => [m.index, m.index + m[0].length]);
+  const scan = text.replace(ORDER_CODE, (s) => s.replace(/<(?=\/?relevo:)/gi, '\u0000'));
   const out = [];
   let cursor = 0;
   const prose = (to) => { const t = text.slice(cursor, to).trim(); if (t) out.push({ text: t }); };
-  for (const m of text.matchAll(ORDER_TAG)) {
-    if (code.some(([a, b]) => m.index < b && m.index + m[0].length > a)) continue;
+  for (const m of scan.matchAll(ORDER_TAG)) {
     prose(m.index);
     const to = ORDER_TO.exec(m[2] ?? '');
     const attr = (name) => { const a = new RegExp(`\\b${name}\\s*=\\s*(?:["“']([^"”']+)["”']|([^\\s"”'>/]+))`, 'i').exec(m[2] ?? ''); return (a?.[1] ?? a?.[2])?.trim(); };
-    out.push({ type: m[1].toLowerCase().replace('ó', 'o'), to: (to?.[1] ?? to?.[2])?.trim(), body: (m[3] ?? '').trim(), tarea: attr('tarea'), estado: attr('estado'), padre: attr('padre'), hito: attr('hito'), quitar: attr('quitar'), editar: attr('editar') });
+    out.push({ type: m[1].toLowerCase().replace('ó', 'o'), to: (to?.[1] ?? to?.[2])?.trim(), body: (m[3] ?? '').replaceAll('\u0000', '<').trim(), tarea: attr('tarea'), estado: attr('estado'), padre: attr('padre'), hito: attr('hito'), quitar: attr('quitar'), editar: attr('editar') });
     cursor = m.index + m[0].length;
   }
   if (!out.some((x) => x.type)) return null;
