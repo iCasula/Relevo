@@ -4,6 +4,21 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.106 — 2026-12-15
+
+### Fixed
+
+- **Messages waiting in a queue go out in the order they arrived.** While Relevo waited to restart for an update,
+  or every agent was already working, what reached a thread (an orchestrator's team reports, for example) went out
+  newest first, so the first report was read last. Now the oldest goes first. A message the queue hands out that
+  still can't start keeps its place at the front, and one sent to go now still goes ahead of the rest.
+
+### Removed
+
+- **OpenCode.** Relevo no longer offers OpenCode as a subscription: Settings › Subscriptions › + doesn't list it,
+  and an OpenCode account already added is no longer shown or used: its threads, team members included, move to
+  the first subscription in your list. `relevo-host login opencode` is gone too.
+
 ## 0.7.105 — 2026-12-15
 
 ### Fixed
