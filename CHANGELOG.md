@@ -4,6 +4,16 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.105 — 2026-12-15
+
+### Fixed
+
+- **A Gemini CLI account with an API key shows its models.** Its check (Check, Refresh list, and the periodic one)
+  now asks Gemini CLI for the models it offers with the key: it authenticates and opens a session without a prompt,
+  which spends nothing. Until now the list stayed empty until a thread used the account. The key field also hints at
+  the AQ.… keys Google AI Studio gives now. Its spend and remaining credits can't be read with an API key (Google
+  shows them only in AI Studio and in the Cloud console), so the Spend section still doesn't show them.
+
 ## 0.7.104 — 2026-12-15
 
 ### Added
