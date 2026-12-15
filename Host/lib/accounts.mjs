@@ -1,5 +1,5 @@
-// Accounts this host can run: one subscription per provider (Claude, Codex, Antigravity, Grok Build and OpenCode
-// with their CLI logins, each in its own sign-in folder); pay-per-use APIs compatible with Anthropic driven through
+// Accounts this host can run: one subscription per provider (Claude, Codex, Antigravity and Grok Build with their
+// CLI logins, each in its own sign-in folder); pay-per-use APIs compatible with Anthropic driven through
 // Claude Code (DeepSeek, Anthropic, or any other); and ACP agents (Gemini CLI, or any other).
 
 import path from 'node:path';
@@ -8,7 +8,6 @@ import { CodexSession, codexProbe } from './codex.mjs';
 import { ACPSession, acpProbe } from './acp.mjs';
 import { AntigravitySession, antigravityProbe, antigravityEnv, tokenFile, ensureLeanAgent, ensureFullAccessSettings } from './antigravity.mjs';
 import { GROK_ARGS, GROK_LOGIN, authFile as grokAuthFile, grokAuthMethod, grokProbe } from './grok.mjs';
-import { OPENCODE_ARGS, OPENCODE_LOGIN, opencodeEnv, opencodeProbe, usePrivateServer } from './opencode.mjs';
 import { geminiAuthMethod, geminiKeyEnv, geminiKeyProbe } from './gemini.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
@@ -55,10 +54,10 @@ export const ACP_PRESETS = {
   custom: { name: 'ACP agent', symbol: 'cpu', tint: '#6B7280', bin: null, args: [], homeVar: null, login: null },
 };
 
-export const TYPES = ['claude', 'codex', 'antigravity', 'grok', 'opencode', 'api', 'acp'];
+export const TYPES = ['claude', 'codex', 'antigravity', 'grok', 'api', 'acp'];
 
 /** Providers whose accounts sign in with a subscription plan. The rest pay per use or keep their own login. */
-export const SUBSCRIPTION_TYPES = new Set(['claude', 'codex', 'antigravity', 'grok', 'opencode']);
+export const SUBSCRIPTION_TYPES = new Set(['claude', 'codex', 'antigravity', 'grok']);
 
 /**
  * Whether an account signs in with a provider's subscription plan. A Codex account signed in with an OpenAI API
@@ -127,18 +126,6 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
           : { loginArgs: GROK_LOGIN, loginInTerminal: true, loginDone: (start) => since() > start,
             loginHint: t('{name} needs to sign in: run {command} in a terminal on the host.', { name: def.name, command: 'relevo-host login grok' }) }) };
     }
-    case 'opencode':
-      // Only `opencode acp`, for its sessions, its check and its sign-in. Its own data, state and config folders
-      // (opencodeEnv), so its sign-in and sessions are Relevo's alone. Its models, with the efforts each one has,
-      // come from the check (`listsModels`): a session's list knows the efforts of its current model only.
-      return { ...base, kind: 'opencode', agentName: 'OpenCode', symbol: 'chevron.left.forwardslash.chevron.right', tint: '#3A3634', Session: ACPSession,
-        probe: (o) => opencodeProbe({ ...o, home }), bin: bins.opencode, args: OPENCODE_ARGS, env: opencodeEnv(agentEnv, home), home,
-        models: [{ id: 'default', name: t('Default') }], listsModels: true,
-        // Signing in happens only in OpenCode's own flow, in a terminal on the host (you choose the plan there):
-        // done when `opencode acp --login` ends and the next check finds the plan's models. `prepare`: before it,
-        // the account's setting that keeps the sign-in on a private server.
-        loginArgs: OPENCODE_LOGIN, loginInTerminal: true, prepare: () => usePrivateServer(home),
-        loginHint: t('{name} needs to sign in: run {command} in a terminal on the host.', { name: def.name, command: 'relevo-host login opencode' }) };
     case 'api': {
       if (def.preset && !API_PRESETS[def.preset]) return null; // a provider Relevo no longer offers
       const p = API_PRESETS[def.preset] ?? API_PRESETS.custom;

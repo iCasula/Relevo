@@ -17,28 +17,19 @@ the English ones.
 **Agents and subscriptions**
 
 - Runs **Claude Code** (`claude -p` with stream-json and permission prompts over stdio), **Codex**
-  (`codex app-server`), **Google Antigravity** (`agy`), **Grok Build** (`grok agent stdio`), **OpenCode** (`opencode acp`), pay-per-use APIs
+  (`codex app-server`), **Google Antigravity** (`agy`), **Grok Build** (`grok agent stdio`), pay-per-use APIs
   compatible with Anthropic driven through Claude Code (DeepSeek with its balance, the Anthropic API, or any other
   URL) and **ACP agents** (Gemini CLI, DeepSeek Harness with `dsh --profile acp`, or any command).
 - **One subscription per provider**, in its own sign-in folder, plus any pay-per-use API keys. The host refuses
   a second subscription of the same provider: a plan's limits are meant for one person's ordinary use, and work
   is never spread over two accounts of one provider to add them up. Accounts are added, edited and removed from
   the apps; keys stay on the host.
-- **Sign-in happens in the provider's own flow.** Claude Code, Antigravity, Grok Build and OpenCode sign in from a
-  terminal on the host: the app shows the command to run there (`relevo-host login claude`, `relevo-host login grok`,
-  `relevo-host login opencode`)
-  and finishes on its own once the session is saved. Codex signs in with a device code: the app shows the link
+- **Sign-in happens in the provider's own flow.** Claude Code, Antigravity and Grok Build sign in from a terminal
+  on the host: the app shows the command to run there (`relevo-host login claude`, `relevo-host login grok`) and
+  finishes on its own once the session is saved. Codex signs in with a device code: the app shows the link
   and the code to type on OpenAI's page. Nothing typed in an app is passed to a CLI's sign-in, and Relevo never
   sees or stores the credentials. A Grok Build account can instead use a Grok API key (pay per use), kept on the
   host and passed to Grok Build as `XAI_API_KEY`.
-- **OpenCode** is driven only over `opencode acp`: its sessions, its check and its sign-in (`opencode acp
-  --login`); no other OpenCode command, and no other provider's CLI, runs for it. Each account keeps its sign-in,
-  sessions and settings in its own folder (`XDG_DATA_HOME`, `XDG_STATE_HOME` and `OPENCODE_CONFIG_DIR` point
-  there), apart from the OpenCode you use yourself, and its sign-in runs on a private server rather than OpenCode's
-  shared background service. The check opens a session without a prompt (nothing is spent): its models, and the
-  effort levels of each one, are what that session offers, and the models of a plan (OpenCode Go) mean it is
-  signed in. Install it with `npm install -g @opencode/cli`, or set its path in Settings › Subscriptions ›
-  Program.
 - The agents' programs are looked for in PATH, the user's and machine's PATH in the Windows registry and the
   usual install folders, again on every check (no restart after installing one), or set by hand in Settings ›
   Subscriptions › Program.

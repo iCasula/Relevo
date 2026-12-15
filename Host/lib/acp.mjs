@@ -1,6 +1,5 @@
 // Agent Client Protocol (JSON-RPC 2.0 over stdio), like ACPAgent.swift on the Mac: any ACP agent — Gemini CLI
-// (`gemini --experimental-acp`), Grok Build (`grok agent stdio`), OpenCode (`opencode acp`) or another — with the
-// same events as ClaudeSession.
+// (`gemini --experimental-acp`), Grok Build (`grok agent stdio`) or another — with the same events as ClaudeSession.
 
 import { EventEmitter } from 'node:events';
 import readline from 'node:readline';
@@ -103,7 +102,7 @@ export class ACPSession extends EventEmitter {
     this.counter = 0;
     this.lastKind = null;
     this.modes = [];
-    this.modeConfigId = null; // the modes come as a config option (OpenCode's agents), not as session modes
+    this.modeConfigId = null; // the modes come as a config option, not as session modes
     this.baseMode = null; // the agent's own mode when the session opened
     this.currentMode = null;
     this.modelConfigId = null;
@@ -204,7 +203,7 @@ export class ACPSession extends EventEmitter {
 
   /**
    * What the session's config options say: its effort levels (category `thought_level`) and, for an agent that
-   * gives its modes as an option rather than as session modes (OpenCode's build and plan agents), its modes.
+   * gives its modes as an option rather than as session modes (such as build and plan agents), its modes.
    * They change with the model, so they're read again after every change.
    */
   _readOptions(options, opening = false) {
@@ -235,7 +234,7 @@ export class ACPSession extends EventEmitter {
       const m = this.modes.find((x) => x.id.toLowerCase().includes(k) || x.name.includes(k));
       if (m) return m.id;
     }
-    // None named for it (OpenCode has build and plan): out of plan, back to the mode the session opened in.
+    // None named for it (an agent with only build and plan): out of plan, back to the mode the session opened in.
     return mode !== 'plan' && this.baseMode && !/plan/i.test(this.baseMode) ? this.baseMode : null;
   }
 
@@ -254,7 +253,7 @@ export class ACPSession extends EventEmitter {
     else await this.rpc?.request('session/set_model', { sessionId: this.sessionId, modelId: this.model });
   }
 
-  /** Relevo's effort as the agent's effort option, for an agent that has one (OpenCode's model variants). */
+  /** Relevo's effort as the agent's effort option, for an agent that has one (such as model variants). */
   async _applyEffort() {
     if (!this.sessionId || !this.effortConfigId) return;
     // Automatic: the agent's own level (its configuration may set one), unless Relevo changed it in this session.

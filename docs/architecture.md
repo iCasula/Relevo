@@ -17,7 +17,6 @@ flowchart LR
     codex["Codex"]
     agy["Antigravity"]
     grok["Grok Build"]
-    opencode["OpenCode"]
     other["ACP and API agents"]
   end
   phone <-- "TLS-PSK + WebSocket" --> core
@@ -67,7 +66,6 @@ command-line agent**, signed in with your own account, and talks to it over stdi
 | Codex | `codex app-server` (JSON-RPC over stdio) | `Host/lib/codex.mjs`, `CodexAgent.swift` |
 | Antigravity (Gemini) | `agy -p … --output-format stream-json --conversation <id>`, one process per turn | `Host/lib/antigravity.mjs`, `AntigravityAgent.swift` |
 | Grok Build | `grok --no-auto-update agent stdio`: ACP, with an `authenticate` call (the sign-in cached by `grok login`, or an API key) before each session | `Host/lib/grok.mjs` + `acp.mjs`, `GrokProvider.swift` + `ACPAgent.swift` |
-| OpenCode | `opencode acp` and nothing else: sessions, the account's check (a session with no prompt lists its models and each one's efforts) and the sign-in (`opencode acp --login`, saved in the account's own XDG data folder). Model, effort (the model's variants) and mode (its build and plan agents) are the session's config options, set before the first prompt | `Host/lib/opencode.mjs` + `acp.mjs` (host only) |
 | ACP agents (Gemini CLI, DeepSeek Harness, any other) | Agent Client Protocol, JSON-RPC 2.0 over stdio | `Host/lib/acp.mjs`, `ACPAgent.swift` |
 | Anthropic-compatible APIs (DeepSeek, Anthropic API, any URL) | Claude Code pointed at that API, with your key | `Host/lib/accounts.mjs` |
 
@@ -175,7 +173,7 @@ Host (`Host/lib/`):
 |---|---|
 | `host.mjs` | Projects, threads, agents and settings; the protocol's server side |
 | `team.mjs`, `ledger.mjs` | Teams, their orders, board, milestones, decisions and log (SQLite) |
-| `claude.mjs`, `codex.mjs`, `antigravity.mjs`, `acp.mjs`, `grok.mjs`, `opencode.mjs` | Agent adapters |
+| `claude.mjs`, `codex.mjs`, `antigravity.mjs`, `acp.mjs`, `grok.mjs`, `gemini.mjs` | Agent adapters |
 | `accounts.mjs`, `login.mjs` | Subscriptions and signing in from a client |
 | `handoff.mjs` | The brief an agent receives when a thread changes provider |
 | `guard.mjs` | What an agent may do on its own and what waits for a decision |
