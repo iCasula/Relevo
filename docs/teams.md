@@ -106,6 +106,8 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
   nor says anything (a search over a whole disk, a wait for a process that never ends), once per command, so it
   stops it or lets a long build go on (`RELEVO_TOOL_STALL`, in seconds; 0 turns it off). An Antigravity member's
   steps show their command, search or file, which agy names its own way;
+- tells the orchestrator when it writes an order that doesn't exist (`<relevo:encargar>`, `<relevo:responder>`):
+  that nothing was done with it and which one to use, in that same turn, instead of dropping it in silence;
 - lets the orchestrator start a task or an inquiry in a clean session (`sesion="limpia"`): no note and no summary,
   just the team's memory and the task, for work that doesn't need what the agent had in mind;
 - starts a new task light: when an executor or the researcher gets one once its last task is done, with 60 k

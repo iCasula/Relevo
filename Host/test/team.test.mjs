@@ -737,3 +737,99 @@ test('you ask for an agent to start a fresh session now: it writes its note and 
   peer.send({ renewNow: { threadId: ex, on: true } });
   assert.match((await next((m) => m.toast)).toast._0, /aún no tiene una sesión/);
 });
+
+test('orders that do not exist are read as the real ones are: outside code blocks, opened and closed, never inside an order', async () => {
+  const { unknownOrders } = await import('../lib/team.mjs');
+  assert.deepEqual(unknownOrders('<relevo:encargar a="Investigador">busca</relevo:encargar>'), ['encargar']);
+  assert.deepEqual(unknownOrders('<relevo:responder tarea="7">Azul</relevo:responder> <relevo:Responder a="Ejecutor 1">Rojo</relevo:responder> <relevo:difundir todos/>'), ['responder', 'difundir'], 'each name once, whatever its attributes, closed in itself too');
+  assert.deepEqual(unknownOrders('<relevo:tarea para="Ejecutor 1">haz A</relevo:tarea> <relevo:decisión>B</relevo:decisión> <relevo:periodica cada="4h">C</relevo:periodica> <relevo:cerrar tarea="12"/>'), [], 'the real ones, with or without their accent');
+  assert.deepEqual(unknownOrders('Así no:\n```xml\n<relevo:encargar a="Ejecutor 1">haz A</relevo:encargar>\n```'), [], 'a code block is not read');
+  assert.deepEqual(unknownOrders('<relevo:tarea para="Ejecutor 1">no escribas <relevo:encargar>x</relevo:encargar></relevo:tarea>'), [], "what an order carries inside is that order's text");
+  assert.deepEqual(unknownOrders('Ya no uso <relevo:encargar>, sino <relevo:tarea para="Ejecutor 1">.'), [], 'a name only mentioned is not an order');
+  // Backticks on one line hide nothing from the parser (a real order there is carried out), so nothing from this either.
+  assert.equal(parseOrders('`<relevo:fin>hecho</relevo:fin>`').length, 1);
+  assert.deepEqual(unknownOrders('`<relevo:encargar a="Ejecutor 1">haz A</relevo:encargar>`'), ['encargar']);
+});
+
+// Orders that don't exist: one team (with a researcher) for the tests below.
+let inventing;
+/** Relevo's notices to the orchestrator among a thread's items. */
+const warnings = (items) => items.filter((i) => i.kind === 'user' && i.from?.name === 'Relevo' && i.from?.label === 'aviso');
+const warned = (name) => (m) => m.threadPatch?._0.id === inventing && warnings(m.threadPatch._0.upserts).some((i) => i.text.includes(`<relevo:${name}>`));
+const executorReport = (said) => (i) => i.kind === 'user' && (i.from?.name === 'Ejecutor' || i.text?.includes('[Ejecutor ·')) && said.test(i.text ?? '');
+const reported = (said) => (m) => m.threadPatch?._0.id === inventing && m.threadPatch._0.upserts.some(executorReport(said));
+/** The orchestrator's thread as it is now, whole. */
+const wholeThread = () => { inbox.length = 0; peer.send(Client.subscribe(inventing)); return next((m) => m.thread?._0.id === inventing).then((m) => m.thread._0); };
+/** The same once it has read `said` (the echo agent repeats what it reads) and is idle with nothing waiting. */
+async function afterReading(said) {
+  await next((m) => m.threadPatch?._0.id === inventing && !m.threadPatch._0.runtime.isRunning && !m.threadPatch._0.runtime.queued?.length
+    && m.threadPatch._0.upserts.some((i) => i.kind === 'assistant' && i.usage && said.test(i.text ?? '')), 25_000);
+  return wholeThread();
+}
+
+test('an order that does not exist: the orchestrator is told once that nothing was done with it, and which one to use', async () => {
+  const claude = snapshot.accounts.find((a) => a.kind === 'claude');
+  const r = await request('createTeam', { team: { projectId: demo(), goal: 'Órdenes que no existen', orchestrator: { accountId: claude.id }, executors: [{ accountId: claude.id }], researcher: { accountId: claude.id } } });
+  assert.ok(r.ok, r.error);
+  inventing = r.threadId;
+  peer.send(Client.subscribe(inventing));
+  await next(firstDone(inventing));
+  peer.send(Client.send(inventing, '<relevo:encargar a="Investigador" sesion="limpia">busca una librería de OAuth</relevo:encargar>'));
+  const told = await next(warned('encargar'), 20_000);
+  assert.equal(warnings(told.threadPatch._0.upserts)[0].text,
+    'La orden <relevo:encargar> no existe: usa <relevo:tarea para="…"> (o <relevo:investigar> si es para el investigador). No he hecho nada con ella y lo que llevaba dentro no le ha llegado a nadie.');
+  // It reads the notice, which names orders without writing one: that is the end of it.
+  assert.equal(warnings((await afterReading(/La orden <relevo:encargar> no existe/)).items).length, 1, 'told once');
+  // One with no likely order behind it: the list of those there are (without the members' own, «pregunta»).
+  peer.send(Client.send(inventing, '<relevo:difundir todos/>'));
+  const listed = await next(warned('difundir'), 20_000);
+  assert.equal(warnings(listed.threadPatch._0.upserts)[0].text,
+    'La orden <relevo:difundir> no existe. No he hecho nada con ella y lo que llevaba dentro no le ha llegado a nadie. Las órdenes que hay: tarea, urgente, investigar, respuesta, integrar, fin, decision, descartar, hito, hecho, aprobar, denegar, consultar, pedir, cerrar, registro, buscar, fijar, soltar, pausar, reanudar, auditor, periodica, objetivo, ejecutar, comprobar.');
+  const t = await afterReading(/La orden <relevo:difundir> no existe/);
+  assert.equal(warnings(t.items).length, 2, 'once each');
+  assert.ok(!t.items.some((i) => i.kind === 'notice' && /^Entregas/.test(i.text ?? '')), 'nothing went to anyone');
+});
+
+test('two orders that do not exist in one turn: one notice names both, each once, and the real order beside them goes', async () => {
+  const before = warnings((await wholeThread()).items).length;
+  peer.send(Client.send(inventing, [
+    '<relevo:asignar a="Ejecutor" hito="3" sesion="limpia">haz A</relevo:asignar>',
+    '<relevo:responder tarea="7">Azul</relevo:responder>',
+    '<relevo:responder a="Ejecutor">Rojo</relevo:responder>',
+    '<relevo:tarea para="Ejecutor">haz B</relevo:tarea>',
+  ].join('\n')));
+  const told = await next(warned('asignar'), 20_000);
+  assert.equal(warnings(told.threadPatch._0.upserts)[0].text,
+    'La orden <relevo:asignar> no existe: usa <relevo:tarea para="…"> (o <relevo:investigar> si es para el investigador). La orden <relevo:responder> no existe: usa <relevo:respuesta para="…">. No he hecho nada con ellas y lo que llevaban dentro no le ha llegado a nadie.');
+  // Only the real task reached the executor: its report comes back.
+  const back = (await next(reported(/haz B/), 25_000)).threadPatch._0.upserts.find(executorReport(/haz B/)).text;
+  assert.doesNotMatch(back, /haz A|Azul|Rojo/);
+  inbox.length = 0;
+  assert.equal(warnings((await afterReading(/haz B/)).items).length, before + 1, 'one notice for the whole turn');
+});
+
+test('a turn with only real orders gets no notice', async () => {
+  const before = warnings((await wholeThread()).items).length;
+  peer.send(Client.send(inventing, '<relevo:registro>Login en marcha</relevo:registro> <relevo:tarea para="Ejecutor">haz C</relevo:tarea>'));
+  await next(reported(/haz C/), 25_000);
+  inbox.length = 0;
+  assert.equal(warnings((await afterReading(/haz C/)).items).length, before, 'as many as before');
+});
+
+test('an order that does not exist inside a code block is not an order: no notice', async () => {
+  const before = warnings((await wholeThread()).items).length;
+  peer.send(Client.send(inventing, 'Así no se escribe:\n```xml\n<relevo:encargar a="Ejecutor">haz D</relevo:encargar>\n```\n<relevo:tarea para="Ejecutor">haz E</relevo:tarea>'));
+  await next(reported(/haz E/), 25_000);
+  inbox.length = 0;
+  assert.equal(warnings((await afterReading(/haz E/)).items).length, before, 'as many as before');
+});
+
+test('an order that does not exist, written before waiting on a timer: the notice comes at once and cuts the wait, once', async () => {
+  const before = warnings((await wholeThread()).items).length;
+  const sent = Date.now();
+  peer.send(Client.send(inventing, 'temporizador <relevo:delegar a="Ejecutor">haz F</relevo:delegar>'));
+  await next(warned('delegar'), 20_000);
+  assert.ok(Date.now() - sent < 9_000, `the notice arrived ${Date.now() - sent} ms later: it waited for the 12 s timer`);
+  // Its turn was looked at twice (when the timer started, when it ended): told once all the same.
+  assert.equal(warnings((await afterReading(/La orden <relevo:delegar> no existe/)).items).length, before + 1, 'one more, not two');
+});

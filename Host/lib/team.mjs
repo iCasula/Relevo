@@ -215,8 +215,22 @@ const RENEW_RESUME_MS = Number(process.env.RELEVO_RENEW_RESUME_MS ?? 3000);
 
 // MARK: - Orders in the agents' replies
 
-const TAG = /<relevo:(tarea|urgente|investigar|respuesta|pregunta|integrar|fin|decisi[oó]n|descartar|hito|hecho|aprobar|denegar|consultar|pedir|cerrar|registro|buscar|fijar|soltar|pausar|reanudar|auditor|peri[oó]dica|objetivo|ejecutar|comprobar)\b([^>]*?)(?:\/>|>([\s\S]*?)<\/relevo:\1\s*>)/gi;
+/** Every order there is, by the name of its tag: the one list the parser reads and Relevo names when a tag is none of them. */
+const ORDER_NAMES = ['tarea', 'urgente', 'investigar', 'respuesta', 'pregunta', 'integrar', 'fin', 'decision', 'descartar', 'hito', 'hecho', 'aprobar', 'denegar', 'consultar', 'pedir', 'cerrar', 'registro', 'buscar', 'fijar', 'soltar', 'pausar', 'reanudar', 'auditor', 'periodica', 'objetivo', 'ejecutar', 'comprobar'];
+/** The two that carry an accent in Spanish are read with it too. */
+const ACCENTED = { decision: 'decisi[oó]n', periodica: 'peri[oó]dica' };
+/** An order as it is written: <relevo:name …/>, or <relevo:name …>…</relevo:name>. */
+const tagPattern = (name) => new RegExp(String.raw`<relevo:${name}([^>]*?)(?:\/>|>([\s\S]*?)<\/relevo:\1\s*>)`, 'gi');
+const TAG = tagPattern(String.raw`(${ORDER_NAMES.map((n) => ACCENTED[n] ?? n).join('|')})\b`);
+/** The same shape under any name: what would have been an order, had its name been one. */
+const ANY_TAG = tagPattern(String.raw`([^\s/>]{1,40})(?=[\s/>])`);
 const FENCED = /```[\s\S]*?(?:```|$)/g;
+/** What the orchestrator most likely meant by an order that doesn't exist: the one to use instead (all take para="…"). */
+const ORDER_MEANT = new Map(Object.entries({
+  encargar: 'tarea', asignar: 'tarea', delegar: 'tarea', encomendar: 'tarea',
+  responder: 'respuesta', contestar: 'respuesta', reply: 'respuesta',
+  interrumpir: 'urgente', parar: 'urgente',
+}));
 // The same as before attributes existed (the orders already marked as sent keep matching).
 const orderSig = (o) => `${o.type}|${o.to ?? ''}|${o.body}${o.attrs ? `|${JSON.stringify(o.attrs)}` : ''}`;
 /** The board task a pending order carries. */
@@ -280,6 +294,17 @@ export function parseOrders(text) {
     out.push(o);
   }
   return out;
+}
+
+/**
+ * The tags in a reply written like an order under a name that is none (<relevo:encargar>, <relevo:responder>): those
+ * names, each once. Read as parseOrders reads the real ones (outside code blocks, opened and closed, or closed in
+ * themselves) and only in what is left once those are taken out, so what an order carries inside is never one, and
+ * neither is a name merely mentioned (<relevo:encargar> with nothing closing it).
+ */
+export function unknownOrders(text) {
+  const rest = String(text ?? '').replace(FENCED, '').replace(TAG, ' ');
+  return [...new Set([...rest.matchAll(ANY_TAG)].map((m) => m[1].toLowerCase()))];
 }
 
 /** How many of a turn's shell commands ran with no command at all (a tool call that lost its text). */
@@ -1772,8 +1797,39 @@ export class Teams {
       }
     }
     noteRefs(); // and after: an old decision it pinned is back in the list now
+    // Last, once the real orders have gone as they always do: the ones that aren't orders at all.
+    this._unknownOrders(team, member, items);
     for (const it of items ?? []) it.teamDone = true;
     return sent;
+  }
+
+  /** Relevo to the orchestrator: an order of its own that was not carried out as written, and why. */
+  _complain(team, lead, text) {
+    return this._deliver(team, lead, text, { name: 'Relevo', role: 'relevo', label: 'aviso' });
+  }
+
+  /**
+   * Orders the orchestrator wrote that don't exist (<relevo:encargar>, <relevo:responder>): Relevo does nothing with
+   * them, and tells it so in one notice, each name once (per message, however often its turn is looked at), with the
+   * order it most likely meant. Dropped in silence, whoever they were for sat idle until someone noticed.
+   */
+  _unknownOrders(team, lead, items) {
+    const names = new Set();
+    for (const it of items ?? []) {
+      const news = unknownOrders(it.text).filter((n) => !it.unknownSaid?.includes(n));
+      if (!news.length) continue;
+      it.unknownSaid = [...(it.unknownSaid ?? []), ...news];
+      for (const n of news) names.add(n);
+    }
+    // A team that has just finished (<relevo:fin> in this same turn) gives no more orders: nothing to put right.
+    if (!names.size || team.status === 'done') return;
+    const researcher = team.members.some((m) => m.role === 'researcher');
+    const instead = (meant) => `usa <relevo:${meant} para="…">${meant === 'tarea' && researcher ? ' (o <relevo:investigar> si es para el investigador)' : ''}`;
+    const each = [...names].map((n) => `La orden <relevo:${n}> no existe${ORDER_MEANT.has(n) ? `: ${instead(ORDER_MEANT.get(n))}` : ''}.`);
+    const many = names.size > 1;
+    // Without a likely one, the list of those there are («pregunta» is the members' own, not the orchestrator's).
+    const valid = [...names].every((n) => ORDER_MEANT.has(n)) ? '' : ` Las órdenes que hay: ${ORDER_NAMES.filter((n) => n !== 'pregunta').join(', ')}.`;
+    this._complain(team, lead, `${each.join(' ')} No he hecho nada con ${many ? 'ellas' : 'ella'} y lo que ${many ? 'llevaban' : 'llevaba'} dentro no le ha llegado a nadie.${valid}`);
   }
 
   /** «Deliveries: tarea → Executor 2: delivered · investigar → Researcher: queued (…)»: what each order did, in the lead's thread. */
@@ -3950,7 +4006,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     const leadThread = h.threads.get(lead.threadId);
     const executors = team.members.filter((m) => m.role === 'executor');
     const researcher = team.members.find((m) => m.role === 'researcher');
-    const complain = (text) => this._deliver(team, lead, text, { name: 'Relevo', role: 'relevo', label: 'aviso' });
+    const complain = (text) => this._complain(team, lead, text);
     const from = { threadId: lead.threadId, name: lead.name, role: 'orchestrator' };
     // A task or question addressed to the auditor («para="Auditor"») is a question for it.
     if (o.to && norm(o.to).startsWith('auditor') && ['tarea', 'urgente', 'investigar', 'pregunta', 'respuesta'].includes(o.type) && o.body) o = { ...o, type: 'auditor', to: null };

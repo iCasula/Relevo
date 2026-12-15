@@ -4,6 +4,17 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- **An order that doesn't exist is no longer dropped in silence.** When a team's orchestrator writes a tag that is
+  not one of Relevo's orders (`<relevo:encargar>`, `<relevo:asignar>`, `<relevo:responder>`), Relevo tells it in
+  that same turn that nothing was done with it, that what it carried reached nobody, and which order to use
+  instead (`<relevo:tarea para="…">`, `<relevo:respuesta para="…">`, `<relevo:urgente para="…">`), or the list of
+  orders when it can't tell which one was meant. Until now the member it was for waited, idle, until someone
+  noticed. Orders written inside a code block, or only mentioned without being closed, are still not read.
+
 ## 0.7.101 — 2026-12-13
 
 ### Added
