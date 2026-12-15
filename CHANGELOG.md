@@ -4,6 +4,19 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.104 — 2026-12-15
+
+### Added
+
+- **Gemini CLI with a Gemini API key.** Settings › Subscriptions › + › Gemini API · Gemini CLI (API key) adds Gemini
+  CLI running on a key from [Google AI Studio](https://aistudio.google.com/apikey), paid per use by the billing
+  account of the key's Google Cloud project (and any credits it has). The account keeps Gemini CLI's settings in a
+  folder of its own on the host (`GEMINI_CLI_HOME`) and authenticates with the key's method there, so the Gemini CLI
+  sign-in in your own `~/.gemini` stays as it is (switching methods there would sign you out). It never takes a
+  `GEMINI_API_KEY` or `GOOGLE_API_KEY` from the host's environment. Its check asks the Gemini API whether the key
+  works (that spends nothing), and a key Google doesn't accept shows as a sign-in problem. The Gemini CLI account
+  without a key runs as before.
+
 ## 0.7.103 — 2026-12-15
 
 ### Fixed
