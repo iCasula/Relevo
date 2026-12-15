@@ -12,7 +12,7 @@ import { Host } from '../lib/host.mjs';
 import { buildAccount, isSubscription } from '../lib/accounts.mjs';
 import { ACPSession, acpProbe } from '../lib/acp.mjs';
 import { classify } from '../lib/claude.mjs';
-import { GEMINI_KEY_METHOD, geminiAuthMethod, geminiKeyEnv, geminiKeyProbe } from '../lib/gemini.mjs';
+import { GEMINI_KEY_METHOD, geminiAuthMethod, geminiKeyEnv, geminiKeyProbe, geminiModels } from '../lib/gemini.mjs';
 
 const FAKE_KEY = 'AIza-fake-key-for-tests-only';
 const hostEnv = { PATH: '/bin', GEMINI_API_KEY: 'from-the-host', GOOGLE_API_KEY: 'vertex-from-the-host', GEMINI_FORCE_ENCRYPTED_FILE_STORAGE: 'true' };
@@ -97,7 +97,7 @@ test('adding Gemini CLI with an API key needs the key, and its details never sho
 test("the check asks the Gemini API whether the key works, with the key in a header, never in the address", async () => {
   const calls = [];
   const answer = (status, body) => async (url, init) => { calls.push({ url, init }); return { status, ok: status < 300, json: async () => body }; };
-  const ok = await geminiKeyProbe(FAKE_KEY, { fetch: answer(200, { models: [] }) });
+  const ok = await geminiKeyProbe({ apiKey: FAKE_KEY, fetch: answer(200, { models: [] }) });
   assert.equal(ok.loggedIn, true);
   assert.equal(ok.payPerUse, true);
   assert.equal(ok.note, 'Pago por uso');
@@ -105,15 +105,30 @@ test("the check asks the Gemini API whether the key works, with the key in a hea
   assert.match(calls[0].url, /^https:\/\/generativelanguage\.googleapis\.com\//);
   assert.equal(calls[0].url.includes(FAKE_KEY), false);
   assert.equal(calls[0].init.headers['x-goog-api-key'], FAKE_KEY);
-  const bad = await geminiKeyProbe(FAKE_KEY, { fetch: answer(400, { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } }) });
+  const bad = await geminiKeyProbe({ apiKey: FAKE_KEY, fetch: answer(400, { error: { code: 400, message: 'API key not valid. Please pass a valid API key.', status: 'INVALID_ARGUMENT' } }) });
   assert.equal(bad.loggedIn, false);
   assert.equal(bad.error, 'Google no ha aceptado la API key: API key not valid. Please pass a valid API key.');
-  const down = await geminiKeyProbe(FAKE_KEY, { fetch: async () => { throw new Error('offline'); } });
+  const down = await geminiKeyProbe({ apiKey: FAKE_KEY, fetch: async () => { throw new Error('offline'); } });
   assert.equal(down.loggedIn, true, "a check that couldn't be made doesn't sign it out");
   assert.equal(down.error, 'No he podido comprobar la API key: offline');
-  const missing = await geminiKeyProbe('', { fetch: answer(200, {}) });
+  const missing = await geminiKeyProbe({ apiKey: '', fetch: answer(200, {}) });
   assert.equal(missing.loggedIn, false);
   assert.equal(missing.error, 'Falta la API key: Ajustes › Suscripciones');
+});
+
+test("the check takes Gemini CLI's own models, and none when the key isn't accepted", async () => {
+  const asked = [];
+  const models = async (...a) => { asked.push(a); return [{ id: 'auto', name: 'Auto', detail: 'Let Gemini CLI decide' }, { id: 'gemini-2.5-pro', name: 'gemini-2.5-pro', detail: null }]; };
+  const ok = await geminiKeyProbe({ apiKey: FAKE_KEY, bin: '/bin/gemini', args: ['--experimental-acp'], env: { E: '1' }, home: '/h', models, fetch: async () => ({ status: 200, ok: true, json: async () => ({}) }) });
+  assert.deepEqual(ok.models.map((m) => m.id), ['default', 'auto', 'gemini-2.5-pro']);
+  assert.equal(ok.models[0].name, 'Predeterminado');
+  assert.deepEqual(asked, [['/bin/gemini', ['--experimental-acp'], { E: '1' }, '/h']]);
+  const bad = await geminiKeyProbe({ apiKey: FAKE_KEY, bin: '/bin/gemini', models, fetch: async () => ({ status: 400, ok: false, json: async () => ({}) }) });
+  assert.equal(bad.models, undefined);
+  assert.equal(asked.length, 1, "Gemini CLI isn't started for a key Google refused");
+  const silent = await geminiKeyProbe({ apiKey: FAKE_KEY, bin: '/bin/gemini', models: async () => null, fetch: async () => ({ status: 200, ok: true, json: async () => ({}) }) });
+  assert.equal(silent.loggedIn, true);
+  assert.equal(silent.models, undefined, 'the list it had stays');
 });
 
 test("Google's answer to a key that isn't valid is a sign-in problem", () => {
@@ -148,7 +163,7 @@ readline.createInterface({ input: process.stdin }).on('line', (line) => {
     send({ id: m.id, result: {} });
   } else if (m.method === 'session/new') {
     if (!read().security?.auth?.selectedType) send({ id: m.id, error: { code: -32000, message: 'Authentication required' } });
-    else send({ id: m.id, result: { sessionId: 'S1' } });
+    else send({ id: m.id, result: { sessionId: 'S1', models: { currentModelId: 'auto', availableModels: [{ modelId: 'auto', name: 'Auto', description: 'Let Gemini CLI decide' }, { modelId: 'gemini-2.5-pro', name: 'gemini-2.5-pro' }] } } });
   } else if (m.method === 'session/prompt') {
     send({ method: 'session/update', params: { sessionId: 'S1', update: { sessionUpdate: 'agent_message_chunk', content: { type: 'text', text: 'hello' } } } });
     setTimeout(() => send({ id: m.id, result: { stopReason: 'end_turn' } }), 50);
@@ -204,4 +219,19 @@ test('the account without a key drives Gemini CLI with your own sign-in, as befo
   assert.deepEqual(JSON.parse(r.log[0].slice(4)), { home: null, key: 'from-the-host' });
   assert.equal(r.ownSettings, r.ownSettingsBefore);
   assert.equal(r.ownCreds, true);
+});
+
+test("a key account's models come from Gemini CLI itself, without a prompt, in the account's folder", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relevo-gemini-'));
+  const script = path.join(dir, 'gemini.mjs');
+  const logFile = path.join(dir, 'log.txt');
+  fs.writeFileSync(script, FAKE_GEMINI);
+  fs.writeFileSync(logFile, '');
+  const a = buildAccount({ id: 'K', type: 'acp', preset: 'gemini', name: 'Gemini API', keyLogin: true, apiKey: FAKE_KEY }, { bins: {}, agentEnv: { ...process.env, HOME: path.join(dir, 'user'), FAKE_LOG: logFile }, dataDir: dir });
+  const models = await geminiModels(process.execPath, [script], a.env, a.home);
+  assert.deepEqual(models, [{ id: 'auto', name: 'Auto', detail: 'Let Gemini CLI decide' }, { id: 'gemini-2.5-pro', name: 'gemini-2.5-pro', detail: null }]);
+  assert.deepEqual(fs.readFileSync(logFile, 'utf8').trim().split('\n').slice(1), ['initialize', 'authenticate gemini-api-key', 'session/new'], 'no prompt');
+  assert.equal(fs.existsSync(path.join(dir, 'user', '.gemini')), false, 'nothing written to your own ~/.gemini');
+  assert.equal(await geminiModels('/nonexistent/gemini', [], {}, path.join(dir, 'x'), { timeout: 2_000 }), null);
+  fs.rmSync(dir, { recursive: true, force: true });
 });

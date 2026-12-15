@@ -48,7 +48,7 @@ export const API_PRESETS = {
 export const ACP_PRESETS = {
   // Your own Google sign-in in ~/.gemini, or a Gemini API key from Google AI Studio in a folder of its own (gemini.mjs).
   gemini: { name: 'Gemini CLI', symbol: 'sparkles', tint: '#4285F4', bin: 'gemini', args: ['--experimental-acp'], homeVar: null, login: null,
-    key: { name: 'Gemini API', keyURL: 'https://aistudio.google.com/apikey', placeholder: 'AIza…', env: geminiKeyEnv, authenticate: geminiAuthMethod, probe: geminiKeyProbe } },
+    key: { name: 'Gemini API', keyURL: 'https://aistudio.google.com/apikey', placeholder: 'AQ.… / AIza…', env: geminiKeyEnv, authenticate: geminiAuthMethod, probe: geminiKeyProbe } },
   // DeepSeek Harness speaks ACP with `--profile acp` and keeps whatever sign-in it was set up with (an API key,
   // or OAuth through OpenRouter/ZenMux plugins): Relevo just drives it.
   dsh: { name: 'DeepSeek Harness', symbol: 'water.waves', tint: '#4D6BFE', bin: 'dsh', args: ['--profile', 'acp'], homeVar: null, login: null },
@@ -177,7 +177,7 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
         models: [{ id: 'default', name: t('Default') }], loginArgs: p.login,
         loginHint: p.login ? t('{name} needs to sign in: Settings › Subscriptions › Sign in.', { name: def.name }) : t('{name} needs to sign in: open it once in a terminal on the host.', { name: def.name }) };
       return key
-        ? { ...acp, probe: () => key.probe(def.apiKey), authenticate: key.authenticate, usesAPIKey: true, loginArgs: null,
+        ? { ...acp, probe: (o) => key.probe({ ...o, args: acp.args, home, apiKey: def.apiKey }), authenticate: key.authenticate, usesAPIKey: true, loginArgs: null,
           loginHint: t('The API key is missing or not valid: Settings › Subscriptions') }
         : acp;
     }
