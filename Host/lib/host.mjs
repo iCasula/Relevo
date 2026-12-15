@@ -1561,7 +1561,7 @@ export class Host {
   sendNow(t, text, meta = null) {
     if (!text?.trim()) return;
     const r = this._rt(t);
-    if (!r.isRunning) { this._startTurn(t, text, false, meta ?? {}); return; }
+    if (!r.isRunning) { this._startTurn(t, text, false, { ...meta, now: true }); return; }
     const agent = this.agents.get(t.id);
     const cut = () => {
       r.sendNow = text;
@@ -1576,7 +1576,7 @@ export class Host {
     r.steering = true;
     const settle = (ok) => {
       r.steering = false;
-      if (!r.isRunning) { this._startTurn(t, text, false, meta ?? {}); return; }
+      if (!r.isRunning) { this._startTurn(t, text, false, { ...meta, now: true }); return; }
       if (!ok) { cut(); return; }
       this._append(t, { id: uuid(), kind: 'user', text, from: meta?.from, started: true, steered: true });
       r.statusLine = meta?.from ? i18n.t('{name} redirected it without cutting the turn', { name: meta.from.name }) : i18n.t('Message delivered without cutting the turn');
@@ -1787,12 +1787,22 @@ export class Host {
     return !!(r.pendingSwitch && !r.pendingSwitch.auto && r.switchTimer && !r.isRunning && !r.backgroundTasks?.length);
   }
 
+  /**
+   * A turn that can't start yet waits in the thread's queue, in order: what arrives goes after what was already
+   * waiting. What the queue had just handed out (`meta.queued`, from _next) goes back to its place at the front, and
+   * so does what was sent to go now (`meta.now`).
+   */
+  _wait(t, text, meta) {
+    if (meta.queued) t.queued.unshift(meta.queued);
+    else t.queued[meta.now ? 'unshift' : 'push']({ id: uuid(), text, prompt: meta.prompt, from: meta.from, team: !!meta.from });
+  }
+
   _startTurn(t, text, pendingRequest = false, meta = {}) {
     const r = this._rt(t);
     // What arrives in those seconds (from you or from its team) waits and goes to the new model, right after. And
     // what arrives while it compacts its context, as soon as it is done.
     if (r.compacting || this._switchSoon(t)) {
-      t.queued.push({ id: uuid(), text, prompt: meta.prompt, from: meta.from, team: !!meta.from });
+      this._wait(t, text, meta);
       this._changed(t);
       return;
     }
@@ -1826,7 +1836,7 @@ export class Host {
       return;
     }
     if (this.pendingRestart) {
-      t.queued.unshift({ id: uuid(), text, prompt: meta.prompt, from: meta.from, team: !!meta.from });
+      this._wait(t, text, meta);
       if (!t.resumeAfterRestart) this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('Relevo is updating to {version}: what is in the queue goes out as soon as it restarts', { version: this.pendingRestart.version }) });
       t.resumeAfterRestart = true;
       this._changed(t);
@@ -1834,7 +1844,7 @@ export class Host {
       return;
     }
     if (!this._agentSlot(t)) {
-      t.queued.unshift({ id: uuid(), text, prompt: meta.prompt, from: meta.from, team: !!meta.from });
+      this._wait(t, text, meta);
       r.statusLine = i18n.t('Waiting: {n} agents are already working on {host}', { n: this.settings.maxAgents, host: this.config.name });
       this._changed(t);
       return;
@@ -2271,7 +2281,7 @@ export class Host {
       }
       if (!t.team && t.noteRequested) this._renewSolo(t, turn);
       if (t.cleanWanted) this.cleanStart(t);
-      if (r.sendNow) { const text = r.sendNow, meta = r.sendNowMeta ?? {}; r.sendNow = null; r.sendNowMeta = null; this._startTurn(t, text, false, meta); return; }
+      if (r.sendNow) { const text = r.sendNow, meta = { ...r.sendNowMeta, now: true }; r.sendNow = null; r.sendNowMeta = null; this._startTurn(t, text, false, meta); return; }
       this._checkRestart();
       if (r.limitHit) { r.limitHit = false; this._onLimit(t); return; }
       if (!t.aiTitled && t.items.some((i) => i.kind === 'assistant' && i.text)) this._aiTitle(t).catch(() => {});
@@ -2286,7 +2296,7 @@ export class Host {
     const r = this._rt(t);
     if (r.isRunning || t.queuePaused || !t.queued.length) return;
     const q = t.queued.shift();
-    this._startTurn(t, q.text, false, { prompt: q.prompt, from: q.from });
+    this._startTurn(t, q.text, false, { prompt: q.prompt, from: q.from, queued: q });
   }
 
   _resolve(t, itemId, optionId, answers, note = null) {
