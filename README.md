@@ -98,7 +98,7 @@ More detail in [Architecture](docs/architecture.md).
 | Grok Build | Your own Grok plan, signed in with `grok login` in a terminal on the host, or a Grok API key (pay-per-use). See [Grok Build](#grok-build) |
 | OpenCode | Your own OpenCode plan (OpenCode Go, for example), signed in with OpenCode's own sign-in in a terminal on the host. See [OpenCode](#opencode) |
 | Anthropic-compatible APIs (DeepSeek, Anthropic API, others) | An API key, pay-per-use |
-| ACP agents (Gemini CLI, DeepSeek Harness, any other) | Whatever the agent uses |
+| ACP agents (Gemini CLI, DeepSeek Harness, any other) | Whatever the agent uses. Gemini CLI can also run on a Gemini API key from Google AI Studio (pay-per-use), in a folder of its own on the host, so your own Gemini CLI sign-in stays as it is |
 
 One subscription per provider; API keys are pay-per-use and can be added next to it. The native Mac app also
 supports Kimi Code and Z.ai. See [Relevo for Mac](docs/mac-app.md).

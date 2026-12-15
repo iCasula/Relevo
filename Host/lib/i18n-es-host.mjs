@@ -252,6 +252,8 @@ export const ES_HOST = {
   'The API key is missing': 'Falta la API key',
   '{agent} is not signed in': '{agent} no tiene la sesión iniciada',
   'The API key is not valid': 'La API key no es válida',
+  "Google didn't accept the API key: {error}": 'Google no ha aceptado la API key: {error}',
+  "Couldn't check the API key: {error}": 'No he podido comprobar la API key: {error}',
   'Balance: {amount} {currency}': 'Saldo: {amount} {currency}',
   "Couldn't check the balance: {error}": 'No he podido consultar el saldo: {error}',
 

@@ -9,6 +9,7 @@ import { ACPSession, acpProbe } from './acp.mjs';
 import { AntigravitySession, antigravityProbe, antigravityEnv, tokenFile, ensureLeanAgent, ensureFullAccessSettings } from './antigravity.mjs';
 import { GROK_ARGS, GROK_LOGIN, authFile as grokAuthFile, grokAuthMethod, grokProbe } from './grok.mjs';
 import { OPENCODE_ARGS, OPENCODE_LOGIN, opencodeEnv, opencodeProbe, usePrivateServer } from './opencode.mjs';
+import { geminiAuthMethod, geminiKeyEnv, geminiKeyProbe } from './gemini.mjs';
 import fs from 'node:fs';
 import os from 'node:os';
 import { findCLI } from './platform.mjs';
@@ -39,9 +40,15 @@ export const API_PRESETS = {
   custom: { name: 'Anthropic-compatible API', symbol: 'cpu', tint: '#5B6CFF', models: [], main: null, fast: null },
 };
 
-/** ACP agents (ACPAgent.swift on the Mac). */
+/**
+ * ACP agents (ACPAgent.swift on the Mac). `key`: the agent can also run on an API key, paid per use, instead of
+ * the sign-in it keeps (an account added with `keyLogin`): its name, where to create one, what one looks like, and
+ * how the account runs and is checked with it.
+ */
 export const ACP_PRESETS = {
-  gemini: { name: 'Gemini CLI', symbol: 'sparkles', tint: '#4285F4', bin: 'gemini', args: ['--experimental-acp'], homeVar: null, login: null },
+  // Your own Google sign-in in ~/.gemini, or a Gemini API key from Google AI Studio in a folder of its own (gemini.mjs).
+  gemini: { name: 'Gemini CLI', symbol: 'sparkles', tint: '#4285F4', bin: 'gemini', args: ['--experimental-acp'], homeVar: null, login: null,
+    key: { name: 'Gemini API', keyURL: 'https://aistudio.google.com/apikey', placeholder: 'AIza…', env: geminiKeyEnv, authenticate: geminiAuthMethod, probe: geminiKeyProbe } },
   // DeepSeek Harness speaks ACP with `--profile acp` and keeps whatever sign-in it was set up with (an API key,
   // or OAuth through OpenRouter/ZenMux plugins): Relevo just drives it.
   dsh: { name: 'DeepSeek Harness', symbol: 'water.waves', tint: '#4D6BFE', bin: 'dsh', args: ['--profile', 'acp'], homeVar: null, login: null },
@@ -161,12 +168,18 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
     case 'acp': {
       if (def.preset && !ACP_PRESETS[def.preset]) return null;
       const p = ACP_PRESETS[def.preset] ?? ACP_PRESETS.custom;
-      const env = { ...agentEnv };
+      // With an API key (`keyLogin`, for an agent that takes one): pay per use, in the account's own folder.
+      const key = def.keyLogin ? p.key : null;
+      const env = key ? key.env(agentEnv, home, def.apiKey) : { ...agentEnv };
       if (p.homeVar) env[p.homeVar] = home;
-      return { ...base, kind: `acp:${def.preset ?? 'custom'}`, agentName: def.name, symbol: p.symbol, tint: p.tint, Session: ACPSession, probe: acpProbe,
+      const acp = { ...base, kind: `acp:${def.preset ?? 'custom'}`, agentName: def.name, symbol: p.symbol, tint: p.tint, Session: ACPSession, probe: acpProbe,
         bin: def.command || bins[p.bin] || acpBin(p.bin), args: def.args?.length ? def.args : p.args, env, home,
         models: [{ id: 'default', name: t('Default') }], loginArgs: p.login,
         loginHint: p.login ? t('{name} needs to sign in: Settings › Subscriptions › Sign in.', { name: def.name }) : t('{name} needs to sign in: open it once in a terminal on the host.', { name: def.name }) };
+      return key
+        ? { ...acp, probe: () => key.probe(def.apiKey), authenticate: key.authenticate, usesAPIKey: true, loginArgs: null,
+          loginHint: t('The API key is missing or not valid: Settings › Subscriptions') }
+        : acp;
     }
     default: return null;
   }

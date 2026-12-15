@@ -1123,7 +1123,7 @@ export class Host {
   _accountDefs() {
     return this.state.accountList.map((d) => clean({
       id: d.id, type: d.type, preset: d.preset, name: d.name, baseURL: d.baseURL, main: d.main, fast: d.fast, command: d.command,
-      args: d.args, models: d.models?.map((m) => m.id), hasKey: d.type === 'api' || (d.type === 'grok' && d.keyLogin) ? !!d.apiKey : undefined,
+      args: d.args, models: d.models?.map((m) => m.id), hasKey: d.type === 'api' || ((d.type === 'grok' || d.type === 'acp') && d.keyLogin) ? !!d.apiKey : undefined,
       hidden: d.hidden || undefined, keyLogin: d.keyLogin || undefined,
     }));
   }
@@ -1151,10 +1151,10 @@ export class Host {
     const preset = presets ? (presets[changes.preset] ? changes.preset : 'custom') : undefined;
     const count = this.state.accountList.filter((d) => d.type === type && d.preset === preset).length;
     const baseName = i18n.t(presets ? presets[preset].name : PROVIDERS[type].name);
-    // A Codex account that will sign in with an OpenAI API key next, or a Grok Build account added with an API key
-    // (both pay per use), isn't a second subscription.
-    const keyLogin = (type === 'codex' || type === 'grok') && !!changes.keyLogin;
-    if (type === 'grok' && keyLogin && !String(changes.apiKey ?? '').trim()) throw new Error(i18n.t('The API key is missing'));
+    // A Codex account that will sign in with an OpenAI API key next, or a Grok Build account or an ACP agent (Gemini
+    // CLI) added with an API key (all pay per use), isn't a second subscription.
+    const keyLogin = (type === 'codex' || type === 'grok' || (type === 'acp' && !!ACP_PRESETS[preset].key)) && !!changes.keyLogin;
+    if (type !== 'codex' && keyLogin && !String(changes.apiKey ?? '').trim()) throw new Error(i18n.t('The API key is missing'));
     const first = SUBSCRIPTION_TYPES.has(type) && !keyLogin ? this._subscriptionOf(type) : null;
     if (first) throw new Error(oneSubscription(first.name));
     const def = this._defFrom(changes, { id: uuid(), type, preset, name: count ? `${baseName} ${count + 1}` : baseName });
@@ -3008,7 +3008,8 @@ export class Host {
         devices: Object.entries(this.state.push?.devices ?? {}).map(([id, d]) => { const la = this.state.push?.activities?.[id]; return { id, name: d.name, environment: d.environment, at: d.at, liveActivity: !!(la?.activityToken || la?.pushToStartToken) }; }) },
       hostProviders: {
         api: Object.entries(API_PRESETS).map(([id, p]) => ({ id, name: i18n.t(p.name), keyURL: p.keyURL ?? null })),
-        acp: Object.entries(ACP_PRESETS).map(([id, p]) => ({ id, name: i18n.t(p.name), login: !!p.login })),
+        // `key`: it can also be added with an API key (Gemini CLI with a Gemini API key).
+        acp: Object.entries(ACP_PRESETS).map(([id, p]) => clean({ id, name: i18n.t(p.name), login: !!p.login, key: p.key ? { name: i18n.t(p.key.name), keyURL: p.key.keyURL, placeholder: p.key.placeholder } : undefined })),
       },
     };
   }

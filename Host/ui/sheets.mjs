@@ -172,10 +172,13 @@ function drawAccounts(body, state, redraw) {
   const custom = sn.hostSettings?.cliPaths?.[cliKey] ?? '';
   const found = cliKey ? sn.hostCLIs?.[cliKey] ?? null : null;
   const canLogin = has(hostId, 'login') && !isAPI && (def.type !== 'acp' || sn.hostProviders?.acp.find((p) => p.id === def.preset)?.login);
+  // An ACP agent added with an API key (Gemini CLI): its preset says what a key looks like.
+  const acpKey = def.type === 'acp' && def.keyLogin ? sn.hostProviders?.acp?.find((p) => p.id === def.preset) ?? null : null;
+  const keyHint = def.type === 'grok' ? 'xai-…' : acpKey ? acpKey.key?.placeholder ?? '…' : 'sk-…';
   detail.innerHTML = `
     <div class="form-group"><div class="form-row">${badge(a, 30)}<div class="l"><div style="font-weight:700">${esc(a.agentName)}</div>${statusLabel(a)}</div></div></div>
-    ${isAPI ? `<div class="form-section">API key</div><div class="form-group"><div class="form-row"><input type="password" class="field-input grow" data-key placeholder="${def.hasKey ? t('Saved on the host (paste another one to change it)') : def.type === 'grok' ? 'xai-…' : 'sk-…'}" autocomplete="off"><button class="btn" data-save-key>${t('Save')}</button></div>
-      <div class="form-row"><div class="caption">${t('The key is stored only on the host and is sent only to the official {name} API.', { name: esc(a.name) })}</div></div></div>` : ''}
+    ${isAPI ? `<div class="form-section">API key</div><div class="form-group"><div class="form-row"><input type="password" class="field-input grow" data-key placeholder="${def.hasKey ? t('Saved on the host (paste another one to change it)') : esc(keyHint)}" autocomplete="off"><button class="btn" data-save-key>${t('Save')}</button></div>
+      <div class="form-row"><div class="caption">${acpKey ? t('The key is stored only on the host and is given only to {agent}, which runs with it in a folder of its own: your own sign-in in {agent} stays as it is.', { agent: esc(acpKey.name) }) : t('The key is stored only on the host and is sent only to the official {name} API.', { name: esc(a.name) })}</div></div></div>` : ''}
     <div class="form-section">${isAPI ? t('Account') : t('Session')}</div>
     <div class="form-group"><div class="form-row">${canLogin ? `<button class="btn" data-login>${icon('person.badge.key', { size: 13 })} ${s.loggedIn === false ? t('Sign in') : t('Sign in again')}</button>` : ''}<button class="btn" data-check>${icon('arrow.clockwise', { size: 12 })} ${t('Check')}</button></div>
       ${HELP[kind] && !isAPI ? `<div class="form-row"><div class="caption">${t(HELP[kind])}</div></div>` : ''}
@@ -299,6 +302,30 @@ function addAccountMenu(anchor, hostId, state, redraw) {
       setTimeout(redraw, 500);
     };
   };
+  // An ACP agent that can run on an API key (Gemini CLI with a Gemini API key), pay per use, instead of the
+  // sign-in it keeps: the key goes in the agent's own environment, in a folder of its own on the host.
+  const addACPKey = (p) => {
+    const s = openSheet({ width: 440, body: `<div class="sheet-title">${esc(p.key.name)} · ${esc(p.name)}</div>
+      <div class="sheet-sub">${t("Paste a {name} key. It is stored on the host and given only to {agent}, which sends it to the official API. Every token is paid for, by the billing account of the key's project.", { name: esc(p.key.name), agent: esc(p.name) })}${p.key.keyURL ? ` <a href="${esc(p.key.keyURL)}" target="_blank" rel="noopener">${t('Create an API key')}</a>` : ''}</div>
+      <div class="form-group"><div class="form-row"><span style="width:90px">${t('Name')}</span><input class="field-input grow" data-name value="${esc(p.key.name)}"></div>
+        <div class="form-row"><span style="width:90px">API key</span><input type="password" class="field-input grow" data-key placeholder="${esc(p.key.placeholder ?? '')}" autocomplete="off"></div>
+        <div class="form-row"><div class="caption">${t('{agent} runs with it in a folder of its own on the host, so your own sign-in in {agent} stays as it is.', { agent: esc(p.name) })}</div></div></div>
+      <div class="caption red" data-err></div>
+      <div class="sheet-buttons"><span class="grow"></span><button class="btn" data-no>${t('Cancel')}</button><button class="btn primary" data-yes>${t('Add')}</button></div>` });
+    const $ = (q) => s.el.querySelector(q);
+    $('[data-no]').onclick = () => s.close();
+    $('[data-yes]').onclick = async () => {
+      const key = $('[data-key]').value.trim();
+      if (!key) { $('[data-err]').textContent = t('The API key is missing'); return; }
+      $('[data-yes]').disabled = true;
+      const r = await request(hostId, { addAccount: { account: { type: 'acp', preset: p.id, keyLogin: true, apiKey: key, name: $('[data-name]').value.trim() || p.key.name } } });
+      if (!r.ok) { $('[data-err]').textContent = r.error; $('[data-yes]').disabled = false; return; }
+      state.account = r.accountId;
+      s.close();
+      toast(t('Added: {agent} with your API key', { agent: p.name }));
+      setTimeout(redraw, 500);
+    };
+  };
   const add = async (account) => {
     let apiKey;
     if (account.type === 'api' && account.preset !== 'custom') {
@@ -344,7 +371,8 @@ function addAccountMenu(anchor, hostId, state, redraw) {
     '-',
     ...prov.api.map((p) => ({ label: p.id === 'custom' ? t('Another Anthropic-compatible API…') : `${p.name} (API)`, action: () => add({ type: 'api', preset: p.id }) })),
     '-',
-    ...prov.acp.map((p) => ({ label: p.id === 'custom' ? t('Another ACP agent…') : p.name, action: () => add({ type: 'acp', preset: p.id }) })),
+    ...prov.acp.flatMap((p) => [{ label: p.id === 'custom' ? t('Another ACP agent…') : p.name, action: () => add({ type: 'acp', preset: p.id }) },
+      ...(p.key ? [{ label: `${p.key.name} · ${p.name} (API key)`, action: () => addACPKey(p) }] : [])]),
   ]);
 }
 
