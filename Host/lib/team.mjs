@@ -53,10 +53,11 @@ const CLOSED_LIST_MAX = 4;
 const RENEW_FOR_TASK_MIN = 60_000;
 /**
  * Tokens a member's task has processed when the orchestrator first hears of it, then each time that doubles. Every
- * model call rereads the whole session: one executor's task of 127 steps went through 25 M tokens unnoticed. A task
- * that goes well costs well under 2 M.
+ * model call rereads the whole session: one executor's task of 127 steps went through 25 M tokens unnoticed. An
+ * executor hears later than the rest: its code tasks that go well cost 3.5 to 5 M, build included.
  */
 export const TASK_SPEND_WARN = 5_000_000;
+export const TASK_SPEND_WARN_EXECUTOR = 10_000_000;
 /**
  * Times a member's agent compacts its context by itself in one task when the orchestrator first hears of it, then
  * each time that doubles: one executor read whole files and logs, compacted every four minutes and went through
@@ -1530,8 +1531,10 @@ export class Teams {
 
   /**
    * A model call of a member's, added to what its task has cost. Every call rereads the whole session, so a task
-   * that grows long costs more with every step: past TASK_SPEND_WARN tokens, and each time that doubles, the
-   * orchestrator is told while it still runs, to cut it or split it. Its report says what it cost.
+   * that grows long costs more with every step: past TASK_SPEND_WARN tokens (TASK_SPEND_WARN_EXECUTOR for an
+   * executor), and each time that doubles, the orchestrator is told while it still runs. It is told to check whether
+   * the task moves on, not to cut it: asked to cut, it stopped a task whose code was done at its last build, and a
+   * fresh session would have had to read it all again. Its report says what it cost.
    */
   onModelCall(thread, used) {
     const team = this.of(thread);
@@ -1545,12 +1548,12 @@ export class Teams {
     const lead = team.members.find((m) => m.role === 'orchestrator');
     if (!lead || team.status !== 'active') return;
     this.host.log?.(i18n.t('team: task T{id} of {name} is at {tokens} tokens', { id: spend.task, name: member.name, tokens: tokensShort(spend.tokens) }));
-    this._deliver(team, lead, `Relevo: la tarea T${spend.task} de ${member.name} va por ${tokensShort(spend.tokens)} tokens en ${spend.calls} llamadas al modelo (unos ${tokensShort(spend.tokens / spend.calls)} por llamada: cada paso relee toda su sesión). Si no está a punto de acabar, dile con <relevo:urgente para="${member.name}"> que cierre con lo que tenga y te informe, y reparte lo que falte en tareas más pequeñas, cada una en sesión limpia.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
+    this._deliver(team, lead, `Relevo: la tarea T${spend.task} de ${member.name} va por ${tokensShort(spend.tokens)} tokens en ${spend.calls} llamadas al modelo (unos ${tokensShort(spend.tokens / spend.calls)} por llamada: cada paso relee toda su sesión). Es un dato, no una orden de cerrarla: mira si avanza (commits nuevos, otro paso, un error distinto del anterior). Si avanza, déjala seguir sin decirle nada; partirla a medias obliga a otra sesión a releerlo todo. Solo si repite el mismo fallo o da vueltas, dile con <relevo:urgente para="${member.name}"> que pare, deje escrito lo que tiene y te informe.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
   }
 
   /** What the member's current task has cost so far; a new task starts from zero. */
   _spend(member) {
-    if (member.spend?.task !== member.taskId) member.spend = { task: member.taskId, tokens: 0, calls: 0, warnAt: TASK_SPEND_WARN };
+    if (member.spend?.task !== member.taskId) member.spend = { task: member.taskId, tokens: 0, calls: 0, warnAt: member.role === 'executor' ? TASK_SPEND_WARN_EXECUTOR : TASK_SPEND_WARN };
     member.spend.compactions ??= 0;
     member.spend.compactWarnAt ??= TASK_COMPACT_WARN;
     return member.spend;
@@ -1573,7 +1576,7 @@ export class Teams {
     if (!lead || team.status !== 'active') return;
     this.host.log?.(i18n.t('team: {name} has compacted its context {n} times in task T{id}', { name: member.name, n: spend.compactions, id: spend.task }));
     const cost = spend.calls ? ` (va por ${tokensShort(spend.tokens)} tokens en ${spend.calls} llamadas al modelo)` : '';
-    this._deliver(team, lead, `Relevo: ${member.name} ha compactado su contexto ${spend.compactions} veces en la tarea T${spend.task}${cost}. Suele ser que lee ficheros o logs enteros y llena su sesión en pocos pasos, y cada compactación le hace perder detalle y volver a leer. Si no está a punto de acabar, dile con <relevo:urgente para="${member.name}"> que lea solo por rangos y resúmenes y cierre con lo que tenga, y reparte lo que falte en tareas más pequeñas, cada una en sesión limpia.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
+    this._deliver(team, lead, `Relevo: ${member.name} ha compactado su contexto ${spend.compactions} veces en la tarea T${spend.task}${cost}. Suele ser que lee ficheros o logs enteros y llena su sesión en pocos pasos, y cada compactación le hace perder detalle y volver a leer. Si no está a punto de acabar, dile con <relevo:urgente para="${member.name}"> que lea solo por rangos y resúmenes, y que siga. Solo si no avanza, que pare, deje escrito lo que tiene y te informe, y reparte lo que falte en tareas más pequeñas, cada una en sesión limpia.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
   }
 
   /** A turn ended in a team thread: deliver what the orchestrator ordered, or report a member's work to it. */

@@ -1,12 +1,13 @@
 // What a team's model calls carry and cost: every call of a turn rereads the whole session, so a team member's
 // agent compacts inside a turn at a lower size and keeps command output and file reads shorter, a task adds up
-// what its calls processed (the orchestrator hears when it grows past 5 M tokens or its agent compacts twice, and
-// the report says what it cost), and an orchestrator waiting for your answer isn't woken to say so again.
+// what its calls processed (the orchestrator hears when it grows past 5 M tokens, 10 M for an executor, or its agent
+// compacts twice, and the report says what it cost), and an orchestrator waiting for your answer isn't woken to
+// say so again.
 
 import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Teams, TASK_SPEND_WARN, TASK_COMPACT_WARN, TOOL_STALL, tokensShort } from '../lib/team.mjs';
+import { Teams, TASK_SPEND_WARN, TASK_SPEND_WARN_EXECUTOR, TASK_COMPACT_WARN, TOOL_STALL, tokensShort } from '../lib/team.mjs';
 import { Host, TEAM_LIMITS } from '../lib/host.mjs';
 import { ClaudeSession, classify } from '../lib/claude.mjs';
 
@@ -95,25 +96,28 @@ function stand() {
   return { teams, team, delivered, L, E, lead: team.members[0], exec: team.members[1] };
 }
 
-test('a task adds up what its model calls processed: the orchestrator hears at 5 M and each time it doubles', () => {
+test('a task adds up what its model calls processed: the orchestrator hears at 10 M of an executor and each time it doubles', () => {
   const { teams, team, delivered, L, E, lead, exec } = stand();
   teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'implementa el arreglo de la marca de generación' });
   assert.equal(exec.taskId, 1);
   delivered.length = 0;
-  // 24 calls of 200 k: 4.8 M, nothing yet.
-  for (let i = 0; i < 24; i++) teams.onModelCall(E, 200_000);
+  // 49 calls of 200 k: 9.8 M, nothing yet.
+  for (let i = 0; i < 49; i++) teams.onModelCall(E, 200_000);
   assert.equal(delivered.length, 0);
   teams.onModelCall(E, 200_000);
   assert.equal(delivered.length, 1);
   assert.equal(delivered[0].to, 'Orquestador');
   assert.equal(delivered[0].from.label, 'vigilante');
-  assert.match(delivered[0].text, /la tarea T1 de Ejecutor 1 va por 5,0 M tokens en 25 llamadas al modelo \(unos 200 k por llamada/);
+  assert.match(delivered[0].text, /la tarea T1 de Ejecutor 1 va por 10,0 M tokens en 50 llamadas al modelo \(unos 200 k por llamada/);
+  // It asks whether the task moves on; it doesn't ask to close it or split it.
+  assert.match(delivered[0].text, /mira si avanza/);
+  assert.doesNotMatch(delivered[0].text, /que cierre con lo que tenga|tareas más pequeñas/);
   assert.match(delivered[0].text, /<relevo:urgente para="Ejecutor 1">/);
-  for (let i = 0; i < 24; i++) teams.onModelCall(E, 200_000);
+  for (let i = 0; i < 49; i++) teams.onModelCall(E, 200_000);
   assert.equal(delivered.length, 1, 'once until it doubles');
   teams.onModelCall(E, 200_000);
   assert.equal(delivered.length, 2);
-  assert.match(delivered[1].text, /va por 10,0 M tokens en 50 llamadas/);
+  assert.match(delivered[1].text, /va por 20,0 M tokens en 100 llamadas/);
   // The orchestrator's own calls, and a member with no task on the board, add nothing.
   teams.onModelCall(L, 5_000_000);
   assert.equal(lead.spend, undefined);
@@ -121,6 +125,18 @@ test('a task adds up what its model calls processed: the orchestrator hears at 5
   exec.taskId = 2;
   teams.onModelCall(E, 1_000);
   assert.deepEqual([exec.spend.task, exec.spend.tokens, exec.spend.calls], [2, 1_000, 1]);
+  assert.equal(TASK_SPEND_WARN_EXECUTOR, 10_000_000);
+});
+
+test('a researcher has no builds to pay for: the orchestrator hears at 5 M', () => {
+  const { teams, delivered, E, exec } = stand();
+  exec.role = 'researcher';
+  exec.taskId = 1;
+  for (let i = 0; i < 24; i++) teams.onModelCall(E, 200_000);
+  assert.equal(delivered.length, 0);
+  teams.onModelCall(E, 200_000);
+  assert.equal(delivered.length, 1);
+  assert.match(delivered[0].text, /va por 5,0 M tokens en 25 llamadas/);
   assert.equal(TASK_SPEND_WARN, 5_000_000);
 });
 
@@ -137,6 +153,8 @@ test("an agent that compacts twice in one task: the orchestrator hears at once, 
   assert.equal(delivered[0].from.label, 'vigilante');
   assert.match(delivered[0].text, /Ejecutor 1 ha compactado su contexto 2 veces en la tarea T1 \(va por 1,4 M tokens en 12 llamadas al modelo\)/);
   assert.match(delivered[0].text, /lee ficheros o logs enteros/);
+  // Reading less comes first; the task is cut only if it doesn't move on.
+  assert.match(delivered[0].text, /que lea solo por rangos y resúmenes, y que siga\. Solo si no avanza, que pare/);
   assert.match(delivered[0].text, /<relevo:urgente para="Ejecutor 1">/);
   teams.onSelfCompact(E);
   assert.equal(delivered.length, 1, 'once until it doubles');

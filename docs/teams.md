@@ -99,9 +99,10 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
   15,000 characters and a file read to 12,000 tokens; an Antigravity executor or researcher compacts at 150 k, the
   orchestrator at 200 k. The host's environment changes any of them (`CLAUDE_CODE_AUTO_COMPACT_WINDOW`,
   `BASH_MAX_OUTPUT_LENGTH`, `CLAUDE_CODE_FILE_READ_MAX_OUTPUT_TOKENS`, `AGY_CLI_AUTO_COMPACT_OVERRIDE`);
-- adds up what each task's model calls processed: the orchestrator hears of a task past 5 M tokens, or as soon
-  as its agent compacts its context by itself twice in it (and each time either doubles), to cut it or split it,
-  and a report says what its task cost;
+- adds up what each task's model calls processed: the orchestrator hears of a task past 5 M tokens (10 M for an
+  executor's), to check whether it moves on and leave it alone if it does, or as soon as its agent compacts its
+  context by itself twice in it, to have it read less and split the task only if it is stuck (and each time either
+  doubles); a report says what its task cost;
 - tells the orchestrator, with the command, when a member has been 10 minutes in one command that neither ends
   nor says anything (a search over a whole disk, a wait for a process that never ends), once per command, so it
   stops it or lets a long build go on (`RELEVO_TOOL_STALL`, in seconds; 0 turns it off). An Antigravity member's
