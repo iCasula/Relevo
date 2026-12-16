@@ -4,6 +4,19 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.109 — 2026-12-16
+
+### Fixed
+
+- **Two Antigravity replies no longer land spliced in one message.** When agy ended its turn at a step it was denied,
+  the next message in the queue could start while Relevo let that step through, so two agy processes answered the
+  same conversation into the same message, a team's orders included. Only one runs per thread now: the allowed step
+  goes on in the same turn, before the queue, and a permission given while another turn runs waits for that turn to
+  end.
+- **A turn that was cut leaves nothing in the next one.** What it still prints is neither shown nor run as orders,
+  the steps it was denied are not retried, and a failure in the turn after it is reported instead of being taken for
+  the cut.
+
 ## 0.7.108 — 2026-12-16
 
 0.7.107 was tagged but never released: its version file was empty.
