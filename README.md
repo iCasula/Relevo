@@ -143,6 +143,19 @@ Build the app from [`Companion/`](docs/companion.md) with Xcode, then scan the p
 
 Full instructions, settings and commands are in the [host guide](Host/README.md).
 
+## Project status
+
+Relevo is under active development and in daily use by its maintainer. The host is at version 0.7, released
+often (more than 120 [releases](https://github.com/iCasula/Relevo/releases) since November 2026, described in
+the [changelog](CHANGELOG.md)), and installed hosts update themselves from signed releases. Every push runs
+the host's tests on Node 22 and 24 and builds the macOS apps.
+
+The host and the desktop app install on Windows and Linux from a release. The iPhone app and the native Mac
+apps are not packaged yet: you build them from source.
+
+Bug reports, ideas and pull requests are welcome: see [Getting help](SUPPORT.md) and
+[Contributing](CONTRIBUTING.md).
+
 ## Documentation
 
 | | |
@@ -153,6 +166,7 @@ Full instructions, settings and commands are in the [host guide](Host/README.md)
 | [Relevo for Mac](docs/mac-app.md) | The native Mac app in depth |
 | [Relevo Companion](docs/companion.md) | The iPhone app: pairing, notifications, Live Activity |
 | [Contributing](CONTRIBUTING.md) | Build, test and release |
+| [Getting help](SUPPORT.md) | Where to look and where to ask |
 | [Security](SECURITY.md) | The security model and how to report a vulnerability |
 | [Changelog](CHANGELOG.md) | What changed in each release |
 
