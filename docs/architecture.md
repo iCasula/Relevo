@@ -127,6 +127,10 @@ arrives.
   agy runs as Relevo's own agent, without the tools a coding agent here doesn't use (a browser driven pixel by
   pixel, image generation, the plugin marketplace), so each model call carries about 5 k tokens fewer.
   `RELEVO_AGY_ALL_TOOLS=1` in the host's environment keeps agy's default agent.
+- One agy at a time per thread. Two on a conversation answer the same thing with the same step numbers, and their
+  replies would land in one message, spliced. A step agy was denied and Relevo's guard lets through goes on in the
+  same turn, before what waits in the queue; one you allow while another turn runs waits for that turn to end. Of a
+  turn that was cut, nothing said once the next one has started counts: not its text, not its team orders.
 
 ## Teams
 

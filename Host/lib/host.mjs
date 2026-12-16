@@ -2051,9 +2051,10 @@ export class Host {
       if (output) it.output = output;
       this._touch(t, it); this._changed(t, false);
     });
-    s.on('approval', (req) => {
+    // What Relevo answers by itself, at once: `answered`, and the guard's reason when it stopped it.
+    const answerNow = (req) => {
       // The team's auditor only reads, and nobody waits by it: Relevo answers its requests at once.
-      if (t.auditFor && this.teams.auditApproval(t, req, req.questions?.length ? null : checkRequest(req, { roots: this._guardRoots(t), cwd: req.cwd ?? t.projectPath }))) { this._changed(t); return; }
+      if (t.auditFor && this.teams.auditApproval(t, req, req.questions?.length ? null : checkRequest(req, { roots: this._guardRoots(t), cwd: req.cwd ?? t.projectPath }))) { this._changed(t); return { answered: true }; }
       // The guard: in full access the agent goes on by itself unless what it asks can't be undone or leaves the
       // project folder; then it waits for you, in any mode, with the reason.
       const held = !req.questions?.length && this._guarded(t) ? checkRequest(req, { roots: this._guardRoots(t), cwd: req.cwd ?? t.worktree?.path ?? t.projectPath }) : null;
@@ -2063,12 +2064,20 @@ export class Host {
         req.respond(deny, null, 'La carpeta .relevo/al-orquestador es el buzón del usuario y de su auditor externo: no escribas en ella. Para hablar con el orquestador, termina tu turno con tu informe o con <relevo:pregunta>.');
         this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('Relevo stopped it from writing in your mailbox to the orchestrator (.relevo/al-orquestador)') });
         this._changed(t);
-        return;
+        return { answered: true };
       }
       if (!held && t.mode === 'full' && this._guarded(t) && !req.questions?.length) {
         const allow = (req.options ?? []).find((o) => o.isAllow && !/always|siempre/i.test(`${o.id} ${o.label}`)) ?? (req.options ?? []).find((o) => o.isAllow);
-        if (allow) { req.respond(allow.id); return; }
+        if (allow) { req.respond(allow.id); return { answered: true }; }
       }
+      return { answered: false, held };
+    };
+    // Antigravity ends its turn at a step it was denied: what Relevo lets through goes on in the same turn, before
+    // its end delivers what waits in the queue.
+    s.on('denied', answerNow);
+    s.on('approval', (req) => {
+      const { answered, held } = answerNow(req);
+      if (answered) return;
       const it = this._append(t, {
         id: uuid(), kind: 'approval', text: req.title, title: held ? i18n.t('Relevo stopped it: {reason}', { reason: held.reason }) : req.title,
         output: held ? [req.title, req.command && req.command !== req.title ? req.command : null, req.detail].filter(Boolean).join('\n') : req.detail || null,

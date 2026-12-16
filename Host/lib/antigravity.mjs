@@ -77,7 +77,7 @@ const AGENT_REFUSED = /unknown component|failed to resolve components|unknown ag
  * included, starts in Auto, which runs every command in that sandbox. On a Windows host the sandbox can fail to start
  * any program (exit code -1073741502, STATUS_DLL_INIT_FAILED), and only some models get the BypassSandbox parameter
  * that steps out of it: with the others the agent can't run a single command. In Default a headless agy denies a
- * command it would ask about, and that comes to Relevo's guard as before (_offerRetry). (enableTerminalSandbox: false
+ * command it would ask about, and that comes to Relevo's guard as before (_retryOffer). (enableTerminalSandbox: false
  * doesn't do it: Auto still runs the command in the sandbox.) Passed with --settings, for that run only, never saved.
  */
 export const FULL_ACCESS_SETTINGS = { agentMode: '' };
@@ -229,6 +229,8 @@ export class AntigravitySession extends EventEmitter {
     Object.assign(this, { bin, cwd, env, model: model === 'default' ? '' : model, effort, mode, conversationId: resumeId, guarded, agent, fullAccessSettings });
     this.resumed = !!resumeId;
     this.proc = null;
+    this.run = null; // the agy running now, or the last one: only what it says counts (see _run)
+    this.granted = null; // a denied step you allowed while another turn was running: it goes when that one ends
     this.turn = 0;
     this.turnActive = false;
     this.closed = false;
@@ -257,8 +259,13 @@ export class AntigravitySession extends EventEmitter {
   /**
    * One turn. agy runs a slash command a message starts with («/clear …» empties the conversation): nothing
    * Relevo sends is one, so they go as text, except its own /compact (`slash`).
+   *
+   * One agy at a time, and only the last one is listened to. Two on the same conversation read the same history from
+   * disk, so they answer the same thing with the same step numbers: both replies used to land in one message, spliced
+   * piece by piece, and a team's orders with them.
    */
   _run(prompt, skipPermissions, slash) {
+    if (this.run && !this.run.done) killTree(this.run.proc);
     this.last = { prompt, skipPermissions, slash };
     this.turn++;
     this.turnActive = true;
@@ -286,13 +293,15 @@ export class AntigravitySession extends EventEmitter {
     this.last.args = args;
     const p = spawnCLI(this.bin, args, { cwd: this.cwd, env: this.env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc = p;
+    const run = { proc: p, done: false, cut: false }; // done: it gave its result · cut: Relevo stopped it
+    this.run = run;
     p.stdin.on('error', () => {}); // it may exit before reading it all (a bad flag, no quota): its exit says why
     p.stdin.end(`${JSON.stringify({ event: 'user', message: { content: prompt } })}\n`);
     let tail = '';
     p.stderr.on('data', (d) => { tail = (tail + d).slice(-4000); });
-    readline.createInterface({ input: p.stdout }).on('line', (line) => this._line(line));
+    readline.createInterface({ input: p.stdout }).on('line', (line) => { if (this.run === run && !this.closed && !(run.cut && run.done)) this._line(line); });
     p.on('error', (e) => { tail = e.message; });
-    p.on('close', (code) => { if (this.proc === p) this._exited(code, tail.trim()); });
+    p.on('close', (code) => { if (this.run === run) this._exited(code, tail.trim()); });
   }
 
   _key(step) { return `${this.nonce}-${this.turn}-${step}`; }
@@ -369,16 +378,30 @@ export class AntigravitySession extends EventEmitter {
         this.lastUsage = { conversation: this.conversationId, total, cache: cacheTotal };
         if (tokens > 0) this.emit('tokens', { tokens, cacheShare: Math.min(1, Math.max(0, cache / tokens)), cost: null, conversationTotal: total });
       }
-      if (this.compacting) {
+      const compacting = !!this.compacting;
+      if (compacting) {
         // No checkpoint: it didn't compact. If the model answered, /compact reached it as a message (`asText`).
         this.compacting = false;
         const ok = !this.failed && this.checkpointed;
         this.emit('compacted', ok ? { ok } : { ok, ...(!this.failed && this.anyText ? { asText: true } : {}) });
       }
+      const cut = !!this.run?.cut;
+      if (this.run) this.run.done = true;
+      // What it was denied. Relevo's guard answers most of it at once, and then the turn goes on with that step
+      // before it counts as finished: its end starts whatever waits in the queue, and that would be a second agy on
+      // this conversation. A turn that was cut asks for nothing more, and a step denied even with permission (a rule
+      // of agy's own) doesn't hold the queue by trying again and again.
+      let offer = !cut && r.denied_actions?.length ? this._retryOffer(r.denied_actions) : null;
+      if (offer && !this.failed && !this.last?.skipPermissions) {
+        this.emit('denied', offer);
+        if (offer.answered) offer = null;
+      }
+      if (cut || this.failed) this.granted = null;
+      if (this.granted && !compacting) { const step = this.granted; this.granted = null; this._run(step, true, false); return; }
       this.turnActive = false;
       this.emit('turnFinished');
-      const denied = r.denied_actions ?? [];
-      if (denied.length) this._offerRetry(denied);
+      if (offer) this.emit('approval', offer);
+      if (this.granted && !this.turnActive) { const step = this.granted; this.granted = null; this._retry(step); } // allowed while it compacted
     }
   }
 
@@ -419,26 +442,40 @@ export class AntigravitySession extends EventEmitter {
     }
   }
 
-  /** Headless agy denies what needs a permission: offer to run the step again with it. */
-  _offerRetry(denied) {
+  /** The turn goes on with a step it was denied, now with permission; after the one running, if there is one. */
+  _retry(step) {
+    if (this.closed) return;
+    if (this.turnActive) { this.granted = step; return; }
+    this.emit('turnStarted');
+    this.send(step, true);
+  }
+
+  /**
+   * Headless agy denies what needs a permission: the offer to run the step again with it. It goes out as `denied`
+   * before the turn ends, for whoever answers at once (`answered`), and else as an `approval` once it has ended.
+   */
+  _retryOffer(denied) {
     const names = [...new Set(denied.map((d) => d.display_name ?? d.action ?? t('action')))].join(', ');
-    this.emit('approval', {
+    const offer = {
+      answered: false,
       key: `retry-${this.nonce}-${this.turn}`, title: t('Gemini needs permission for: {actions}', { actions: names }),
       detail: t("Antigravity can't ask in headless mode and denied the action. You can allow it and retry this step."),
       questions: null, toolName: 'agy', text: denied.map((d) => [d.display_name, d.action, d.command, d.path, d.args && JSON.stringify(d.args), d.input && JSON.stringify(d.input)].filter(Boolean).join(' ')).join('\n'),
       // In Spanish, like the other agents' options: the iPhone app looks for «Permitir» at the start of a resolution.
       options: [{ id: 'retry', label: 'Permitir y reintentar', isAllow: true }, { id: 'deny', label: 'Ignorar', isAllow: false }],
       respond: (choice) => {
-        if (choice === 'retry') { this.emit('turnStarted'); this.send(`Te concedo el permiso para la acción que se denegó (${names}). Hazla ahora y continúa con la tarea.`, true); }
+        offer.answered = true;
+        if (choice === 'retry') this._retry(`Te concedo el permiso para la acción que se denegó (${names}). Hazla ahora y continúa con la tarea.`);
       },
-    });
+    };
+    return offer;
   }
 
   _exited(code, tail) {
     this.proc = null;
     if (this.closed) return;
-    const stopped = this.interrupted;
-    this.interrupted = false;
+    const stopped = !!this.run?.cut;
+    if (this.run) this.run.done = true;
     // Its refusal of Relevo's agent can come only on stderr: the same check as for a result's error.
     if (!stopped && code !== 0 && !this.retrying && !this.failed && this.agent && !this.agentOff && AGENT_REFUSED.test(tail ?? '')) this._fail('other', tail);
     if (!stopped && code !== 0 && !this.retrying && !this.failed && this._sentSettings() && SETTINGS_REFUSED.test(tail ?? '')) this._fail('other', tail);
@@ -453,10 +490,10 @@ export class AntigravitySession extends EventEmitter {
       this._fail(AUTH_MARKER.test(message) ? 'auth' : classify(message), message.slice(-1200));
     }
     if (this.compacting) { this.compacting = false; this.emit('compacted', { ok: false }); }
-    if (this.turnActive) { this.turnActive = false; this.emit('turnFinished'); }
+    if (this.turnActive) { this.granted = null; this.turnActive = false; this.emit('turnFinished'); }
   }
 
-  interrupt() { if (this.proc) { this.interrupted = true; killTree(this.proc); } }
+  interrupt() { if (this.proc) { this.run.cut = true; killTree(this.proc); } }
   setModel(model) { this.model = model === 'default' ? '' : model; }
   setMode(mode) { this.mode = mode; }
   setEffort(effort) { this.effort = effort; }
@@ -465,5 +502,8 @@ export class AntigravitySession extends EventEmitter {
     if (!keepSession) this.closed = true;
     if (this.proc) killTree(this.proc);
     this.proc = null;
+    this.run = null; // whatever it still says goes nowhere
+    this.granted = null;
+    this.turnActive = false;
   }
 }

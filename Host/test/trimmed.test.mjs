@@ -52,7 +52,7 @@ test('agy goes on after a command Relevo let through: what it says then reaches 
   s.emit('turnFinished');
   assert.equal(reports.length, 1);
   assert.equal(reports[0].text, '', 'nothing said yet');
-  // Relevo lets it through and agy goes on in a second run (_offerRetry); the thread is saved as it works.
+  // Relevo lets it through and agy goes on in a second run (_retryOffer); the thread is saved as it works.
   s.emit('turnStarted');
   s.emit('toolStarted', 'k2', 'run_command', 'make test', { command: 'make test' });
   s.emit('toolFinished', 'k2', true, 'Command exited with code 0.');
