@@ -4,6 +4,18 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.107 — 2026-12-16
+
+### Changed
+
+- **A team's long task is no longer cut for what it costs.** When a member's task has processed many tokens, the
+  orchestrator is now told to check whether it moves on (new commits, another step, a different error) and to leave
+  it alone if it does; only a task that repeats the same failure is stopped. The old notice asked it to close the
+  task and split the rest, which could stop one whose code was already done. It comes at 10 M tokens for an
+  executor, whose code tasks ordinarily cost 3.5 to 5 M, and stays at 5 M for a researcher.
+- **An agent that compacts its context twice in one task is asked to read less and go on.** The orchestrator splits
+  the task only if it is stuck.
+
 ## 0.7.106 — 2026-12-15
 
 ### Fixed
