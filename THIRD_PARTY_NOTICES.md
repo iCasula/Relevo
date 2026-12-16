@@ -33,6 +33,7 @@ SOFTWARE.
 
 ## Trademarks
 
-Claude, Claude Code, ChatGPT, Codex, Gemini, Antigravity, DeepSeek, Kimi, Z.ai and the other product names and
-logos shown in Relevo belong to their respective owners. They are used only to identify the services Relevo
-connects to. Relevo is an independent project and is not affiliated with or endorsed by any of them.
+Claude, Claude Code, ChatGPT, Codex, Gemini, Antigravity, Grok, Grok Build, DeepSeek, Kimi, Z.ai and the other
+product names and logos shown in Relevo belong to their respective owners. They are used only to identify the
+services Relevo connects to. Relevo is an independent project and is not affiliated with or endorsed by any of
+them.

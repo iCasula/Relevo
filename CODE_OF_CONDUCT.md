@@ -7,9 +7,9 @@ and discrimination of any kind are not accepted in issues, pull requests or any 
 
 ## Reporting
 
-If you see or experience behaviour that breaks these rules, report it privately to the maintainers through
-GitHub (the **Report content** option on the comment or issue, or a private message to the repository owner).
-Reports are handled confidentially.
+If you see or experience behaviour that breaks these rules, report it with the **Report content** option in the
+**…** menu of the comment, issue or pull request. The report reaches the maintainers and GitHub, not the person
+reported, and is handled confidentially.
 
 ## Enforcement
 
