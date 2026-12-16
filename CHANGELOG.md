@@ -4,7 +4,9 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## 0.7.107 — 2026-12-16
+## 0.7.108 — 2026-12-16
+
+0.7.107 was tagged but never released: its version file was empty.
 
 ### Changed
 
