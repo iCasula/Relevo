@@ -6,6 +6,12 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 
 ## Unreleased
 
+### Added
+
+- **The orchestrator can ask to hear of a command only if it fails.** With `avisa="si falla"` in `<relevo:ejecutar>`, a
+  run that goes well doesn't start a turn: its result waits, through a restart too, and comes with the orchestrator's
+  next message. A failure, a refusal or a run that was cut still reaches it at once.
+
 ### Changed
 
 - **A team's task says how much of what it cost was read from cache.** The report of a task and the warnings about a

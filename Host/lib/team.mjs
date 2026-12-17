@@ -49,6 +49,8 @@ const HEAVY_WAIT_MAX = 120 * 60_000;
 const GIT_CHECK = 300;
 /** Closed tasks with work left on their branches told one by one up to this many; past it, one line with their numbers. */
 const CLOSED_LIST_MAX = 4;
+/** Kept results of runs that went well (avisa="si falla") go whole up to this many characters, then in a line each. */
+const KEPT_RUNS_CHARS = 6000;
 /** Below this much context, a new task in a fresh session isn't worth the handoff turn: it goes as it is. */
 const RENEW_FOR_TASK_MIN = 60_000;
 /**
@@ -253,6 +255,8 @@ const orderSig = (o) => `${o.type}|${o.to ?? ''}|${o.body}${o.attrs ? `|${JSON.s
 /** The board task a pending order carries. */
 const taskIdOf = (p) => Number(p?.from?.taskId) || null;
 /** An order's yes: a bare attribute, or sí / yes / true / 1. */
+/** avisa="si falla" (also «fallo», «solo si falla», «error»): the orchestrator is woken only if the run goes wrong. */
+const onlyIfFails = (v) => /fall|error/i.test(String(v ?? ''));
 const yes = (v) => v === true || /^(s[ií]|yes|true|1)$/i.test(String(v ?? '').trim());
 /** Numbers in a body that is only numbers («12», «T12, T13»): an id list, not a comment. */
 const ONLY_IDS = /^\s*#?T?\d+(\s*[,y ]\s*#?T?\d+)*\s*$/i;
@@ -610,7 +614,7 @@ Para dar órdenes, escríbelas tal cual en tu respuesta (fuera de bloques de có
   Añade sesion="nueva" cuando la tarea no necesita lo que ese ejecutor tiene en la cabeza (otro tema, o lo anterior ya cerrado y registrado): escribe su nota de traspaso y empieza la tarea en una sesión nueva. Si tampoco le hace falta esa nota (la tarea se explica sola y lo anterior ya está en el registro, las decisiones o el código), usa sesion="limpia": empieza al momento, sin nota ni resumen, solo con la memoria del equipo y la tarea; es lo que menos cuota gasta. Cada comando de un agente vuelve a leer toda su sesión, así que una sesión de 300 k gasta mucha más cuota que una nueva; el estado del equipo te dice el tamaño de la de cada uno. Sin sesion=, si ya terminó su tarea anterior y su sesión pasa de ${RENEW_FOR_TASK_MIN / 1000} k, Relevo la compacta antes de darle la nueva (le queda un resumen de lo que hizo); con sesion="sigue" sigue tal cual, para continuar lo que tenía a medias o apoyarse en los detalles de la tarea anterior. sesion= vale igual en <relevo:investigar>, para la sesión del investigador.
 ${taskEffortCap(team) !== 'off' ? `  Añade esfuerzo="bajo|medio|alto${EFFORT_ORDER.indexOf(taskEffortCap(team)) >= EFFORT_ORDER.indexOf('xhigh') ? '|muy alto' : ''}${taskEffortCap(team) === 'max' ? '|máximo' : ''}" para que el ejecutor haga esa tarea con ese razonamiento (el usuario permite hasta ${EFFORT_ES[taskEffortCap(team)]}); al terminarla vuelve al suyo (el de la lista del equipo). Más esfuerzo gasta bastante más cuota: bajo para lo mecánico (compilar, mover, renombrar, aplicar un cambio ya decidido), alto solo para diagnósticos o diseños difíciles. Sin esfuerzo=, usa el suyo.\n` : ''}${researcher ? `<relevo:investigar para="${executors[0]?.name ?? 'Ejecutor 1'}">qué averiguar y para qué</relevo:investigar>  (para= es opcional: a quién más le llega el informe)\n` : ''}<relevo:respuesta para="${executors[0]?.name ?? 'Ejecutor 1'}">respuesta a su duda o cómo desbloquearse</relevo:respuesta>
 <relevo:integrar tarea="12"/>  fusiona en la rama principal la rama de la tarea T12 y retira su rama y su worktree (lo hace Relevo, sin que tú toques git). Antes comprueba que el trabajo está bien.
-${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:ejecutar>un comando por línea</relevo:ejecutar>  los comandos mecánicos que ya sabes escribir enteros (subir o bajar por FTP, listar, comprobar un fichero, un script del proyecto) los ejecuta Relevo, sin ningún agente: no gastan cuota. Van uno tras otro en la carpeta del proyecto (con en="${executors[0]?.name ?? 'Ejecutor 1'}", en su worktree; con en=".relevo/worktrees/t12", en esa carpeta del proyecto), con ${process.platform === 'win32' ? 'PowerShell' : 'sh'}, y el primero que falla para los demás. Te llega el código de salida y las últimas líneas de cada uno, y la ruta del log entero. Hasta ${RUN_MAX_LINES} comandos y ${RUN_MINUTES} minutos por orden (tiempo="60" para más, hasta ${RUN_MINUTES_MAX}); tus órdenes de ejecutar van de una en una. Marca con pesada="sí" las largas (compilar, QEMU, tests que compilan): van en una cola aparte, también de una en una, y las demás (FTP, listados) no esperan detrás de ellas. Pon también pesada="sí" en cada <relevo:tarea> que compile o use QEMU: Relevo no deja que coincidan dos cosas pesadas (tareas, sus comprobaciones o ejecuciones), y la que llega segunda espera a que acabe la primera; te lo digo y no hace falta repetirla. Cada resultado dice en qué rama y commit estaba esa carpeta y si tenía cambios sin commit. Con commit="8ac35e8c3" (o el nombre de una rama) solo se ejecuta si la carpeta está justo en ese commit y sin cambios sin commit: úsalo al compilar o subir lo que tiene que salir de un commit concreto. Lo que el guardián de Relevo pararía (borrados, escribir fuera del proyecto) no se ejecuta: dáselo a un ejecutor. Si hay que decidir sobre la marcha o arreglar algo si falla, es una tarea, no esto.
+${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:ejecutar>un comando por línea</relevo:ejecutar>  los comandos mecánicos que ya sabes escribir enteros (subir o bajar por FTP, listar, comprobar un fichero, un script del proyecto) los ejecuta Relevo, sin ningún agente: no gastan cuota. Van uno tras otro en la carpeta del proyecto (con en="${executors[0]?.name ?? 'Ejecutor 1'}", en su worktree; con en=".relevo/worktrees/t12", en esa carpeta del proyecto), con ${process.platform === 'win32' ? 'PowerShell' : 'sh'}, y el primero que falla para los demás. Te llega el código de salida y las últimas líneas de cada uno, y la ruta del log entero. Con avisa="si falla" (<relevo:ejecutar avisa="si falla">) solo te despierta si algo va mal: un fallo, un rechazo o un corte te llegan al momento; si va bien, el resultado espera y te llega con el siguiente mensaje que recibas, sin gastar un turno. Úsalo cuando no tengas nada que hacer al acabar bien; si tu siguiente paso depende de que termine, no lo pongas. Hasta ${RUN_MAX_LINES} comandos y ${RUN_MINUTES} minutos por orden (tiempo="60" para más, hasta ${RUN_MINUTES_MAX}); tus órdenes de ejecutar van de una en una. Marca con pesada="sí" las largas (compilar, QEMU, tests que compilan): van en una cola aparte, también de una en una, y las demás (FTP, listados) no esperan detrás de ellas. Pon también pesada="sí" en cada <relevo:tarea> que compile o use QEMU: Relevo no deja que coincidan dos cosas pesadas (tareas, sus comprobaciones o ejecuciones), y la que llega segunda espera a que acabe la primera; te lo digo y no hace falta repetirla. Cada resultado dice en qué rama y commit estaba esa carpeta y si tenía cambios sin commit. Con commit="8ac35e8c3" (o el nombre de una rama) solo se ejecuta si la carpeta está justo en ese commit y sin cambios sin commit: úsalo al compilar o subir lo que tiene que salir de un commit concreto. Lo que el guardián de Relevo pararía (borrados, escribir fuera del proyecto) no se ejecuta: dáselo a un ejecutor. Si hay que decidir sobre la marcha o arreglar algo si falla, es una tarea, no esto.
 <relevo:comprobar>un comando por línea</relevo:comprobar>  la comprobación que Relevo ejecuta en la carpeta de un ejecutor cada vez que informa «hecho» de una tarea, antes de pasarte su informe: te llega con su resultado al lado, con la rama y el commit en que estaba esa carpeta, y no tienes que pedirla. {tarea} se cambia por el número de la tarea (p. ej. python tools/check.py out/t{tarea}). Con para="${executors[0]?.name ?? 'Ejecutor 1'}", solo para sus tareas; tiempo="…" en minutos (${CHECK_MINUTES} si no). En una tarea concreta, comprobar="otro comando" en su <relevo:tarea> la sustituye y comprobar="no" la salta. Para retirarla: <relevo:comprobar quitar/>.${team.check ? ` Ahora es: ${team.check.lines.join(' ; ')}${team.check.for?.length ? ` (solo para ${team.check.for.join(', ')})` : ''}.` : ''}
 <relevo:fin>resumen para el usuario</relevo:fin>  cuando el objetivo esté cumplido y revisado.
 <relevo:pedir>qué necesitas que haga el usuario y por qué, en una o dos frases</relevo:pedir>  la única forma de que al usuario le llegue un aviso: úsala para todo lo que necesites que haga él (decidir entre opciones, probar algo en su dispositivo —di qué versión y qué mirar—, darte un acceso o un archivo, desbloquear lo que el equipo no puede); una petición por etiqueta. Cada una queda numerada (P1, P2…) y fijada arriba de tu chat hasta que el usuario la responda («Sobre P7 …»), la dé por hecha o la descarte (te llega aviso), o tú la retires con <relevo:pedir quitar="7"/> cuando ya no haga falta (un NRO más nuevo sustituye la prueba, lo resolvisteis de otra forma). Lo que le pidas sin ella se pierde entre tus mensajes. No la uses para informar ni para resúmenes: lo que escribas sin ella lo lee cuando entre, sin aviso.
@@ -1213,6 +1217,7 @@ export class Teams {
     if (member.role === 'orchestrator' && team.status === 'paused') {
       notes += `(El equipo está EN PAUSA: las órdenes que des se retienen sin entregar hasta que el usuario las revise o lo reanude; hay ${team.held.length} retenidas. No digas que las has enviado.)\n\n`;
     }
+    notes += this._keptRunsText(team, member);
     if (thread.teamPrimed && !freshSession) return notes;
     thread.teamPrimed = true;
     member.decisionsSeen = team.nextDecision ?? 0; // the preamble lists them all, or the pinned ones and where the rest are
@@ -2781,6 +2786,12 @@ export class Teams {
   afterRestart() {
     const h = this.host;
     for (const team of this.list) {
+      const lead = team.members.find((m) => m.role === 'orchestrator');
+      if (team.cutRuns?.length && lead) {
+        const text = team.cutRuns.join('\n');
+        team.cutRuns = [];
+        this._deliver(team, lead, text, { name: 'Relevo', role: 'relevo', label: 'ejecución' });
+      }
       for (const m of team.members) {
         if (!m.waitingFor?.length) continue;
         const t = h.threads.get(m.threadId);
@@ -3773,9 +3784,10 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
    * model call. Its orders go one after another (two uploads at once would fight over the console), the long ones
    * it marks (pesada="sí": a build, QEMU) in a queue of their own, so an upload never waits behind a build; and what
    * came of each one goes back to it. A line the guard would hold runs nothing: that's an executor's, with its
-   * permission.
+   * permission. `quiet` (avisa="si falla"): what went well starts no turn, it's kept for the orchestrator's next one
+   * (_keepRun); whatever didn't is told at once, as always.
    */
-  runOrder(team, lead, lines, { worktree = null, minutes = RUN_MINUTES, want = null, heavy = false } = {}) {
+  runOrder(team, lead, lines, { worktree = null, minutes = RUN_MINUTES, want = null, heavy = false, quiet = false } = {}) {
     const h = this.host;
     const leadThread = h.threads.get(lead.threadId);
     const projectPath = leadThread?.projectPath ?? null;
@@ -3789,9 +3801,9 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       tell(`No he ejecutado nada: «${clip(no.line, 300)}» tendría que decidirlo ${no.userOnly ? 'el usuario' : 'alguien'} (${no.reason}). ${no.userOnly ? 'Si de verdad hace falta, pídeselo al usuario con <relevo:pedir>.' : 'Dáselo a un ejecutor en una tarea: su permiso pasará por ti como siempre.'}`);
       return null;
     }
-    const job = { id: (team.nextRun = (team.nextRun ?? 0) + 1), lines, cwd, minutes, want, heavy, at: Date.now() / 1000 };
+    const job = { id: (team.nextRun = (team.nextRun ?? 0) + 1), lines, cwd, minutes, want, heavy, quiet, at: Date.now() / 1000 };
     // Kept with the team until it ends: a run cut by a restart is told to the orchestrator when Relevo is back.
-    team.runsOpen = [...(team.runsOpen ?? []), { id: job.id, what: clip(lines.join(' ; '), 160), at: job.at, started: false }];
+    team.runsOpen = [...(team.runsOpen ?? []), { id: job.id, what: clip(lines.join(' ; '), 160), at: job.at, started: false, ...(quiet ? { quiet } : {}) }];
     const r = this._runsOf(team);
     const lane = r.lanes[heavy ? 'heavy' : 'light'];
     const ahead = lane.n++;
@@ -3846,13 +3858,68 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     try {
       const res = await (this._runner ?? runLines)(job.lines, { cwd: job.cwd, env: this._runEnv(), minutes: job.minutes, logFile, signal: ctl.signal });
       h.log?.(i18n.t('team: command run no. {id}: {ok} of {n} commands, {seconds} s', { id: job.id, ok: res.steps.filter((s) => s.code === 0).length, n: job.lines.length, seconds: Math.round(res.ms / 1000) }));
-      this._deliver(team, lead, runText(job, res, logFile, src), { name: 'Relevo', role: 'relevo', label: 'ejecución' });
+      const wentWell = res.failed === null && !res.timedOut && !res.aborted && res.steps.length === job.lines.length;
+      if (job.quiet && wentWell) this._keepRun(team, lead, job, runText(job, res, logFile, src), logFile);
+      else this._deliver(team, lead, runText(job, res, logFile, src), { name: 'Relevo', role: 'relevo', label: 'ejecución' });
     } finally { this._runsOf(team).stop.delete(ctl); }
   }
 
-  /** Commands Relevo was running when it stopped: the orchestrator reads so with its next message (nothing came back). */
+  /**
+   * A run that went well and nobody has to act on (avisa="si falla"): its result stays with the team, through a
+   * restart too, until a turn of the orchestrator's brings it (promptPrefix) and the orchestrator answers (runsRead).
+   */
+  _keepRun(team, lead, job, text, logFile) {
+    const h = this.host;
+    const short = `Ejecución n.º ${job.id}: bien («${clip(job.lines.join(' ; '), 160)}»).${logFile ? ` Log entero: ${logFile}` : ''}`;
+    team.runsKept = [...(team.runsKept ?? []), { id: job.id, text, short, at: Date.now() / 1000 }];
+    const t = h.threads.get(lead.threadId);
+    if (t) {
+      h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('Command run no. {id} went well: the orchestrator reads it with its next message', { id: job.id }) });
+      h._changed(t);
+    }
+    h._saveState?.();
+  }
+
+  /**
+   * The runs kept for the orchestrator, as its next turn brings them: the latest ones whole, the rest (past
+   * KEPT_RUNS_CHARS) in a line with their log. They stay kept until it answers. Not in its handoff note's turn.
+   */
+  _keptRunsText(team, member) {
+    const kept = team.runsKept ?? [];
+    if (!kept.length || member.role !== 'orchestrator' || member.noteRequested) return '';
+    let room = KEPT_RUNS_CHARS;
+    const texts = [...kept].reverse().map((k) => { room -= k.text.length; return room >= 0 ? k.text : k.short; }).reverse();
+    return `(Relevo: ${kept.length === 1 ? 'esta ejecución que pediste con avisa="si falla" ha ido bien' : `estas ${kept.length} ejecuciones que pediste con avisa="si falla" han ido bien`}; no hace falta que contestes a esto.\n${texts.join('\n')})\n\n`;
+  }
+
+  /** The kept runs a turn of this thread is about to bring: their numbers, or null. */
+  runsFor(thread) {
+    const team = this.of(thread);
+    const member = this.memberOf(thread);
+    return team && member && this._keptRunsText(team, member) ? team.runsKept.map((k) => k.id) : null;
+  }
+
+  /** The orchestrator is answering a turn that brought them: it has them, and they're no longer kept. */
+  runsRead(thread, ids) {
+    const team = this.of(thread);
+    if (!team?.runsKept?.length) return;
+    team.runsKept = team.runsKept.filter((k) => !ids.includes(k.id));
+    this.host._saveState?.();
+  }
+
+  /**
+   * Commands Relevo was running when it stopped: the orchestrator reads so with its next message (nothing came back),
+   * or at once where it was to hear only of a failure (afterRestart): its silence would read as success.
+   */
   _noteCutRuns() {
     for (const team of this.list) {
+      const quiet = (team.runsOpen ?? []).filter((x) => x.quiet);
+      if (quiet.length) {
+        team.cutRuns = [...(team.cutRuns ?? []), ...quiet.map((x) => (x.started === false
+          ? `La ejecución n.º ${x.id} («${x.what}») no llegó a empezar: Relevo se reinició mientras esperaba su turno. Vuelve a pedirla si sigue haciendo falta.`
+          : `La ejecución n.º ${x.id} («${x.what}») se cortó porque Relevo se reinició mientras corría: no se sabe si acabó. Mira su log en .relevo/ejecuciones antes de repetirla.`))];
+        team.runsOpen = team.runsOpen.filter((x) => !x.quiet);
+      }
       const all = team.runsOpen ?? [];
       if (!all.length) continue;
       const list = (xs) => xs.map((x) => `n.º ${x.id} («${x.what}»)`).join(', ');
@@ -4233,7 +4300,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         if (want != null && (want === true || !/^[A-Za-z0-9][\w./-]{0,199}$/.test(String(want).trim()))) { complain('No he ejecutado nada: en commit="…" va un commit (8ac35e8c3) o el nombre de una rama, sin espacios.'); return; }
         // pesada="sí" (or larga): a long order, in the queue of its own.
         const heavy = yes(o.attrs?.pesada ?? o.attrs?.larga);
-        this.runOrder(team, lead, lines, { worktree, minutes: runMinutes(o.attrs?.tiempo ?? o.attrs?.minutos), want: want == null ? null : String(want).trim(), heavy });
+        this.runOrder(team, lead, lines, { worktree, minutes: runMinutes(o.attrs?.tiempo ?? o.attrs?.minutos), want: want == null ? null : String(want).trim(), heavy, quiet: onlyIfFails(o.attrs?.avisa) });
         return;
       }
       case 'comprobar': {

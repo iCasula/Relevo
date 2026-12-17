@@ -266,6 +266,7 @@ export const ES_TEAM = {
   // Commands Relevo runs for the orchestrator, and the check of a task when it's done
   'Relevo is running the command of order no. {id}…': 'Relevo ejecuta el comando de la orden n.º {id}…',
   'Relevo is running the {n} commands of order no. {id}…': 'Relevo ejecuta los {n} comandos de la orden n.º {id}…',
+  'Command run no. {id} went well: the orchestrator reads it with its next message': 'La ejecución n.º {id} ha ido bien: el orquestador la lee con su próximo mensaje',
   'Command run no. {id} waits for the one before': 'La ejecución n.º {id} espera a que acabe la anterior',
   'Long command run no. {id} waits for the long one before': 'La ejecución larga n.º {id} espera a que acabe la larga anterior',
   'Long command run no. {id} waits for T{task} of {name} to end': 'La ejecución larga n.º {id} espera a que acabe T{task} de {name}',

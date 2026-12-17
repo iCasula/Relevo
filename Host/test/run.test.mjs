@@ -260,6 +260,84 @@ test('a run cut by a restart: the orchestrator reads so with its next message', 
   assert.match(team.notes.at(-1), /^La ejecución n\.º 4 \(«python tools\/ftp\.py put-batch m\.json»\) se cortó porque Relevo se reinició mientras corría: no te llegó su resultado\./);
 });
 
+test('avisa="si falla": a run that went well wakes nobody and is kept; a failure, a refusal or a cut one is told at once', async () => {
+  const { teams, team, delivered, notices, ran, passed, L, lead } = stand();
+  L.team = { id: 'T1', role: 'orchestrator' };
+  L.teamPrimed = true;
+  const run = (body, attrs = { avisa: 'si falla' }) => teams._order(team, lead, { type: 'ejecutar', to: null, body, attrs });
+  const settle = async () => { for (let i = 0; i < 4; i++) await tick(); };
+  run('make upload'); await settle();
+  assert.equal(team.runsOpen[0].quiet, true);
+  ran[0].end(passed(['make upload'])); await settle();
+  assert.equal(delivered.length, 0, 'no turn started');
+  assert.deepEqual(team.runsKept.map((k) => k.id), [1]);
+  assert.match(notices.at(-1), /La ejecución n\.º 1 ha ido bien: el orquestador la lee con su próximo mensaje/);
+  assert.equal(teams._running(team), false);
+  // It goes with the next turn, whoever starts it, and stays kept until the orchestrator answers.
+  assert.deepEqual(teams.runsFor(L), [1]);
+  assert.match(teams.promptPrefix(L, false), /^\(Relevo: esta ejecución que pediste con avisa="si falla" ha ido bien; no hace falta que contestes a esto\.\nEjecución n\.º 1 \(en \/work\/p\): el comando ha ido bien/);
+  assert.equal(team.runsKept.length, 1, 'a turn that never got to read it loses nothing');
+  // Another one ends meanwhile: reading the first leaves it there.
+  run('make other'); await settle();
+  ran[1].end(passed(['make other'])); await settle();
+  teams.runsRead(L, [1]);
+  assert.deepEqual(team.runsKept.map((k) => k.id), [2]);
+  // Not into its handoff note's turn, nor to anyone else.
+  lead.noteRequested = true;
+  assert.equal(teams.runsFor(L), null);
+  assert.doesNotMatch(teams.promptPrefix(L, false), /Ejecución/);
+  lead.noteRequested = false;
+  assert.equal(teams.runsFor(teams.host.threads.get('E')), null);
+  // A failure, time running out, a stop and a refusal: at once.
+  const bad = [
+    [{ ms: 1, failed: 0, timedOut: false, aborted: false, steps: [{ line: 'x', code: 2, ms: 1, output: 'mal' }] }, /FALLA con código 2/],
+    [{ ms: 1, failed: 0, timedOut: true, aborted: false, steps: [{ line: 'x', code: null, ms: 1, output: '', timedOut: true }] }, /se acabó el tiempo/],
+    [{ ms: 1, failed: null, timedOut: false, aborted: true, steps: [] }, /se detuvo/],
+  ];
+  for (const [res, text] of bad) {
+    run('make x'); await settle();
+    ran.at(-1).end(res); await settle();
+    assert.match(delivered.at(-1).text, text);
+  }
+  assert.equal(delivered.length, 3);
+  run('rm -rf /work/p/out'); await settle();
+  assert.match(delivered.at(-1).text, /^No he ejecutado nada/);
+  assert.deepEqual(team.runsKept.map((k) => k.id), [2], 'none of them is kept');
+  // Without it, or with avisa="siempre": as always.
+  for (const attrs of [undefined, { avisa: 'siempre' }]) {
+    const before = delivered.length;
+    teams._order(team, lead, { type: 'ejecutar', to: null, body: 'make y', attrs }); await settle();
+    ran.at(-1).end(passed(['make y'])); await settle();
+    assert.equal(delivered.length, before + 1);
+  }
+});
+
+test('many runs kept: the latest go whole, the rest in a line with their log', () => {
+  const { teams, team, L, lead } = stand();
+  L.team = { id: 'T1', role: 'orchestrator' };
+  for (let id = 1; id <= 9; id++) teams._keepRun(team, lead, { id, lines: [`make paso-${id}`] }, `Ejecución n.º ${id} entera ${'x'.repeat(1400)}`, `/logs/${id}.log`);
+  const text = teams._keptRunsText(team, lead);
+  assert.ok(text.length < 8000, `${text.length} characters`);
+  for (let id = 1; id <= 9; id++) assert.match(text, new RegExp(`Ejecución n\\.º ${id}`), 'none is missing');
+  assert.match(text, /Ejecución n\.º 9 entera/);
+  assert.match(text, /Ejecución n\.º 1: bien \(«make paso-1»\)\. Log entero: \/logs\/1\.log/);
+});
+
+test('a run it was to hear of only if it failed, cut by a restart: told at once, since silence would read as success', () => {
+  const { teams, team, delivered } = stand();
+  team.runsOpen = [{ id: 4, what: 'make upload', at: 1, started: true, quiet: true }, { id: 5, what: 'make ls', at: 1, started: false, quiet: true }, { id: 6, what: 'make z', at: 1, started: true }];
+  teams._noteCutRuns();
+  assert.deepEqual(team.runsOpen, []);
+  assert.equal(team.notes.length, 1, 'the ordinary one waits for its next message, as before');
+  assert.match(team.notes[0], /n\.º 6/);
+  assert.equal(delivered.length, 0);
+  teams.afterRestart();
+  assert.equal(delivered.length, 1);
+  assert.match(delivered[0].text, /n\.º 4 \(«make upload»\) se cortó[\s\S]*n\.º 5 \(«make ls»\) no llegó a empezar/);
+  teams.afterRestart();
+  assert.equal(delivered.length, 1, 'once');
+});
+
 test('the watchdog leaves a team alone while Relevo runs something for it', async () => {
   const quiet = () => {
     const s = stand();

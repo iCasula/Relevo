@@ -1865,6 +1865,7 @@ export class Host {
     // Back in its own session after a while on another model: what it knew is old, so a team member gets the
     // team's memory again (decisions, library, board), as a fresh session would. Started clean: the team's memory
     // and its task, nothing else.
+    const runs = t.team ? this.teams.runsFor(t) : null; // results kept for its orchestrator: kept until it answers
     const teamPrefix = this.teams.promptPrefix(t, t.cleanSession ? 'clean' : t.handoffPending || t.catchUpFrom != null, meta.from);
     t.cleanSession = false;
     if (t.handoffPending) {
@@ -1918,6 +1919,7 @@ export class Host {
     r.limit = null;
     r.turnItems = [];
     r.statusLine = t.items.filter((i) => i.kind === 'user').length > 1 ? i18n.t('Thinking…') : i18n.t('Starting {agent}…', { agent: account.agentName });
+    r.runs = runs;
     r.carry = carry.handoffPending || carry.catchUpFrom != null || carry.unprimed ? carry : null;
     t.updatedAt = now();
     this._agent(t).send(prompt);
@@ -2013,7 +2015,11 @@ export class Host {
       this._broadcastSnapshot();
     });
     s.on('status', (text) => { r.statusLine = text; this._changed(t, false); });
-    const read = () => { r.carry = null; }; // the agent is answering: it got what this turn carried
+    // The agent is answering: it got what this turn carried.
+    const read = () => {
+      r.carry = null;
+      if (r.runs) { const ids = r.runs; r.runs = null; this.teams.runsRead(t, ids); }
+    };
     s.on('textDelta', (key, text) => { read(); r.lastOutputAt = now(); r.waitingTimer = false; const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text += text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false); });
     s.on('textFinal', (key, text) => {
       read(); r.lastOutputAt = now(); const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text = text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false);
@@ -2190,6 +2196,7 @@ export class Host {
         if (limited) this._onLimit(t);
         return;
       }
+      r.runs = null; // not read, they are still kept: the next turn brings them
       // It never got to read the handoff or the team's instructions: they go again with the next message.
       if (r.carry) {
         const c = r.carry;

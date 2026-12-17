@@ -139,7 +139,9 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
   of its own. A heavy task that stays in progress past two hours (or an executor that's waiting or blocked) isn't
   waited for. A line the guard
   would hold runs nothing: that goes to an executor, whose permission passes through the orchestrator as always.
-  An agent that only copies commands rereads its whole session for each one;
+  An agent that only copies commands rereads its whole session for each one. With `avisa="si falla"` a run that went
+  well starts no turn either: its result waits, through a restart too, and goes with the orchestrator's next message,
+  whoever it comes from; a failure, a refusal or a run that was cut (by a restart included) is told at once;
 - checks a task when its executor reports it done, if the orchestrator set a check (`<relevo:comprobar>`, with
   `{tarea}` for the task's number, for every executor or the ones in `para="…"`): Relevo runs it where that
   executor worked and passes on the report with the result and the branch and commit it ran over, so the

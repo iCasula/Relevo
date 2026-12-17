@@ -82,7 +82,7 @@ function stand() {
     _changed() {}, _saveThread() {}, _saveState() {}, _broadcastSnapshot() {}, _checkRestart() {}, _workState() {}, _push() {}, _preTurnSwitch() {},
     _switchSoon: () => false, _diskProblem: () => null, _extraSubscription: () => null, _maybeRenewSolo: () => false,
     teams: {
-      memberOf: () => ({ role: 'orchestrator' }), byId: () => null, promptPrefix: () => '', onAssistantText() {}, onToolStarted() {}, userSpoke() {}, onApproval: () => false,
+      memberOf: () => ({ role: 'orchestrator' }), byId: () => null, promptPrefix: () => '', runsFor: () => null, runsRead() {}, onAssistantText() {}, onToolStarted() {}, userSpoke() {}, onApproval: () => false,
       onTurnFinished: (_, x) => turns.push({ text: x.text, orders: parseOrders(x.text).map((o) => o.body) }),
     },
   });
