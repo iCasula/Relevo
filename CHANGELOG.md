@@ -4,6 +4,16 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## 0.7.110 — 2026-12-17
+
+### Fixed
+
+- **One broken model no longer leaves the iPhone on «Connecting…».** A subscription's model saved without its id made
+  the app drop everything the host sent, with no error shown. The host now repairs such a list when it starts and
+  never sends a model without an id.
+- **The iPhone and Mac apps leave out only what they can't read.** One model, account, project or thread that doesn't
+  decode is skipped and the rest is shown. It comes with the next build of each app.
+
 ## 0.7.109 — 2026-12-16
 
 ### Fixed
