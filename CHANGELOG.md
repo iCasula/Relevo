@@ -8,6 +8,10 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 
 ### Added
 
+- **Text files can be attached to a message.** A patch, a log, a script or a table goes in as an image does: dropped,
+  pasted or chosen with the new clip in the composer, up to 10 MB each. The host keeps it as plain data and the message
+  names its path; it is never opened or run. What isn't text is refused by what is in it, whatever its name says. The
+  iPhone still attaches images only.
 - **The orchestrator can ask to hear of a command only if it fails.** With `avisa="si falla"` in `<relevo:ejecutar>`, a
   run that goes well doesn't start a turn: its result waits, through a restart too, and comes with the orchestrator's
   next message. A failure, a refusal or a run that was cut still reaches it at once.
