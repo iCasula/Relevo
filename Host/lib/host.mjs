@@ -1998,6 +1998,7 @@ export class Host {
       resumeId: t.sessionId, agentName: account.agentName, loginHint: account.loginHint, guarded: this._guarded(t), authenticate: account.authenticate,
       cyber: () => this._cyber(t), agent: this.config.fakeAgent ? null : account.leanAgent?.() ?? null,
       fullAccessSettings: this.config.fakeAgent ? null : account.fullAccessSettings?.() ?? null,
+      guardHook: this.config.fakeAgent ? null : account.guardHook?.() ?? null,
     });
     this.agents.set(t.id, s);
     const r = this._rt(t);
@@ -2063,13 +2064,21 @@ export class Host {
       if (output) it.output = output;
       this._touch(t, it); this._changed(t, false);
     });
+    // Why the guard stops a request. One of Antigravity's may carry several actions, and folders of its own it may use.
+    const stopped = (req, cwd) => {
+      for (const a of req.actions?.length ? req.actions : [req]) {
+        const held = checkRequest(a, { roots: [...this._guardRoots(t), ...(a.ownRoots ?? [])], cwd: a.cwd ?? req.cwd ?? cwd });
+        if (held) return held;
+      }
+      return null;
+    };
     // What Relevo answers by itself, at once: `answered`, and the guard's reason when it stopped it.
     const answerNow = (req) => {
       // The team's auditor only reads, and nobody waits by it: Relevo answers its requests at once.
-      if (t.auditFor && this.teams.auditApproval(t, req, req.questions?.length ? null : checkRequest(req, { roots: this._guardRoots(t), cwd: req.cwd ?? t.projectPath }))) { this._changed(t); return { answered: true }; }
+      if (t.auditFor && this.teams.auditApproval(t, req, req.questions?.length ? null : stopped(req, t.projectPath))) { this._changed(t); return { answered: true }; }
       // The guard: in full access the agent goes on by itself unless what it asks can't be undone or leaves the
       // project folder; then it waits for you, in any mode, with the reason.
-      const held = !req.questions?.length && this._guarded(t) ? checkRequest(req, { roots: this._guardRoots(t), cwd: req.cwd ?? t.worktree?.path ?? t.projectPath }) : null;
+      const held = !req.questions?.length && this._guarded(t) ? stopped(req, t.worktree?.path ?? t.projectPath) : null;
       // A team agent writing in your mailbox to the orchestrator would speak as you: refused at once, with the way.
       if (held?.mailbox && t.team) {
         const deny = (req.options ?? []).find((o) => !o.isAllow)?.id ?? 'deny';
@@ -2087,9 +2096,19 @@ export class Host {
     // Antigravity ends its turn at a step it was denied: what Relevo lets through goes on in the same turn, before
     // its end delivers what waits in the queue.
     s.on('denied', answerNow);
-    s.on('approval', (req) => {
+    // Antigravity about to act, under the guard: only what the guard stops waits for someone. The rest goes on, or is
+    // agy's to decide in a mode that asks.
+    s.on('judge', (req) => {
       const { answered, held } = answerNow(req);
       if (answered) return;
+      if (held) ask(req, held);
+      else req.respond('pass');
+    });
+    s.on('approval', (req) => {
+      const { answered, held } = answerNow(req);
+      if (!answered) ask(req, held);
+    });
+    const ask = (req, held) => {
       const it = this._append(t, {
         id: uuid(), kind: 'approval', text: req.title, title: held ? i18n.t('Relevo stopped it: {reason}', { reason: held.reason }) : req.title,
         output: held ? [req.title, req.command && req.command !== req.title ? req.command : null, req.detail].filter(Boolean).join('\n') : req.detail || null,
@@ -2115,7 +2134,7 @@ export class Host {
         this._push(t, it.questions?.length ? i18n.t('{name} has a question for you', { name: who }) : i18n.t('{name} needs your permission', { name: who }), String(it.questions?.[0]?.question ?? it.title ?? '').slice(0, 300), 'approval');
       }
       this._changed(t);
-    });
+    };
     s.on('notice', (text) => { this._append(t, { id: uuid(), kind: 'notice', text }); this._changed(t); });
     s.on('backgroundTasks', (list) => {
       // What ran in the background lately, for the brief of whoever takes over.

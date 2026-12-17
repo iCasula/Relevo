@@ -128,9 +128,9 @@ arrives.
   pixel, image generation, the plugin marketplace), so each model call carries about 5 k tokens fewer.
   `RELEVO_AGY_ALL_TOOLS=1` in the host's environment keeps agy's default agent.
 - One agy at a time per thread. Two on a conversation answer the same thing with the same step numbers, and their
-  replies would land in one message, spliced. A step agy was denied and Relevo's guard lets through goes on in the
-  same turn, before what waits in the queue; one you allow while another turn runs waits for that turn to end. Of a
-  turn that was cut, nothing said once the next one has started counts: not its text, not its team orders.
+  replies would land in one message, spliced. In a mode that asks, a step agy was denied and you allow runs again in
+  a turn of its own, after the one running if there is one. Of a turn that was cut, nothing said once the next one
+  has started counts: not its text, not its team orders.
 
 ## Teams
 
@@ -157,6 +157,17 @@ limits or to handle its credentials:
 - **The guard** (`Host/lib/guard.mjs`) applies whatever the permission mode. Ordinary work inside the project
   runs without asking; what can't be undone waits for a decision: recursive or mass deletions, git commands
   that throw work away, formatting disks, and deleting, moving or writing outside the project folder.
+- **The guard inside Antigravity** (`Host/lib/agyguard.mjs`). A headless agy can't ask, and what it reports of an
+  action it denied is only its kind, not the command. So under the guard each run adds a folder of Relevo's to its
+  workspace (`--add-dir <home>/.gemini/config/relevo-guard`) whose `PreToolUse` hook passes every tool call to the
+  host, over a local socket (a named pipe on Windows) with a key for that run, and waits for the answer: go ahead,
+  for that call alone; denied, with the reason the agent reads before it goes on; or agy's own check, in the modes
+  that ask. `--dangerously-skip-permissions` isn't used. If the script can't reach the host it denies, and if it
+  can't start, agy's own check denies. The user's `hooks.json` isn't touched, and their own agy sessions don't run
+  it. An agy that doesn't run the hook goes on the old way: the guard judges the action it denied and, if that goes
+  ahead, the rest of that turn runs unchecked; the thread says so, once. Each tool call waits for a short Node
+  process to start. What a command does once it runs (a script that deletes) is beyond the guard, as with any agent.
+  This is the host's: the Mac app's own agy sessions don't have it.
 - **Isolated sign-ins.** Each subscription can use its own configuration folder (`CLAUDE_CONFIG_DIR`,
   `CODEX_HOME`), separate from the CLI you use outside Relevo.
 - **Signed updates.** Hosts install only releases whose manifest carries a valid ed25519 signature; the private
@@ -181,6 +192,7 @@ Host (`Host/lib/`):
 | `accounts.mjs`, `login.mjs` | Subscriptions and signing in from a client |
 | `handoff.mjs` | The brief an agent receives when a thread changes provider |
 | `guard.mjs` | What an agent may do on its own and what waits for a decision |
+| `agyguard.mjs` | The guard inside Antigravity: the hook that asks the host before each action |
 | `run.mjs` | Commands Relevo runs itself for a team: the orchestrator's `ejecutar` and a task's check |
 | `gitops.mjs` | Changes, diffs, commits, worktrees, per-turn snapshots |
 | `transport.mjs`, `remote.mjs`, `ui-server.mjs` | TLS-PSK and WebSocket, the desktop gateway, the local page |

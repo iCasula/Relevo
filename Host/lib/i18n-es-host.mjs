@@ -301,6 +301,7 @@ export const ES_HOST = {
   'This Antigravity model is still out of quota until {time}: choose another (Claude models and Gemini models have separate quotas) or another subscription.': 'Este modelo de Antigravity sigue sin cuota hasta {time}: elige otro (los de Claude y los de Gemini tienen cuotas distintas) u otra suscripción.',
   'Antigravity ended the turn with a timer or a background task pending': 'Antigravity terminó el turno con un temporizador o una tarea en segundo plano pendiente',
   "Antigravity didn't take Relevo's agent with fewer tools ({error}): it goes on with its own": 'Antigravity no ha aceptado el agente de Relevo con menos herramientas ({error}): sigue con el suyo',
+  "This Antigravity doesn't ask Relevo before each action (update it on the host): Relevo checks the one it was denied and, if that goes ahead, the rest of that turn runs unchecked": 'Este Antigravity no consulta a Relevo antes de cada acción (actualízalo en el host): Relevo revisa la que se le ha denegado y, si esa sigue adelante, el resto de ese turno va sin revisar',
   "Antigravity didn't take the setting that turns off its terminal sandbox ({error}): its commands go on in the sandbox": 'Antigravity no ha aceptado el ajuste que apaga su sandbox de terminal ({error}): sus comandos siguen en el sandbox',
   'action': 'acción',
   'Gemini needs permission for: {actions}': 'Gemini necesita permiso para: {actions}',

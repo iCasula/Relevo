@@ -151,7 +151,8 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
 ## Permissions and safety
 
 - The orchestrator decides the other agents' permission requests. No request waits: one that isn't decided
-  within two minutes is denied, and the agent finds another way.
+  within two minutes is denied, and the agent finds another way. An Antigravity member waits for the decision with
+  its turn open, like the rest, and doesn't repeat the command.
 - The [guard](architecture.md#safety) holds deletions, destructive git commands and writes outside the project
   whatever the permission mode. Formatting a disk and a forced push always come to you, never to the
   orchestrator.

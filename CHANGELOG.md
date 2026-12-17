@@ -27,6 +27,14 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 
 ### Fixed
 
+- **The guard now judges every action of an Antigravity agent, before it runs.** With agy 1.5.28 it judged none: agy
+  says only that it denied «a command», not which one, so Relevo let it through, and the step ran again with every
+  permission for the rest of the turn. Now agy asks Relevo before each action and waits: an ordinary one goes on at
+  once, and a mass deletion or a write outside the project is held, wherever it comes in the turn. Reading files
+  outside the project with agy's own tools is held too, as with the other agents.
+- **An Antigravity agent no longer issues its first command twice.** Nothing is denied and run again in full access:
+  the turn goes on in the same process. With an agy that doesn't run Relevo's hook it works as before, and the thread
+  says what that leaves unchecked.
 - **Usage no longer overstates the cache of agents that speak ACP** (Gemini CLI, Grok Build and others): the cached
   share was worked out over the input and then applied to the whole turn.
 
