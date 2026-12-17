@@ -27,6 +27,11 @@ test('an order\'s commands: one per line, without prompts, comments or blank lin
   assert.deepEqual(parseOrders('<relevo:comprobar quitar/>')[0], { type: 'comprobar', to: null, body: '', attrs: { quitar: true } });
 });
 
+test('an order to run commands may carry them in a code block', () => {
+  const [o] = parseOrders('<relevo:ejecutar>\n```powershell\n# primero\npython tools/x.py\ngit status\n```\n</relevo:ejecutar>');
+  assert.deepEqual(commandLines(o.body), ['python tools/x.py', 'git status']);
+});
+
 test('what the guard would hold for someone to decide is not run', () => {
   const roots = ['/work/p'];
   assert.equal(refusal(['python tools/check.py out/t12', 'git log -1'], { roots, cwd: '/work/p', platform: 'linux' }), null);

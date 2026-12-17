@@ -70,6 +70,8 @@ export const ES_HOST = {
   'Invalid renewal threshold': 'Umbral de renovación no válido',
   'image.png': 'imagen.png',
   'Only PNG, JPEG, GIF or WebP images': 'Solo imágenes PNG, JPEG, GIF o WebP',
+  'The file is empty or over 10 MB': 'El fichero está vacío o pasa de 10 MB',
+  'Only text files can be attached (code, logs, patches, tables), and images: {name} is neither': 'Solo se pueden adjuntar ficheros de texto (código, registros, parches, tablas) e imágenes: {name} no es ninguna de las dos cosas',
   'The image is empty or over 10 MB': 'La imagen está vacía o pasa de 10 MB',
   'That message is no longer in the queue: it was sent or you removed it': 'Ese mensaje ya no está en la cola: se ha enviado o lo has quitado',
   "It's a message from another agent: you can send it now or remove it, not edit it": 'Es un mensaje de otro agente: puedes enviarlo ya o quitarlo, no editarlo',

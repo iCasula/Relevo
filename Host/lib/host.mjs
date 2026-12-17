@@ -14,7 +14,7 @@ import { ClaudeSession, FakeSession, probe, fakeProbe } from './claude.mjs';
 import { CodexSession, codexProbe } from './codex.mjs';
 import { handoffText, catchUpText, saveTrace } from './handoff.mjs';
 import * as gitops from './gitops.mjs';
-import { listDirectory, readThreadImage } from './files.mjs';
+import { listDirectory, readThreadImage, isTextFile } from './files.mjs';
 import { usageReport } from './usage.mjs';
 import { LoginSession } from './login.mjs';
 import { quickCompletion, cleanTitle } from './quick.mjs';
@@ -112,7 +112,7 @@ export function notifyGroup(kind) {
 }
 
 export const HOST_FEATURES = ['notifyKinds', 'hostUpdate', 'teamChores', 'steer', 'renewIdle', 'askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'grok', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
-  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks', 'sendAck', 'editQueued', 'cleanSession', 'hideItems', 'threadOrder'];
+  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'fileAttachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks', 'sendAck', 'editQueued', 'cleanSession', 'hideItems', 'threadOrder'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
  * the agent writes a handoff note and goes on in a fresh session. 0: only when it's nearly full (REFRESH.cap).
@@ -126,6 +126,9 @@ export const RENEW_DEFAULT = 400_000;
 export const TEAM_LIMITS = { compactWindow: 200_000, commandOutput: 15_000, fileRead: 12_000, agyCompactAt: '150K' };
 export const RENEW_CHOICES = [0, 100_000, 150_000, 250_000, 400_000];
 const IMAGE_UPLOAD = /\.(png|jpe?g|gif|webp)$/i;
+const MAX_UPLOAD = 10 << 20;
+/** An attached file's name as it is kept: its last part (of a Windows path too), with nothing a shell or a path reads. */
+const uploadName = (name) => String(name).split(/[\\/]/).pop().replace(/[^\w.-]+/g, '_').slice(-60);
 
 /** Providers this host can run. Each account is one provider with its own CLI login on this machine. */
 export const PROVIDERS = {
@@ -687,6 +690,7 @@ export class Host {
       case 'setQuickActions': run(() => this.setQuickActions(String(a.projectId).toUpperCase(), a.actions ?? [])); break;
       case 'runQuickAction': run(() => this.runQuickAction(t, String(a.projectId ?? t?.projectId ?? '').toUpperCase(), a.actionId)); break;
       case 'uploadImage': if (t) run(() => this.saveUpload(t, a.name, a.data)); break;
+      case 'uploadFile': if (t) run(() => this.saveTextUpload(t, a.name, a.data)); break;
       case 'workState': if (t) run(() => ({ markdown: this.workStateMarkdown(t) })); break;
       case 'setupSharedMemory': run(() => this.setupSharedMemory(String(a.projectId).toUpperCase())); break;
       case 'updateAccount': run(() => this.updateAccount(String(a.accountId).toUpperCase(), a.account ?? {})); break;
@@ -980,14 +984,33 @@ export class Host {
 
   /** An image pasted in the composer, kept in the data folder; the message names its path for the agent. */
   saveUpload(t, name, data) {
-    const safe = path.basename(String(name || i18n.t('image.png'))).replace(/[^\w.-]+/g, '_').slice(-60);
+    const safe = uploadName(name || i18n.t('image.png'));
     if (!IMAGE_UPLOAD.test(safe)) throw new Error(i18n.t('Only PNG, JPEG, GIF or WebP images'));
     const buf = Buffer.from(String(data ?? ''), 'base64');
-    if (!buf.length || buf.length > 10 << 20) throw new Error(i18n.t('The image is empty or over 10 MB'));
+    if (!buf.length || buf.length > MAX_UPLOAD) throw new Error(i18n.t('The image is empty or over 10 MB'));
+    return this._keepUpload(t, safe, buf);
+  }
+
+  /**
+   * A text file attached in the composer (a patch, a log, a script), kept beside the images. Only text, by what is in
+   * it (isTextFile). The host never opens or runs it: it is data for the agent, and what the agent does with it goes
+   * through its permissions and the guard like anything else.
+   */
+  saveTextUpload(t, name, data) {
+    const safe = uploadName(name || 'file.txt');
+    const buf = Buffer.from(String(data ?? ''), 'base64');
+    if (!buf.length || buf.length > MAX_UPLOAD) throw new Error(i18n.t('The file is empty or over 10 MB'));
+    if (!isTextFile(safe, buf)) throw new Error(i18n.t('Only text files can be attached (code, logs, patches, tables), and images: {name} is neither', { name: safe }));
+    return this._keepUpload(t, safe, buf);
+  }
+
+  _keepUpload(t, safe, buf) {
     const dir = path.join(this.config.dataDir, 'uploads', t.id);
     fs.mkdirSync(dir, { recursive: true });
-    const file = path.join(dir, `${Date.now()}-${safe}`);
-    fs.writeFileSync(file, buf);
+    let at = Date.now();
+    while (fs.existsSync(path.join(dir, `${at}-${safe}`))) at++; // two of the same name sent at once
+    const file = path.join(dir, `${at}-${safe}`);
+    fs.writeFileSync(file, buf, { mode: 0o600 }); // never executable
     return { path: file };
   }
 

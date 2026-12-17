@@ -345,15 +345,15 @@ function buildThread(detail) {
     sendDraft(e.ctrlKey || e.metaKey);
   });
   T.draft.addEventListener('paste', (e) => {
-    const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+    const files = attachable(e.clipboardData?.files);
     if (files.length) { e.preventDefault(); attach(files); }
   });
-  T.composer.addEventListener('dragover', (e) => { if ([...e.dataTransfer.items].some((i) => i.type.startsWith('image/'))) { e.preventDefault(); T.composer.classList.add('drop'); } });
+  T.composer.addEventListener('dragover', (e) => { if ([...e.dataTransfer.items].some((i) => i.kind === 'file')) { e.preventDefault(); T.composer.classList.add('drop'); } });
   T.composer.addEventListener('dragleave', () => T.composer.classList.remove('drop'));
   T.composer.addEventListener('drop', (e) => {
     T.composer.classList.remove('drop');
-    const files = [...e.dataTransfer.files].filter((f) => f.type.startsWith('image/'));
-    if (files.length) { e.preventDefault(); attach(files); }
+    // Whatever it is: left alone, the window would go to the file itself. What can't be attached is said.
+    if (e.dataTransfer.files.length) { e.preventDefault(); attach([...e.dataTransfer.files]); }
   });
   T.scroll.addEventListener('scroll', () => {
     T.stick = T.scroll.scrollHeight - T.scroll.scrollTop - T.scroll.clientHeight < 24;
@@ -1124,14 +1124,15 @@ function renderControls() {
   const html = `<button class="pick model" data-cmd="modelMenu" title="${esc(pickTip)}"${rt ? '' : ' disabled'}>${acc ? `${badge(acc, 15)}<span class="acc">${esc(acc.name)}</span><span class="mdl">${esc(modelName(acc, rt?.selectedModel))}</span>${homeAcc ? `<span class="back-home">${icon('arrow.triangle.2.circlepath', { size: 10 })}${esc(homeAcc.name)}</span>` : ''}` : `<span>${t('Choose a subscription')}</span>`}${icon('chevron.up.chevron.down', { size: 9, cls: 'ud' })}</button>`
     + (efforts.length ? `<button class="pick${rt?.selectedEffort ? ' set' : ''}" data-cmd="effortMenu" title="${t('Reasoning level: how much the model “thinks” before answering (higher = better on hard tasks, slower and uses more quota)')}">${icon('brain', { size: 13 })}${esc(effortLabel)}</button>` : '')
     + `<button class="pick${mode[0] === 'full' && !rt?.guard ? ' danger' : ''}" data-cmd="modeMenu" title="${esc(mode[0] === 'full' && rt?.guard ? t('Protected full access: Relevo stops deletions and writes outside the project') : t(mode[3]))}">${icon(mode[0] === 'full' && rt?.guard ? 'checkmark.shield' : mode[2], { size: 13 })}${esc(t(mode[1]))}${mode[0] === 'full' && rt?.guard ? ` · ${t('protected')}` : ''}</button>`
+    + (has(hostId, 'attachments') ? `<button class="pick" data-cmd="attach" title="${has(hostId, 'fileAttachments') ? t('Attach images or text files (code, logs, patches…)') : t('Attach images')}">${icon('paperclip', { size: 13 })}</button>` : '')
     + `<span class="grow"></span>${hint}${buttons}`;
   if (T.sig.controls !== html) { T.controls.innerHTML = html; T.sig.controls = html; }
 }
 
 function sendDraft(now) {
   const { hostId, threadId, thread, h } = current();
-  const files = attachments.filter((a) => a.path).map((a) => `[Imagen adjunta: ${a.path}]`);
-  if (attachments.some((a) => !a.path && !a.error)) { toast(t('Wait for the images to finish uploading')); return; }
+  const files = attachments.filter((a) => a.path).map((a) => (a.preview ? `[Imagen adjunta: ${a.path}]` : `[Fichero adjunto: ${a.path}]`));
+  if (attachments.some((a) => !a.path && !a.error)) { toast(t('Wait for the attachments to finish uploading')); return; }
   const text = [T.draft.value.trim(), ...files].filter(Boolean).join('\n\n');
   if (!text) return;
   const runningNow = thread?.runtime?.isRunning;
@@ -1151,27 +1152,35 @@ function sendDraft(now) {
   renderControls();
 }
 
-// Attachments: images pasted or dropped (the message names their path on the host for the agent).
+// Attachments: images and text files pasted, dropped or chosen (the message names their path on the host for the agent).
 const attachments = [];
+/** The images the host keeps as such. Any other file goes as text, and the host says no to what isn't. */
+const IMAGE_TYPE = /^image\/(?:png|jpeg|gif|webp)$/;
+/** What of a paste can be attached: images, and files on a host that takes them. */
+const attachable = (files) => { const any = has(current().hostId, 'fileAttachments'); return [...(files ?? [])].filter((f) => any || f.type.startsWith('image/')); };
 async function attach(files) {
   const { hostId, threadId } = current();
   if (!has(hostId, 'attachments')) { toast(t("{host} doesn't accept attached images", { host: nameOf(host(hostId)) })); return; }
+  const takesFiles = has(hostId, 'fileAttachments');
   for (const file of files.slice(0, 6)) {
+    const image = takesFiles ? IMAGE_TYPE.test(file.type) : file.type.startsWith('image/');
+    if (!image && !takesFiles) { toast(t("{host} doesn't accept attached files, only images: update it", { host: nameOf(host(hostId)) })); continue; }
     if (file.size > 10 << 20) { toast(t('{name} is over 10 MB', { name: file.name || t('The image') })); continue; }
-    const entry = { name: file.name || t('screenshot-{stamp}.png', { stamp: Date.now() }), preview: URL.createObjectURL(file) };
+    const entry = { name: file.name || (image ? t('screenshot-{stamp}.png', { stamp: Date.now() }) : 'file.txt'), preview: image ? URL.createObjectURL(file) : null };
     attachments.push(entry);
     renderAttachments();
-    const data = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1]); r.readAsDataURL(file); });
+    const data = await new Promise((resolve) => { const r = new FileReader(); r.onload = () => resolve(String(r.result).split(',')[1] ?? ''); r.onerror = () => resolve(null); r.readAsDataURL(file); });
+    if (data === null) { entry.error = t("Couldn't read {name}", { name: entry.name }); toast(entry.error); renderAttachments(); continue; } // a folder, or it is gone
     const ext = (file.type.split('/')[1] || 'png').replace('jpeg', 'jpg');
-    const name = /\.\w+$/.test(entry.name) ? entry.name : `${entry.name}.${ext}`;
-    const r = await request(hostId, { uploadImage: { threadId, name, data } });
+    const name = !image || /\.\w+$/.test(entry.name) ? entry.name : `${entry.name}.${ext}`;
+    const r = await request(hostId, { [image ? 'uploadImage' : 'uploadFile']: { threadId, name, data } });
     if (r.ok) entry.path = r.path; else { entry.error = r.error; toast(r.error); }
     renderAttachments();
   }
 }
 function renderAttachments() {
   if (!T) return;
-  T.attachments.innerHTML = attachments.map((a, i) => `<span class="att${a.error ? ' bad' : ''}"><img src="${a.preview}" alt="">${esc(a.name)}${!a.path && !a.error ? ' <span class="spinner"></span>' : ''}<button class="icon-plain" data-remove-attachment="${i}" title="${t('Remove')}">${icon('xmark', { size: 10 })}</button></span>`).join('');
+  T.attachments.innerHTML = attachments.map((a, i) => `<span class="att${a.error ? ' bad' : ''}">${a.preview ? `<img src="${a.preview}" alt="">` : `<span class="att-file">${icon('doc.text', { size: 15 })}</span>`}${esc(a.name)}${!a.path && !a.error ? ' <span class="spinner"></span>' : ''}<button class="icon-plain" data-remove-attachment="${i}" title="${t('Remove')}">${icon('xmark', { size: 10 })}</button></span>`).join('');
   renderControls();
 }
 
@@ -1448,6 +1457,14 @@ const commands = {
   send: () => sendDraft(false),
   sendNow: () => sendDraft(true),
   stop: () => { const { hostId, threadId } = current(); sendTo(hostId, Client.stop(threadId)); },
+  attach: () => {
+    const pick = document.createElement('input');
+    pick.type = 'file';
+    pick.multiple = true;
+    if (!has(current().hostId, 'fileAttachments')) pick.accept = 'image/*';
+    pick.onchange = () => { if (pick.files.length) attach([...pick.files]); };
+    pick.click();
+  },
   resumeQueue: () => { const { hostId, threadId } = current(); sendTo(hostId, Client.resumeQueue(threadId)); },
   loadOlder: async () => {
     const { hostId, threadId, thread } = current();
@@ -1679,10 +1696,10 @@ document.addEventListener('contextmenu', (e) => {
   }
 });
 
-// An image pasted anywhere in the window goes to the open thread's message.
+// An image or a file pasted anywhere in the window goes to the open thread's message.
 document.addEventListener('paste', (e) => {
   if (!T || e.target === T.draft || e.target.closest?.('input, textarea')) return;
-  const files = [...(e.clipboardData?.files ?? [])].filter((f) => f.type.startsWith('image/'));
+  const files = attachable(e.clipboardData?.files);
   if (!files.length) return;
   e.preventDefault();
   attach(files);

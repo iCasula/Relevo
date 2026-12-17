@@ -327,6 +327,7 @@ button.working { width: 100%; background: none; border: 0; text-align: left; cur
 .attachments:empty { display: none; }
 .att { display: inline-flex; align-items: center; gap: 6px; border-radius: 8px; background: var(--subtle); padding: 2px 4px 2px 2px; font-size: 10px; max-width: 240px; }
 .att img { width: 28px; height: 28px; object-fit: cover; border-radius: 6px; }
+.att-file { display: inline-flex; width: 28px; height: 28px; align-items: center; justify-content: center; color: var(--secondary); }
 .att.bad { color: var(--red); }
 
 /* Empty states */

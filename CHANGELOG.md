@@ -8,6 +8,10 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 
 ### Added
 
+- **Text files can be attached to a message.** A patch, a log, a script or a table goes in as an image does: dropped,
+  pasted or chosen with the new clip in the composer, up to 10 MB each. The host keeps it as plain data and the message
+  names its path; it is never opened or run. What isn't text is refused by what is in it, whatever its name says. The
+  iPhone still attaches images only.
 - **The orchestrator can ask to hear of a command only if it fails.** With `avisa="si falla"` in `<relevo:ejecutar>`, a
   run that goes well doesn't start a turn: its result waits, through a restart too, and comes with the orchestrator's
   next message. A failure, a refusal or a run that was cut still reaches it at once.
@@ -27,6 +31,10 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 
 ### Fixed
 
+- **A code block inside a team order reaches the agent.** The orchestrator's order was read without its code blocks, so
+  a task that carried the exact command in one arrived with a gap in its place, and commands to run written in a block
+  were turned down as empty. A tag shown in a block is still only an example. Orders already sent aren't sent again
+  after updating.
 - **The guard now judges every action of an Antigravity agent, before it runs.** With agy 1.5.28 it judged none: agy
   says only that it denied «a command», not which one, so Relevo let it through, and the step ran again with every
   permission for the rest of the turn. Now agy asks Relevo before each action and waits: an ordinary one goes on at

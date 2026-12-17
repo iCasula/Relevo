@@ -905,6 +905,33 @@ test('commands that reached the shell empty are counted, so nobody blames the ma
   assert.equal(blankCommands(null), 0);
 });
 
+test('an order that went out without its code block, before an update, is not sent again; a new one goes with it', () => {
+  const { teams, team, lead, delivered } = stand();
+  const L = teams.host.threads.get('L');
+  const ran = [];
+  teams.runOrder = (...a) => ran.push(a[2]);
+  const block = '```bash\nmake gate\n```';
+  const text = `<relevo:tarea para="Ejecutor 1">Repite:\n\n${block}\n\nEntrega.</relevo:tarea>\n<relevo:ejecutar>\n${block}\n</relevo:ejecutar>`;
+  // As 0.7.110 left it: each order marked as it read it, without the block.
+  const old = { id: 'o', kind: 'assistant', text, orderSigs: ['tarea|Ejecutor 1|Repite:\n\n\n\nEntrega.', 'ejecutar||'] };
+  teams._dispatch(team, lead, L, [], [old]);
+  assert.equal(delivered.length, 0);
+  assert.deepEqual(ran, [], 'nor is what the block held run now');
+  // The same in a new message: whole, once, and on one line in the board.
+  const fresh = { id: 'n', kind: 'assistant', text };
+  teams._dispatch(team, lead, L, [], [fresh]);
+  assert.equal(delivered.filter((d) => d.text.includes(`Repite:\n\n${block}\n\nEntrega.`)).length, 1);
+  assert.deepEqual(ran, [['make gate']]);
+  assert.equal(teams.ledger.tasks(team.id).find((x) => x.owner === 'Ejecutor 1' && /gate/.test(x.text))?.text, 'Repite: make gate Entrega.');
+  teams.host._rt(L).sentOrders = new Set(); // after a restart
+  teams._dispatch(team, lead, L, [], [fresh]);
+  assert.equal(ran.length, 1);
+  // Two orders that differ only in their block are two.
+  const pair = { id: 'p', kind: 'assistant', text: '<relevo:ejecutar>\n```\necho a\n```\n</relevo:ejecutar>\n<relevo:ejecutar>\n```\necho b\n```\n</relevo:ejecutar>' };
+  teams._dispatch(team, lead, L, [], [pair]);
+  assert.deepEqual(ran.slice(1), [['echo a'], ['echo b']]);
+});
+
 test('a plan written as thirty milestones is a plan, not a loop: they are all made', async () => {
   const { orderFlood } = await import('../lib/team.mjs');
   const { teams, team, lead, delivered } = stand();

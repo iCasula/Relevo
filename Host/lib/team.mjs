@@ -233,16 +233,25 @@ const TAG = tagPattern(String.raw`(${ORDER_NAMES.map((n) => ACCENTED[n] ?? n).jo
 /** The same shape under any name: what would have been an order, had its name been one. */
 const ANY_TAG = tagPattern(String.raw`([^\s/>]{1,40})(?=[\s/>])`);
 const FENCED = /```[\s\S]*?(?:```|$)/g;
+/** The same, to cut a text into what is outside blocks (even pieces) and the blocks (odd ones). */
+const FENCES = /(```[\s\S]*?(?:```|$))/;
 /** A code span on one line: `x` or ``x``. */
 const INLINE_CODE = /``[^\n]*?``|`[^`\n]+`/g;
 /**
  * A tag an agent only names, in a code span or block («la consulta formal con `<relevo:pedir>`»), is not an order.
  * Its «<» is hidden while the reply is read, keeping the length so positions still match the text; read as an
- * order, it would swallow everything up to the real tag's end, the real orders in between included.
+ * order, it would swallow everything up to the real tag's end, the real orders in between included. Only hidden, never
+ * taken out: a block inside an order is part of it (the exact command a task has to run).
  */
 const MENTION = '\u0000';
 const hideMentions = (s) => s.replace(/<(?=\/?relevo:)/gi, MENTION);
-const masked = (text) => String(text ?? '').replace(FENCED, hideMentions).replace(INLINE_CODE, hideMentions);
+function masked(text) {
+  const parts = String(text ?? '').split(FENCES);
+  // Code spans are looked for in what is outside the blocks, read as one text: then the blocks go back in their place.
+  const outside = parts.filter((_, i) => i % 2 === 0).join('').replace(INLINE_CODE, hideMentions);
+  let at = 0;
+  return parts.map((part, i) => (i % 2 ? hideMentions(part) : outside.slice(at, at += part.length))).join('');
+}
 const unmasked = (s) => s.replaceAll(MENTION, '<');
 /** What the orchestrator most likely meant by an order that doesn't exist: the one to use instead (all take para="…"). */
 const ORDER_MEANT = new Map(Object.entries({
@@ -252,6 +261,20 @@ const ORDER_MEANT = new Map(Object.entries({
 }));
 // The same as before attributes existed (the orders already marked as sent keep matching).
 const orderSig = (o) => `${o.type}|${o.to ?? ''}|${o.body}${o.attrs ? `|${JSON.stringify(o.attrs)}` : ''}`;
+/**
+ * Whether an order of a message already went out. Up to 0.7.110 an order lost the code blocks in it, and went out and
+ * was marked without them: that mark counts too, or an update would send it again (and run what a block held). Not if
+ * the same message has another order that reads just so.
+ */
+function wentOut(it, o) {
+  const sigs = it?.orderSigs;
+  if (!sigs?.length) return false;
+  if (sigs.includes(orderSig(o))) return true;
+  const old = orderSig({ ...o, body: o.body.replace(FENCED, '').trim() });
+  return old !== orderSig(o) && sigs.includes(old) && !parseOrders(it.text).some((x) => orderSig(x) === old);
+}
+/** An order's text on one line, for a title or a list: without the marks of its code blocks. */
+const oneLine = (body) => String(body ?? '').replace(/```[^\n`]*\n|```/g, ' ').replace(/\s+/g, ' ').trim();
 /** The board task a pending order carries. */
 const taskIdOf = (p) => Number(p?.from?.taskId) || null;
 /** An order's yes: a bare attribute, or sí / yes / true / 1. */
@@ -299,9 +322,9 @@ export function sessionRenew(attrs, fallback = 'auto') {
   return fallback;
 }
 
-/** The orders in a reply, outside code blocks and code spans: [{ type, to, body }]. */
+/** The orders in a reply, outside code blocks and code spans: [{ type, to, body }]. A body keeps the blocks in it. */
 export function parseOrders(text) {
-  const plain = masked(String(text ?? '').replace(FENCED, ''));
+  const plain = masked(text);
   const out = [];
   for (const m of plain.matchAll(TAG)) {
     // para="…" (or de="…" for integrar) anywhere among the attributes, quoted or not.
@@ -324,7 +347,7 @@ export function parseOrders(text) {
  * neither is a name merely mentioned (<relevo:encargar> with nothing closing it).
  */
 export function unknownOrders(text) {
-  const rest = masked(String(text ?? '').replace(FENCED, '')).replace(TAG, ' ');
+  const rest = masked(text).replace(TAG, ' ');
   return [...new Set([...rest.matchAll(ANY_TAG)].map((m) => m[1].toLowerCase()))];
 }
 
@@ -1821,7 +1844,7 @@ export class Teams {
     }
     for (const { o, it } of list) {
       const sig = orderSig(o);
-      if (it?.orderSigs?.includes(sig)) continue;
+      if (wentOut(it, o)) continue;
       if (it) it.orderSigs = [...(it.orderSigs ?? []), sig];
       if (r.sentOrders.has(sig)) continue;
       r.sentOrders.add(sig);
@@ -2043,7 +2066,7 @@ export class Teams {
   /** Keeps a decision for the whole team (from the orchestrator or you). Returns it, or null if it was already there. */
   addDecision(team, text, by) {
     const whole = String(text ?? '').trim();
-    const clean = clip(whole.replace(/\s+/g, ' '), 400);
+    const clean = clip(oneLine(whole), 400);
     if (!clean) return null;
     team.decisions ??= [];
     if (team.decisions.some((d) => norm(d.text) === norm(clean))) return null;
@@ -2638,7 +2661,7 @@ export class Teams {
         if (!only && (last?.date ?? 0) > nowS - QUIET) continue;
         if (member.role === 'orchestrator') {
           const pending = t.items.filter((i) => i.kind === 'assistant' && i.text && !i.teamSkip && (i.date ?? 0) > t.teamSince
-            && parseOrders(i.text).some((o) => !(i.orderSigs ?? []).includes(orderSig(o))));
+            && parseOrders(i.text).some((o) => !wentOut(i, o)));
           if (!pending.length) continue;
           h.log?.(i18n.t('team: {name} wrote orders that had not gone out; sent now', { name: member.name }));
           h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('Relevo now sends orders the orchestrator wrote that had not gone out') });
@@ -2895,7 +2918,7 @@ export class Teams {
       team.noMilestone = (team.noMilestone ?? 0) + 1;
       if (team.noMilestone === 3) team.notes = [...(team.notes ?? []), 'Tus últimas tareas no llevaban hito="N": las he apuntado al hito en curso. Pon en cada tarea el hito o subhito al que sirve; si no encaja en ninguno, o falta ese hito o la tarea sobra.'].slice(-6);
     } else team.noMilestone = 0;
-    return this.ledger.addTask(team.id, { owner: to.name, milestone: ms?.id ?? null, kind, text: clip(o.body.replace(/\s+/g, ' '), 600), state: 'pendiente', by: lead.name });
+    return this.ledger.addTask(team.id, { owner: to.name, milestone: ms?.id ?? null, kind, text: clip(oneLine(o.body), 600), state: 'pendiente', by: lead.name });
   }
 
   /** The milestone an order names (hito="7"), or the one in progress. */
@@ -4002,7 +4025,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     const why = busy ? `T${busy.task} de ${busy.owner}${busy.check ? ' (su comprobación)' : ''}` : 'lo pesado que va antes (una ejecución larga u otra tarea pesada)';
     const entry = { id: h._uuid(), order: { type: o.type, to: to.name, body: o.body, attrs: o.attrs ?? {} }, at: Date.now() / 1000 };
     team.heavyWaiting = [...(team.heavyWaiting ?? []), entry];
-    team.notes = [...(team.notes ?? []), `Tu tarea pesada para ${to.name} («${clip(o.body.replace(/\s+/g, ' '), 120)}») espera a que acabe ${why}: dos cosas pesadas no van a la vez. Se la doy en cuanto termine; no la repitas.`].slice(-6);
+    team.notes = [...(team.notes ?? []), `Tu tarea pesada para ${to.name} («${clip(oneLine(o.body), 120)}») espera a que acabe ${why}: dos cosas pesadas no van a la vez. Se la doy en cuanto termine; no la repitas.`].slice(-6);
     const lt = h.threads.get(lead.threadId);
     if (lt) {
       h._append(lt, { id: h._uuid(), kind: 'notice', text: busy ? i18n.t('The heavy task for {name} waits for T{task} of {owner} to end', { name: to.name, task: busy.task, owner: busy.owner }) : i18n.t('The heavy task for {name} waits for the heavy work before it', { name: to.name }) });
@@ -4030,7 +4053,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       const lead = team.members.find((m) => m.role === 'orchestrator');
       if (!lead || !to) return;
       if (end?.timeout) {
-        this._deliver(team, lead, `No he dado a ${to.name} tu tarea pesada («${clip(entry.order.body.replace(/\s+/g, ' '), 120)}»): T${end.timeout.task} de ${end.timeout.owner} es pesada y sigue en curso tras ${took(this._heavyWaitMs ?? HEAVY_WAIT_MAX)} de espera. Si ya no compila, ciérrala o páusala, y vuelve a darla.`, { name: 'Relevo', role: 'relevo', label: 'aviso' });
+        this._deliver(team, lead, `No he dado a ${to.name} tu tarea pesada («${clip(oneLine(entry.order.body), 120)}»): T${end.timeout.task} de ${end.timeout.owner} es pesada y sigue en curso tras ${took(this._heavyWaitMs ?? HEAVY_WAIT_MAX)} de espera. Si ya no compila, ciérrala o páusala, y vuelve a darla.`, { name: 'Relevo', role: 'relevo', label: 'aviso' });
         return;
       }
       this._order(team, lead, { ...entry.order, heavyGo: true });
@@ -4104,7 +4127,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
    */
   _sent(team, type, to, body, result) {
     const h = this.host;
-    const entry = { id: (team.nextOut = (team.nextOut ?? 0) + 1), type, to: to.name, what: clip(String(body).replace(/\s+/g, ' '), 90), at: Date.now() / 1000, result };
+    const entry = { id: (team.nextOut = (team.nextOut ?? 0) + 1), type, to: to.name, what: clip(oneLine(body), 90), at: Date.now() / 1000, result };
     // In a queue: which entry, to tell when it's read.
     if (result === 'queued') entry.queueId = h.threads.get(to.threadId)?.queued.find((q) => q.team)?.id ?? null;
     if (result === 'parked' && to.parked) to.parked.outId = entry.id;
@@ -4171,7 +4194,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
           if (before) { to.taskEffort = before; const tt = h.threads.get(to.threadId); if (tt) { if (before.baseModel) { if ((tt.model || 'default') !== before.model) h.select(tt, tt.accountId, before.model, false, true); } else this._setEffort(tt, before.effort); } }
         } else if (effortNote) complain(effortNote);
         // On the board only what really went out (not what bounced off someone busy or is held in a pause).
-        if (res === 'sent' || res === 'queued') { to.stash = []; this._setTask(to, 'en curso', clip(o.body.replace(/\s+/g, ' '), 140)); }
+        if (res === 'sent' || res === 'queued') { to.stash = []; this._setTask(to, 'en curso', clip(oneLine(o.body), 140)); }
         this._taskDelivered(team, to, task, res);
         return this._sent(team, o.type, to, `T${task.id} ${o.body}`, res);
       }
@@ -4181,7 +4204,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         // or its own report would come back to it and cost a turn.
         const forWhom = o.to ? findMember(team, o.to) : null;
         researcher.reportFor = forWhom?.role === 'executor' ? forWhom.name : null;
-        researcher.inquiry = clip(o.body.replace(/\s+/g, ' '), 300);
+        researcher.inquiry = clip(oneLine(o.body), 300);
         // The list of what is already researched goes once, with its instructions when a session starts. An
         // order only adds what this agent hasn't been given since (usually nothing: it wrote those reports).
         const rt = h.threads.get(researcher.threadId);
@@ -4189,7 +4212,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         const extra = unseen.length ? `\n\n(Investigado desde tu última consulta:\n${unseen.map(findingLine).join('\n')})` : '';
         const task = this._newTask(team, lead, researcher, o, 'investigar');
         const res = this._deliver(team, researcher, `${o.body}${extra}`, { ...from, label: researcher.reportFor ? `investigación para ${researcher.reportFor}` : 'investigación', taskId: task.id, lead: this._taskHead(team, task), renew: sessionRenew(o.attrs) });
-        if (res === 'sent' || res === 'queued') { researcher.findingsSeen = team.nextFinding ?? 0; this._setTask(researcher, 'en curso', clip(o.body.replace(/\s+/g, ' '), 140)); }
+        if (res === 'sent' || res === 'queued') { researcher.findingsSeen = team.nextFinding ?? 0; this._setTask(researcher, 'en curso', clip(oneLine(o.body), 140)); }
         this._taskDelivered(team, researcher, task, res);
         return this._sent(team, 'investigar', researcher, `T${task.id} ${o.body}`, res);
       }
@@ -4203,7 +4226,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         const t = h.threads.get(to.threadId);
         const list = this._permits(to);
         if (!t || !list.length) return this._sent(team, o.type, to, o.body || o.type, 'nothing');
-        const why = o.body ? clip(o.body.replace(/\s+/g, ' '), 400) : '';
+        const why = o.body ? clip(oneLine(o.body), 400) : '';
         for (const it of list) {
           const opts = it.options ?? [];
           const pick = o.type === 'aprobar'
@@ -4250,7 +4273,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         }
         // It hadn't asked anything (an acknowledgement, a comment): opening a turn for that costs its whole
         // context. It's kept and goes with its next task.
-        to.stash = [...(to.stash ?? []), clip(o.body.replace(/\s+/g, ' '), 300)].slice(-4);
+        to.stash = [...(to.stash ?? []), clip(oneLine(o.body), 300)].slice(-4);
         h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Answer kept for the next task of {name} (it had asked nothing)', { name: to.name }) });
         h._changed(leadThread);
         return this._sent(team, 'respuesta', to, o.body, 'stashed');
@@ -4304,7 +4327,8 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         return;
       }
       case 'comprobar': {
-        const off = o.attrs?.quitar != null || o.attrs?.retirar != null || /^(no|ninguna|quitar)$/i.test(o.body);
+        const lines = commandLines(o.body);
+        const off = o.attrs?.quitar != null || o.attrs?.retirar != null || (lines.length === 1 && /^(no|ninguna|quitar)$/i.test(lines[0]));
         if (off) {
           if (!team.check) return;
           team.check = null;
@@ -4312,7 +4336,6 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
           h._changed(leadThread);
           return;
         }
-        const lines = commandLines(o.body);
         if (!lines.length) { complain('Pon la comprobación dentro, un comando por línea: <relevo:comprobar>python tools/check.py out/t{tarea}</relevo:comprobar>.'); return; }
         if (leadThread?.mode === 'plan') { complain('No la he guardado: tu hilo está en modo solo lectura, y una comprobación son comandos que se ejecutan solos.'); return; }
         if (lines.length > RUN_MAX_LINES) { complain(`No la he guardado: son ${lines.length} comandos y caben ${RUN_MAX_LINES}. Júntalos en un script del proyecto.`); return; }
@@ -4400,7 +4423,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         if (looksLikeRecord(o.body)) {
           const e = this.addLog(team, 'registro', o.body, lead.name);
           if (e) {
-            h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('To the log (not to the decisions): {text}', { text: clip(o.body.replace(/\s+/g, ' '), 200) }) });
+            h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('To the log (not to the decisions): {text}', { text: clip(oneLine(o.body), 200) }) });
             h._changed(leadThread);
             if (!team.recordHinted) { team.recordHinted = true; team.notes = [...(team.notes ?? []), 'Lo que diste como decisión con un commit, un SHA, un despliegue o una recuperación lo he guardado en el registro: es un resultado, no un rumbo. Usa <relevo:registro> para eso y deja <relevo:decision> para lo que no debe reabrirse.'].slice(-6); }
           }
@@ -4452,7 +4475,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         const ids = [...new Set(String(ref ?? '').match(/\d+/g)?.map(Number) ?? [])];
         if (!ids.length) { complain('Di qué tarea cierras: <relevo:cerrar tarea="12">cómo se ha comprobado</relevo:cerrar>.'); return; }
         const drop = /^descart/i.test(String(o.attrs?.estado ?? '')) || o.attrs?.descartada === true;
-        const why = ONLY_IDS.test(o.body) ? '' : clip(o.body.replace(/\s+/g, ' '), 600);
+        const why = ONLY_IDS.test(o.body) ? '' : clip(oneLine(o.body), 600);
         const closed = this.closeTasks(team, ids, drop ? 'descartada' : 'verificada', why, lead.name);
         if (closed.length) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${drop ? i18n.tn(closed.length, '{list} was discarded', '{list} were discarded', { list: closed.map((t) => `T${t.id}`).join(', ') }) : i18n.tn(closed.length, '{list} was verified', '{list} were verified', { list: closed.map((t) => `T${t.id}`).join(', ') })}${why ? `: ${clip(why, 160)}` : ''}` }); h._changed(leadThread); }
         const missing = ids.filter((id) => !closed.some((t) => t.id === id) && !this.ledger.task(team.id, id));
@@ -4475,14 +4498,14 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         if (!o.body) return;
         try {
           this.askAuditor(team, o.body, lead.name);
-          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Question to the auditor: {text}', { text: clip(o.body.replace(/\s+/g, ' '), 160) }) });
+          h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Question to the auditor: {text}', { text: clip(oneLine(o.body), 160) }) });
           h._changed(leadThread);
         } catch (e) { complain(`No se ha podido consultar al auditor: ${e.message}.`); }
         return;
       }
       case 'registro': {
         const e = this.addLog(team, 'registro', o.body, lead.name);
-        if (e) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Log: {text}', { text: clip(o.body.replace(/\s+/g, ' '), 200) }) }); h._changed(leadThread); }
+        if (e) { h._append(leadThread, { id: h._uuid(), kind: 'notice', text: i18n.t('Log: {text}', { text: clip(oneLine(o.body), 200) }) }); h._changed(leadThread); }
         return;
       }
       case 'periodica': {
@@ -4517,7 +4540,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       case 'fin': {
         team.status = 'done';
         this._attention(leadThread, 'fin', o.body || i18n.t("Goal reached"));
-        h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${i18n.t('Team: goal met')}${o.body ? ` · ${clip(o.body.replace(/\s+/g, ' '), 200)}` : ''}` });
+        h._append(leadThread, { id: h._uuid(), kind: 'notice', text: `${i18n.t('Team: goal met')}${o.body ? ` · ${clip(oneLine(o.body), 200)}` : ''}` });
         h._changed(leadThread);
         h._broadcastSnapshot();
         return;

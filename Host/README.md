@@ -42,8 +42,11 @@ the English ones.
   now", model, reasoning and permission mode, limits, and turn usage.
 - One process per thread stays alive between turns and closes after 15 idle minutes (the next message resumes
   the same session). `RELEVO_MAX_AGENTS` caps how many run at once.
-- Images pasted or dropped in the composer, copied from the transcript and opened full size; images a thread
-  mentions; older history on demand; token and cost statistics.
+- Images and text files (a patch, a log, a script) pasted, dropped or chosen in the composer, up to 10 MB each. They
+  are kept in the host's data folder and the message names their path; the host never runs them, and refuses what
+  isn't text by its contents.
+- Images copied from the transcript and opened full size; images a thread mentions; older history on demand; token and
+  cost statistics.
 - Quick actions per project: a command, its output, and sending it to the agent.
 - "Relevo suggests": a subscription and model for the request being typed, from the size of the task and the
   quota left.

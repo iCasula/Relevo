@@ -157,6 +157,8 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
   whatever the permission mode. Formatting a disk and a forced push always come to you, never to the
   orchestrator.
 - A team can have extra work folders where it may write without asking.
+- A text file or an image you attach to the orchestrator's message can go on to a member: the order names its path, and
+  the guard lets any member read it there. It is plain data: what a member does with it is judged like anything else.
 - A **daily budget** in dollars can pause the team, or move its non-executor roles to lighter models, when the
   day's spend passes it.
 
