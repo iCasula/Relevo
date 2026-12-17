@@ -4,6 +4,40 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- **The orchestrator can ask to hear of a command only if it fails.** With `avisa="si falla"` in `<relevo:ejecutar>`, a
+  run that goes well doesn't start a turn: its result waits, through a restart too, and comes with the orchestrator's
+  next message. A failure, a refusal or a run that was cut still reaches it at once.
+
+### Changed
+
+- **A team's task says how much of what it cost was read from cache.** The report of a task and the warnings about a
+  long one gave a single figure, of which nine tenths can be cached tokens that count far less against a
+  subscription. Now the two parts are told apart.
+- **The orchestrator's own model calls count in the team's spend.** Each member's figure for the day adds up its
+  calls, turns that were stopped included, with the cached part; it shows on the agent's chip and in the day's
+  summary.
+- **An executor or researcher starts with the pinned decisions only, and where to read the rest.** The whole list was
+  some 17,000 characters that every model call read again. The orchestrator keeps it all, and so does everyone when
+  no decision is pinned or there is no file to look them up in. One pinned later reaches each member with its next
+  message.
+
+### Fixed
+
+- **The guard now judges every action of an Antigravity agent, before it runs.** With agy 1.5.28 it judged none: agy
+  says only that it denied «a command», not which one, so Relevo let it through, and the step ran again with every
+  permission for the rest of the turn. Now agy asks Relevo before each action and waits: an ordinary one goes on at
+  once, and a mass deletion or a write outside the project is held, wherever it comes in the turn. Reading files
+  outside the project with agy's own tools is held too, as with the other agents.
+- **An Antigravity agent no longer issues its first command twice.** Nothing is denied and run again in full access:
+  the turn goes on in the same process. With an agy that doesn't run Relevo's hook it works as before, and the thread
+  says what that leaves unchecked.
+- **Usage no longer overstates the cache of agents that speak ACP** (Gemini CLI, Grok Build and others): the cached
+  share was worked out over the input and then applied to the whole turn.
+
 ## 0.7.110 — 2026-12-17
 
 ### Fixed

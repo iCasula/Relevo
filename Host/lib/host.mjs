@@ -1865,6 +1865,7 @@ export class Host {
     // Back in its own session after a while on another model: what it knew is old, so a team member gets the
     // team's memory again (decisions, library, board), as a fresh session would. Started clean: the team's memory
     // and its task, nothing else.
+    const runs = t.team ? this.teams.runsFor(t) : null; // results kept for its orchestrator: kept until it answers
     const teamPrefix = this.teams.promptPrefix(t, t.cleanSession ? 'clean' : t.handoffPending || t.catchUpFrom != null, meta.from);
     t.cleanSession = false;
     if (t.handoffPending) {
@@ -1918,6 +1919,7 @@ export class Host {
     r.limit = null;
     r.turnItems = [];
     r.statusLine = t.items.filter((i) => i.kind === 'user').length > 1 ? i18n.t('Thinking…') : i18n.t('Starting {agent}…', { agent: account.agentName });
+    r.runs = runs;
     r.carry = carry.handoffPending || carry.catchUpFrom != null || carry.unprimed ? carry : null;
     t.updatedAt = now();
     this._agent(t).send(prompt);
@@ -1996,6 +1998,7 @@ export class Host {
       resumeId: t.sessionId, agentName: account.agentName, loginHint: account.loginHint, guarded: this._guarded(t), authenticate: account.authenticate,
       cyber: () => this._cyber(t), agent: this.config.fakeAgent ? null : account.leanAgent?.() ?? null,
       fullAccessSettings: this.config.fakeAgent ? null : account.fullAccessSettings?.() ?? null,
+      guardHook: this.config.fakeAgent ? null : account.guardHook?.() ?? null,
     });
     this.agents.set(t.id, s);
     const r = this._rt(t);
@@ -2013,7 +2016,11 @@ export class Host {
       this._broadcastSnapshot();
     });
     s.on('status', (text) => { r.statusLine = text; this._changed(t, false); });
-    const read = () => { r.carry = null; }; // the agent is answering: it got what this turn carried
+    // The agent is answering: it got what this turn carried.
+    const read = () => {
+      r.carry = null;
+      if (r.runs) { const ids = r.runs; r.runs = null; this.teams.runsRead(t, ids); }
+    };
     s.on('textDelta', (key, text) => { read(); r.lastOutputAt = now(); r.waitingTimer = false; const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text += text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false); });
     s.on('textFinal', (key, text) => {
       read(); r.lastOutputAt = now(); const it = item(`a:${key}`, assistant); if (it.loopCut) return; it.text = text; this._cutLoop(t, it); this._touch(t, it); this._changed(t, false);
@@ -2057,13 +2064,21 @@ export class Host {
       if (output) it.output = output;
       this._touch(t, it); this._changed(t, false);
     });
+    // Why the guard stops a request. One of Antigravity's may carry several actions, and folders of its own it may use.
+    const stopped = (req, cwd) => {
+      for (const a of req.actions?.length ? req.actions : [req]) {
+        const held = checkRequest(a, { roots: [...this._guardRoots(t), ...(a.ownRoots ?? [])], cwd: a.cwd ?? req.cwd ?? cwd });
+        if (held) return held;
+      }
+      return null;
+    };
     // What Relevo answers by itself, at once: `answered`, and the guard's reason when it stopped it.
     const answerNow = (req) => {
       // The team's auditor only reads, and nobody waits by it: Relevo answers its requests at once.
-      if (t.auditFor && this.teams.auditApproval(t, req, req.questions?.length ? null : checkRequest(req, { roots: this._guardRoots(t), cwd: req.cwd ?? t.projectPath }))) { this._changed(t); return { answered: true }; }
+      if (t.auditFor && this.teams.auditApproval(t, req, req.questions?.length ? null : stopped(req, t.projectPath))) { this._changed(t); return { answered: true }; }
       // The guard: in full access the agent goes on by itself unless what it asks can't be undone or leaves the
       // project folder; then it waits for you, in any mode, with the reason.
-      const held = !req.questions?.length && this._guarded(t) ? checkRequest(req, { roots: this._guardRoots(t), cwd: req.cwd ?? t.worktree?.path ?? t.projectPath }) : null;
+      const held = !req.questions?.length && this._guarded(t) ? stopped(req, t.worktree?.path ?? t.projectPath) : null;
       // A team agent writing in your mailbox to the orchestrator would speak as you: refused at once, with the way.
       if (held?.mailbox && t.team) {
         const deny = (req.options ?? []).find((o) => !o.isAllow)?.id ?? 'deny';
@@ -2081,9 +2096,19 @@ export class Host {
     // Antigravity ends its turn at a step it was denied: what Relevo lets through goes on in the same turn, before
     // its end delivers what waits in the queue.
     s.on('denied', answerNow);
-    s.on('approval', (req) => {
+    // Antigravity about to act, under the guard: only what the guard stops waits for someone. The rest goes on, or is
+    // agy's to decide in a mode that asks.
+    s.on('judge', (req) => {
       const { answered, held } = answerNow(req);
       if (answered) return;
+      if (held) ask(req, held);
+      else req.respond('pass');
+    });
+    s.on('approval', (req) => {
+      const { answered, held } = answerNow(req);
+      if (!answered) ask(req, held);
+    });
+    const ask = (req, held) => {
       const it = this._append(t, {
         id: uuid(), kind: 'approval', text: req.title, title: held ? i18n.t('Relevo stopped it: {reason}', { reason: held.reason }) : req.title,
         output: held ? [req.title, req.command && req.command !== req.title ? req.command : null, req.detail].filter(Boolean).join('\n') : req.detail || null,
@@ -2109,7 +2134,7 @@ export class Host {
         this._push(t, it.questions?.length ? i18n.t('{name} has a question for you', { name: who }) : i18n.t('{name} needs your permission', { name: who }), String(it.questions?.[0]?.question ?? it.title ?? '').slice(0, 300), 'approval');
       }
       this._changed(t);
-    });
+    };
     s.on('notice', (text) => { this._append(t, { id: uuid(), kind: 'notice', text }); this._changed(t); });
     s.on('backgroundTasks', (list) => {
       // What ran in the background lately, for the brief of whoever takes over.
@@ -2126,10 +2151,10 @@ export class Host {
       // up to say what came of it, and that has to be said (and reach its team) on the model that did it.
       if (!list.length && r.pendingSwitch && !r.isRunning) this._switchWhenIdle(t, SWITCH_AFTER_JOB);
     });
-    s.on('context', (used, window, call = true) => {
+    s.on('context', (used, window, call = true, cached = null) => {
       r.context = { used, window: this._contextWindow(account, window) };
-      // What a model call processed is what it cost: a team member's task adds it up.
-      if (call && t.team) { try { this.teams.onModelCall(t, used); } catch (e) { this.log(i18n.t('team: {error}', { error: e.message })); } }
+      // What a model call processed is what it cost, its part read from cache apart: a team member's task adds it up.
+      if (call && t.team) { try { this.teams.onModelCall(t, used, cached); } catch (e) { this.log(i18n.t('team: {error}', { error: e.message })); } }
     });
     s.on('compacted', (c) => { if (r.compacting) { r.compacting.ok = c?.ok !== false; r.compacting.asText = !!c?.asText; } });
     // It compacted by itself in the middle of its work: a team member's task counts it.
@@ -2190,6 +2215,7 @@ export class Host {
         if (limited) this._onLimit(t);
         return;
       }
+      r.runs = null; // not read, they are still kept: the next turn brings them
       // It never got to read the handoff or the team's instructions: they go again with the next message.
       if (r.carry) {
         const c = r.carry;
@@ -3023,7 +3049,7 @@ export class Host {
         leadForcePush: x.leadForcePush === true || undefined,
         asks: this.teams.openAsks(x).length ? this.teams.openAsks(x).map((q) => ({ id: q.id, text: q.text, by: q.by, at: q.at })) : undefined,
         heldList: this.teams.heldList(x), pausedBy: x.pausedBy ?? undefined, workDirs: x.workDirs ?? [],
-        members: x.members.map((m) => { const t = this.threads.get(m.threadId); return clean({ threadId: m.threadId, role: m.role, name: m.name, notes: m.notes, accountId: t?.accountId, model: t?.model ?? 'default', effort: (m.taskEffort ? m.taskEffort.base : t?.effort) ?? undefined, taskEffort: m.taskEffort?.effort ?? undefined, daybreak: t?.daybreak || undefined, task: m.task ?? undefined, stash: m.stash?.length || undefined, fallback: t ? fallbackOf(t.limitPlan) : undefined, home: t?.home && this.accountsById.has(t.home.accountId) ? { accountId: t.home.accountId, model: t.home.model || 'default' } : undefined, today: t ? this._spendToday(t) : undefined }); }) })),
+        members: x.members.map((m) => { const t = this.threads.get(m.threadId); return clean({ threadId: m.threadId, role: m.role, name: m.name, notes: m.notes, accountId: t?.accountId, model: t?.model ?? 'default', effort: (m.taskEffort ? m.taskEffort.base : t?.effort) ?? undefined, taskEffort: m.taskEffort?.effort ?? undefined, daybreak: t?.daybreak || undefined, task: m.task ?? undefined, stash: m.stash?.length || undefined, fallback: t ? fallbackOf(t.limitPlan) : undefined, home: t?.home && this.accountsById.has(t.home.accountId) ? { accountId: t.home.accountId, model: t.home.model || 'default' } : undefined, today: this.teams.todayOf(m) }); }) })),
       hostSettings: { ...settings, limitPlanSummary: this._planSummary(settings.limitPlan), accounts: this._accountDefs() },
       hostPush: { configured: !!this._apnsConfig(), teamId: this.state.push?.apns?.teamId ?? null, keyId: this.state.push?.apns?.keyId ?? null,
         devices: Object.entries(this.state.push?.devices ?? {}).map(([id, d]) => { const la = this.state.push?.activities?.[id]; return { id, name: d.name, environment: d.environment, at: d.at, liveActivity: !!(la?.activityToken || la?.pushToStartToken) }; }) },
@@ -3035,22 +3061,24 @@ export class Host {
     };
   }
 
-  /** Tokens and cost of a thread's turns since midnight (host time), remembered until it changes. */
+  /** Tokens (and how many of them came from the prompt cache) and cost of a thread's turns since midnight (host time), remembered until it changes. */
   _spendToday(t) {
     const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
     const since = midnight.getTime() / 1000;
     const key = `${since}|${t.items.length}|${t.items[t.items.length - 1]?.usage?.tokens ?? 0}`;
     if (t._spend?.key === key) return t._spend.value;
-    let tokens = 0, cost = 0, estimated = false;
+    let tokens = 0, cached = 0, cost = 0, estimated = false;
     for (let i = t.items.length - 1; i >= 0; i--) {
       const it = t.items[i];
       if ((it.date ?? 0) < since) break;
       if (!it.usage) continue;
       tokens += it.usage.tokens ?? 0;
+      // A turn that doesn't say its cached part leaves the day's unknown, rather than short.
+      cached = it.usage.tokens && it.usage.cacheShare == null ? null : cached == null ? null : cached + (it.usage.tokens ?? 0) * (it.usage.cacheShare ?? 0);
       cost += it.usage.cost ?? 0;
       if (it.usage.costEstimated) estimated = true;
     }
-    const value = tokens ? { tokens, cost: Math.round(cost * 1000) / 1000, estimated } : undefined;
+    const value = tokens ? clean({ tokens, cached: cached == null ? undefined : Math.round(cached), cost: Math.round(cost * 1000) / 1000, estimated }) : undefined;
     Object.defineProperty(t, '_spend', { value: { key, value }, writable: true, configurable: true, enumerable: false });
     return value;
   }

@@ -11,10 +11,13 @@ import readline from 'node:readline';
 import { spawnCLI, killTree, isWindows } from './platform.mjs';
 import { classify, resetFromText } from './claude.mjs';
 import { t, locale } from './i18n.mjs';
+import { guardDoor, guardRequest, ownFolders } from './agyguard.mjs';
 
 export const NO_KEYCHAIN = { SSH_CONNECTION: '127.0.0.1 0 127.0.0.1 0', RELEVO_AGY_NO_KEYCHAIN: '1' };
 const AUTH_MARKER = /Authentication required|sign in|not logged in/i;
 const cap = (s, n = 4000) => (s.length > n ? `${s.slice(0, n)}\n…` : s);
+/** A folder without links: agy names files by it, and the guard would take them for another folder's. */
+const realPath = (dir) => { try { return fs.realpathSync(dir); } catch { return null; } };
 const text = (v) => (typeof v === 'string' ? v : v == null ? '' : JSON.stringify(v, null, 1));
 
 export const tokenFile = (home) => path.join(home, '.gemini', 'antigravity-cli', 'antigravity-oauth-token');
@@ -76,9 +79,9 @@ const AGENT_REFUSED = /unknown component|failed to resolve components|unknown ag
  * as Codex does in full access (danger-full-access). Since agy 1.5.7 a run with no saved mode, headless ones
  * included, starts in Auto, which runs every command in that sandbox. On a Windows host the sandbox can fail to start
  * any program (exit code -1073741502, STATUS_DLL_INIT_FAILED), and only some models get the BypassSandbox parameter
- * that steps out of it: with the others the agent can't run a single command. In Default a headless agy denies a
- * command it would ask about, and that comes to Relevo's guard as before (_retryOffer). (enableTerminalSandbox: false
- * doesn't do it: Auto still runs the command in the sandbox.) Passed with --settings, for that run only, never saved.
+ * that steps out of it: with the others the agent can't run a single command. In Default agy asks before each command,
+ * and Relevo's guard answers (agyguard.mjs). (enableTerminalSandbox: false doesn't do it: Auto still runs the command
+ * in the sandbox.) Passed with --settings, for that run only, never saved.
  */
 export const FULL_ACCESS_SETTINGS = { agentMode: '' };
 export const fullAccessSettingsText = () => `${JSON.stringify(FULL_ACCESS_SETTINGS)}\n`;
@@ -224,9 +227,9 @@ export async function antigravityProbe({ bin, env, cwd, home }) {
 }
 
 export class AntigravitySession extends EventEmitter {
-  constructor({ bin, cwd, env, model, effort, mode, resumeId, guarded = false, agent = null, fullAccessSettings = null }) {
+  constructor({ bin, cwd, env, model, effort, mode, resumeId, guarded = false, agent = null, fullAccessSettings = null, guardHook = null }) {
     super();
-    Object.assign(this, { bin, cwd, env, model: model === 'default' ? '' : model, effort, mode, conversationId: resumeId, guarded, agent, fullAccessSettings });
+    Object.assign(this, { bin, cwd, env, model: model === 'default' ? '' : model, effort, mode, conversationId: resumeId, guarded, agent, fullAccessSettings, guardHook });
     this.resumed = !!resumeId;
     this.proc = null;
     this.run = null; // the agy running now, or the last one: only what it says counts (see _run)
@@ -240,7 +243,7 @@ export class AntigravitySession extends EventEmitter {
 
   get alive() { return !this.closed; }
 
-  // Under the guard it doesn't skip permissions: what agy denies comes to Relevo, which lets the safe steps through.
+  // Under the guard it doesn't skip permissions: agy asks Relevo about each action before it runs (_judge).
   send(prompt, skipPermissions = this.mode === 'full' && !this.guarded) {
     this._run(prompt, skipPermissions, false);
   }
@@ -263,9 +266,13 @@ export class AntigravitySession extends EventEmitter {
    * One agy at a time, and only the last one is listened to. Two on the same conversation read the same history from
    * disk, so they answer the same thing with the same step numbers: both replies used to land in one message, spliced
    * piece by piece, and a team's orders with them.
+   *
+   * `skipPermissions`: what it would ask about goes ahead. Under the guard that still means one action at a time,
+   * each judged before it runs; only an agy that doesn't run Relevo's hook (hookMissing) gets the flag for it.
    */
   _run(prompt, skipPermissions, slash) {
     if (this.run && !this.run.done) killTree(this.run.proc);
+    this.run?.door?.close();
     this.last = { prompt, skipPermissions, slash };
     this.turn++;
     this.turnActive = true;
@@ -273,6 +280,7 @@ export class AntigravitySession extends EventEmitter {
     this.streamed = new Set();
     this.anyText = false;
     this.checkpointed = false;
+    this.refused = []; // the steps agy denied in this run, as the guard reads them
     this.calls = { count: 0, tokens: 0, cache: 0 }; // this turn's model calls, added up
     this.lastActive = Date.now();
     this.emit('status', t('{agent} is working…', { agent: 'Gemini' }));
@@ -282,7 +290,10 @@ export class AntigravitySession extends EventEmitter {
     if (this.effort && !fixedEffort(this.model)) args.push('--effort', this.effort);
     if (this.mode === 'autoEdit') args.push('--mode', 'accept-edits');
     if (this.mode === 'plan') args.push('--mode', 'plan');
-    if (skipPermissions) args.push('--dangerously-skip-permissions');
+    const run = { proc: null, done: false, cut: false, heard: false, door: null }; // done: it gave its result · cut: Relevo stopped it · heard: its hook asked
+    if (this.guarded && this.guardHook) run.door = guardDoor.open((call, reply) => this._judge(run, call, reply));
+    if (run.door) args.push('--add-dir', this.guardHook);
+    if (skipPermissions && (!run.door || this.hookMissing)) args.push('--dangerously-skip-permissions');
     if (!slash) args.push('--disable-slash-commands');
     if (this.agent && !this.agentOff) args.push('--agent', this.agent);
     if (this.mode === 'full' && this.fullAccessSettings && !this.settingsOff) args.push('--settings', this.fullAccessSettings);
@@ -291,9 +302,9 @@ export class AntigravitySession extends EventEmitter {
     // characters) is longer than a Windows command line takes (32,767; 8,191 through cmd.exe).
     args.push('--input-format', 'stream-json');
     this.last.args = args;
-    const p = spawnCLI(this.bin, args, { cwd: this.cwd, env: this.env, stdio: ['pipe', 'pipe', 'pipe'] });
+    const p = spawnCLI(this.bin, args, { cwd: this.cwd, env: run.door ? { ...this.env, ...run.door.env } : this.env, stdio: ['pipe', 'pipe', 'pipe'] });
     this.proc = p;
-    const run = { proc: p, done: false, cut: false }; // done: it gave its result · cut: Relevo stopped it
+    run.proc = p;
     this.run = run;
     p.stdin.on('error', () => {}); // it may exit before reading it all (a bad flag, no quota): its exit says why
     p.stdin.end(`${JSON.stringify({ event: 'user', message: { content: prompt } })}\n`);
@@ -301,7 +312,35 @@ export class AntigravitySession extends EventEmitter {
     p.stderr.on('data', (d) => { tail = (tail + d).slice(-4000); });
     readline.createInterface({ input: p.stdout }).on('line', (line) => { if (this.run === run && !this.closed && !(run.cut && run.done)) this._line(line); });
     p.on('error', (e) => { tail = e.message; });
-    p.on('close', (code) => { if (this.run === run) this._exited(code, tail.trim()); });
+    p.on('close', (code) => { run.door?.close(); if (this.run === run) this._exited(code, tail.trim()); });
+  }
+
+  /**
+   * A tool call agy is about to make, from its hook: it waits until this is answered. The host hears it as `judge`
+   * and lets it through (allow), stops it (deny, with why) or has nothing to say (pass): then it goes ahead in full
+   * access or in a step you gave permission for, and agy decides by itself in the other modes.
+   */
+  _judge(run, call, reply) {
+    run.heard = true;
+    this.hookHeard = true;
+    if (this.run !== run || run.cut || this.closed) { reply('deny', 'Relevo ha cortado este turno.'); return; }
+    this.lastActive = Date.now();
+    const name = String(call.toolCall.name ?? '');
+    const open = () => this.last?.skipPermissions || this.mode === 'full';
+    const pass = () => reply(open() ? 'auto_approve' : 'allow');
+    if (/^ask_(custom_)?permission$/.test(name) && open()) { reply('deny', 'No hace falta pedir permiso: haz la acción y Relevo la revisa en el momento.'); return; }
+    const req = guardRequest(name, call.toolCall.args, call.cwd);
+    if (req.neutral) { pass(); return; }
+    const heard = this.emit('judge', {
+      ...req, key: `agy-${this.nonce}-${this.turn}-${call.toolCall.id ?? call.stepIdx ?? ''}`, detail: null, questions: null, ownRoots: [...ownFolders(call, req.toolName), realPath(this.cwd)].filter(Boolean),
+      options: [{ id: 'allow', label: 'Permitir', isAllow: true }, { id: 'deny', label: 'Denegar', isAllow: false }],
+      respond: (choice, answers, note) => {
+        if (choice === 'allow') reply('auto_approve');
+        else if (choice === 'pass') pass();
+        else reply('deny', note || 'El usuario ha denegado esta acción desde Relevo.');
+      },
+    });
+    if (!heard) reply('allow');
   }
 
   _key(step) { return `${this.nonce}-${this.turn}-${step}`; }
@@ -391,6 +430,11 @@ export class AntigravitySession extends EventEmitter {
       // before it counts as finished: its end starts whatever waits in the queue, and that would be a second agy on
       // this conversation. A turn that was cut asks for nothing more, and a step denied even with permission (a rule
       // of agy's own) doesn't hold the queue by trying again and again.
+      if (!cut && r.denied_actions?.length && this.run?.door && !this.run.heard && !this.hookHeard && !this.hookMissing) {
+        // It denied something without asking Relevo first: an agy without hooks, or one that couldn't start Relevo's.
+        this.hookMissing = true;
+        this.emit('notice', t("This Antigravity doesn't ask Relevo before each action (update it on the host): Relevo checks the one it was denied and, if that goes ahead, the rest of that turn runs unchecked"));
+      }
       let offer = !cut && r.denied_actions?.length ? this._retryOffer(r.denied_actions) : null;
       if (offer && !this.failed && !this.last?.skipPermissions) {
         this.emit('denied', offer);
@@ -418,8 +462,9 @@ export class AntigravitySession extends EventEmitter {
       if (state === 'DONE' && s.usage && own) {
         const used = processedTokens(s.usage);
         this.calls ??= { count: 0, tokens: 0, cache: 0 };
-        this.calls.count++; this.calls.tokens += used; this.calls.cache += s.usage.cache_read_tokens ?? 0;
-        if (used > 0) this.emit('context', used, null);
+        const cached = s.usage.cache_read_tokens ?? 0;
+        this.calls.count++; this.calls.tokens += used; this.calls.cache += cached;
+        if (used > 0) this.emit('context', used, null, true, cached);
       }
     } else if (s.step_type === 'checkpoint') {
       // agy compacted the conversation (its /compact, or by itself past AGY_COMPACT_AT): the size it had is gone,
@@ -436,7 +481,10 @@ export class AntigravitySession extends EventEmitter {
       const input = params && params.command == null && typeof params.CommandLine === 'string' ? { ...params, command: params.CommandLine } : params;
       this.emit('toolStarted', k, name, String(title), input);
       if (state === 'DONE') this.emit('toolFinished', k, true, cap(text(info.output ?? info.result ?? s.output ?? '')));
-      else if (state === 'ERROR' || state === 'CANCELED') this.emit('toolFinished', k, false, info.error?.message ?? 'Error');
+      else if (state === 'ERROR' || state === 'CANCELED') {
+        if (/permission/i.test(info.error?.message ?? '')) this.refused?.push(guardRequest(name, params, this.cwd));
+        this.emit('toolFinished', k, false, info.error?.message ?? 'Error');
+      }
     } else if (s.text_delta) {
       this.emit('reasoningDelta', this._key(index), s.text_delta);
     }
@@ -453,14 +501,16 @@ export class AntigravitySession extends EventEmitter {
   /**
    * Headless agy denies what needs a permission: the offer to run the step again with it. It goes out as `denied`
    * before the turn ends, for whoever answers at once (`answered`), and else as an `approval` once it has ended.
+   * The result says only what kind of action it was («command»): what it was about comes from its step (`actions`).
    */
   _retryOffer(denied) {
     const names = [...new Set(denied.map((d) => d.display_name ?? d.action ?? t('action')))].join(', ');
+    const actions = this.refused ?? [];
     const offer = {
       answered: false,
       key: `retry-${this.nonce}-${this.turn}`, title: t('Gemini needs permission for: {actions}', { actions: names }),
       detail: t("Antigravity can't ask in headless mode and denied the action. You can allow it and retry this step."),
-      questions: null, toolName: 'agy', text: denied.map((d) => [d.display_name, d.action, d.command, d.path, d.args && JSON.stringify(d.args), d.input && JSON.stringify(d.input)].filter(Boolean).join(' ')).join('\n'),
+      questions: null, toolName: 'agy', actions: actions.length ? actions : null, command: actions.map((a) => a.command).filter(Boolean).join('\n') || null, text: denied.map((d) => [d.display_name, d.action, d.command, d.path, d.args && JSON.stringify(d.args), d.input && JSON.stringify(d.input)].filter(Boolean).join(' ')).join('\n'),
       // In Spanish, like the other agents' options: the iPhone app looks for «Permitir» at the start of a resolution.
       options: [{ id: 'retry', label: 'Permitir y reintentar', isAllow: true }, { id: 'deny', label: 'Ignorar', isAllow: false }],
       respond: (choice) => {
@@ -493,7 +543,7 @@ export class AntigravitySession extends EventEmitter {
     if (this.turnActive) { this.granted = null; this.turnActive = false; this.emit('turnFinished'); }
   }
 
-  interrupt() { if (this.proc) { this.run.cut = true; killTree(this.proc); } }
+  interrupt() { if (this.proc) { this.run.cut = true; this.run.door?.close(); killTree(this.proc); } }
   setModel(model) { this.model = model === 'default' ? '' : model; }
   setMode(mode) { this.mode = mode; }
   setEffort(effort) { this.effort = effort; }
@@ -502,6 +552,7 @@ export class AntigravitySession extends EventEmitter {
     if (!keepSession) this.closed = true;
     if (this.proc) killTree(this.proc);
     this.proc = null;
+    this.run?.door?.close();
     this.run = null; // whatever it still says goes nowhere
     this.granted = null;
     this.turnActive = false;

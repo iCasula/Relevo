@@ -137,6 +137,73 @@ test('results go to the log, not the decisions; «buscar» finds them; the decis
   fs.rmSync(dir, { recursive: true, force: true });
 });
 
+test('an executor or researcher starts with the pinned decisions and where the rest are; the orchestrator with them all', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relevo-board-'));
+  const { teams, team, lead, exec, researcher } = stand({ projectPath: dir });
+  teams.host.accountsById = new Map();
+  const brief = (m) => preamble(teams.host, team, m);
+  for (let i = 1; i <= 5; i++) teams.addDecision(team, `Decisión de rumbo ${i}`, 'Orquestador');
+  // None pinned: nobody has said which matter, so everyone gets them all, as before.
+  for (const m of [lead, exec, researcher]) for (let i = 1; i <= 5; i++) assert.match(brief(m), new RegExp(`#${i} Decisión de rumbo ${i}`));
+  teams._order(team, lead, { type: 'fijar', to: null, body: '2, 4' });
+  for (const m of [exec, researcher]) {
+    const text = brief(m);
+    assert.match(text, /Fijadas \(el rumbo del equipo\):\n#2 Decisión de rumbo 2\n#4 Decisión de rumbo 4\nHay 3 más que no van aquí/);
+    assert.doesNotMatch(text, /Decisión de rumbo [135]/);
+    assert.ok(text.includes(team.decisionsFile), 'where they are');
+    assert.match(text, /reabrir algo, mira ahí si ya está decidido/);
+  }
+  for (let i = 1; i <= 5; i++) assert.match(fs.readFileSync(team.decisionsFile, 'utf8'), new RegExp(`Decisión de rumbo ${i}`), 'the file has them all');
+  for (let i = 1; i <= 5; i++) assert.match(brief(lead), new RegExp(`#${i} Decisión de rumbo ${i}`));
+  // All of them pinned: there are no others to look up.
+  teams._order(team, lead, { type: 'fijar', to: null, body: '1, 3, 5' });
+  assert.doesNotMatch(brief(exec), /más que no va/);
+  teams._order(team, lead, { type: 'soltar', to: null, body: '1' });
+  assert.match(brief(exec), /Hay 1 más que no va aquí/);
+  // No file to look them up in: all of them.
+  fs.unlinkSync(team.decisionsFile);
+  assert.match(brief(exec), /Recientes:\n#1 Decisión de rumbo 1/);
+  team.decisionsFile = undefined;
+  assert.match(brief(exec), /Recientes:\n#1 Decisión de rumbo 1/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
+test('a member hears of a decision taken or pinned after its briefing with its next message, once', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relevo-board-'));
+  const { teams, team, lead, exec } = stand({ projectPath: dir });
+  delete teams._deliver; // the real one
+  teams.host.accountsById = new Map();
+  const E = teams.host.threads.get('E'), L = teams.host.threads.get('L');
+  for (const [t, role] of [[E, 'executor'], [L, 'orchestrator']]) t.team = { id: 'T1', role };
+  const prompts = [];
+  teams.host._startTurn = (t, text, _, o) => prompts.push(o.prompt);
+  teams._status = () => '';
+  teams.byId = () => team;
+  for (let i = 1; i <= 5; i++) teams.addDecision(team, `Decisión de rumbo ${i}`, 'Orquestador');
+  teams.pinDecisions(team, '2', true);
+  const brief = teams.promptPrefix(E, true);
+  teams.promptPrefix(L, false);
+  assert.match(brief, /#2 Decisión de rumbo 2/);
+  assert.doesNotMatch(brief, /Decisión de rumbo 3/);
+  const say = (m) => { teams._deliver(team, m, 'sigue', { name: 'Relevo', role: 'relevo' }); return prompts.at(-1); };
+  assert.doesNotMatch(say(exec), /Decisi/, 'nothing new');
+  // A new one goes to everyone, pinned or not; one it never read, pinned now, goes too.
+  teams.addDecision(team, 'Decisión de rumbo 6', 'Orquestador');
+  teams.pinDecisions(team, '3', true);
+  const next = say(exec);
+  assert.match(next, /\(Decisiones nuevas del equipo: síguelas\.\n#6 Decisión de rumbo 6\)/);
+  assert.match(next, /\(Decisiones que ahora están fijadas como rumbo del equipo: síguelas\.\n#3 Decisión de rumbo 3\)/);
+  assert.doesNotMatch(say(exec), /Decisi/, 'once');
+  // The orchestrator pins them, and has them all.
+  assert.doesNotMatch(say(lead), /ahora están fijadas/);
+  // New and pinned at once: told as new, once.
+  teams.addDecision(team, 'Decisión de rumbo 7', 'Orquestador');
+  teams.pinDecisions(team, '7', true);
+  assert.equal(say(exec).match(/Decisión de rumbo 7/g).length, 1);
+  assert.doesNotMatch(say(exec), /Decisi/);
+  fs.rmSync(dir, { recursive: true, force: true });
+});
+
 test('archived decisions of an older version are imported from their file, and can be pinned back', () => {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'relevo-board-'));
   fs.mkdirSync(path.join(dir, '.relevo'));

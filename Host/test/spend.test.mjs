@@ -7,9 +7,13 @@
 import './spanish.mjs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { Teams, TASK_SPEND_WARN, TASK_SPEND_WARN_EXECUTOR, TASK_COMPACT_WARN, TOOL_STALL, tokensShort } from '../lib/team.mjs';
+import { Teams, TASK_SPEND_WARN, TASK_SPEND_WARN_EXECUTOR, TASK_COMPACT_WARN, TOOL_STALL, tokensShort, spendShort } from '../lib/team.mjs';
 import { Host, TEAM_LIMITS } from '../lib/host.mjs';
 import { ClaudeSession, classify } from '../lib/claude.mjs';
+import { CodexSession } from '../lib/codex.mjs';
+import { AntigravitySession } from '../lib/antigravity.mjs';
+import { ACPSession } from '../lib/acp.mjs';
+import { usageReport } from '../lib/usage.mjs';
 
 test('a refused model is told apart from other failures', () => {
   assert.equal(classify("The 'gpt-6.1-sol' model is not supported when using Codex with a ChatGPT account."), 'badModel');
@@ -77,7 +81,7 @@ test("Claude Code counts a model call once, though it comes as one message per c
 
 /** Teams methods on a small stand-in host: an orchestrator and an executor with a task on the board. */
 function stand() {
-  const L = { id: 'L', title: 'Orquestador', queued: [], items: [] };
+  const L = { id: 'L', title: 'Orquestador', queued: [], items: [], team: { id: 'T1', role: 'orchestrator', name: 'Orquestador' } };
   const E = { id: 'E', title: 'Ejecutor 1', queued: [], items: [], team: { id: 'T1', role: 'executor', name: 'Ejecutor 1' } };
   const delivered = [];
   const teams = Object.create(Teams.prototype);
@@ -118,9 +122,10 @@ test('a task adds up what its model calls processed: the orchestrator hears at 1
   teams.onModelCall(E, 200_000);
   assert.equal(delivered.length, 2);
   assert.match(delivered[1].text, /va por 20,0 M tokens en 100 llamadas/);
-  // The orchestrator's own calls, and a member with no task on the board, add nothing.
-  teams.onModelCall(L, 5_000_000);
+  // The orchestrator has no task: nothing is added to one, and nobody is warned.
+  teams.onModelCall(L, 50_000_000);
   assert.equal(lead.spend, undefined);
+  assert.equal(delivered.length, 2);
   // A new task starts from zero.
   exec.taskId = 2;
   teams.onModelCall(E, 1_000);
@@ -190,6 +195,83 @@ test('the report of a task says what it cost', () => {
   assert.match(toLead.text, /\(Tarea T1: hecha, a la espera de que la compruebes y la cierres con <relevo:cerrar tarea="1">\. Ha costado 1,5 M tokens en 37 llamadas al modelo\.\)/);
   assert.equal(exec.spend.task, 1);
   assert.equal(tokensShort(850_000), '850 k');
+});
+
+test('what a task cost comes with the part read from cache apart, in the warning, the compactions and the report', () => {
+  const { teams, team, delivered, E, lead, exec } = stand();
+  teams._order(team, lead, { type: 'tarea', to: 'Ejecutor 1', body: 'implementa el arreglo de la marca de generación' });
+  delivered.length = 0;
+  for (let i = 0; i < 50; i++) teams.onModelCall(E, 200_000, 182_000);
+  assert.match(delivered[0].text, /va por 10,0 M tokens en 50 llamadas al modelo: 9,1 M leídos de caché y 900 k nuevos \(unos 200 k por llamada/);
+  teams.onSelfCompact(E); teams.onSelfCompact(E);
+  assert.match(delivered[1].text, /\(va por 10,0 M tokens en 50 llamadas al modelo: 9,1 M leídos de caché y 900 k nuevos\)/);
+  const report = 'ESTADO: hecho (T1)\nArreglado.';
+  teams.onTurnFinished(E, { text: report, messages: [report] });
+  assert.match(delivered.at(-1).text, /Ha costado 10,0 M tokens en 50 llamadas al modelo: 9,1 M leídos de caché y 900 k nuevos\.\)/);
+  // An agent that doesn't say it, and a task begun before Relevo counted it: only the total, never a wrong split.
+  exec.taskId = 2;
+  teams.onModelCall(E, 1_000_000, 900_000);
+  teams.onModelCall(E, 1_000_000);
+  teams.onModelCall(E, 1_000_000, 900_000);
+  assert.deepEqual([exec.spend.tokens, exec.spend.cached], [3_000_000, undefined]);
+  assert.equal(spendShort(exec.spend), '3,0 M tokens en 3 llamadas al modelo');
+  exec.spend = { task: 2, tokens: 4_000_000, calls: 20, warnAt: 10_000_000 };
+  teams.onModelCall(E, 1_000_000, 900_000);
+  assert.equal(spendShort(exec.spend), '5,0 M tokens en 21 llamadas al modelo');
+});
+
+test("the orchestrator's calls add up in the day's figure, with the rest of the team's, and warn nobody", () => {
+  const { teams, team, delivered, L, E, lead } = stand();
+  teams.host._spendToday = (t) => (t.id === 'L' ? { tokens: 300_000, cached: 200_000, cost: 0.4, estimated: true } : undefined);
+  for (let i = 0; i < 100; i++) teams.onModelCall(L, 200_000, 190_000);
+  teams.onModelCall(E, 50_000, 10_000); // no task on the board: still the team's
+  assert.equal(delivered.length, 0);
+  // More than what its turns said (turns that were stopped never say their total).
+  assert.deepEqual(teams.todayOf(lead), { tokens: 20_000_000, cached: 19_000_000, calls: 100, cost: 0.4, estimated: true });
+  assert.equal(teams.spendToday(team).tokens, 20_050_000);
+  assert.match(teams.dailySummary(team), /Orquestador 20000k tokens \(19000k de ellos de caché, 100 llamadas al modelo, ≈ 0\.40 USD\) · Ejecutor 1 50k tokens \(10k de ellos de caché, 1 llamada al modelo\)/);
+  // The turns said more (Relevo was updated in the middle of the day): theirs.
+  teams.host._spendToday = () => ({ tokens: 90_000_000, cost: 1 });
+  assert.deepEqual(teams.todayOf(lead), { tokens: 90_000_000, cost: 1 });
+  // Another day starts from zero.
+  lead.daySpend.day = 'Mon Jan 01 2024';
+  teams.onModelCall(L, 10, 4);
+  assert.deepEqual([lead.daySpend.tokens, lead.daySpend.cached, lead.daySpend.calls], [10, 4, 1]);
+});
+
+test('each agent says how much of a model call came from its prompt cache', () => {
+  const calls = (s) => { const got = []; s.on('context', (used, window, call, cached) => got.push([used, call, cached])); return got; };
+  const claude = new ClaudeSession({ bin: 'claude', cwd: '/tmp', env: {} });
+  const a = calls(claude);
+  claude._line(JSON.stringify({ type: 'assistant', message: { id: 'm1', usage: { input_tokens: 10, cache_read_input_tokens: 90_000, output_tokens: 500 }, content: [] } }));
+  assert.deepEqual(a, [[90_510, true, 90_000]]);
+  const agy = new AntigravitySession({ bin: 'agy', cwd: '/tmp', env: {}, mode: 'full' });
+  const b = calls(agy);
+  agy.streamed = new Set();
+  agy._step({ step_type: 'agent_response', state: 'DONE', step_index: 1, usage: { input_tokens: 2_000, cache_read_tokens: 80_000, output_tokens: 300 } });
+  assert.deepEqual(b, [[82_300, true, 80_000]]);
+  const codex = new CodexSession({ bin: 'codex', cwd: '/tmp', env: {} });
+  const c = calls(codex);
+  codex._notification('thread/tokenUsage/updated', { tokenUsage: { total: { inputTokens: 50_000, cachedInputTokens: 45_000, outputTokens: 100 }, last: { inputTokens: 50_000, cachedInputTokens: 45_000, outputTokens: 100 } } });
+  assert.deepEqual(c, [[50_100, true, 45_000]], "Codex's input takes in its cached part");
+});
+
+test("an ACP agent's cached share is of the turn's total, so Usage doesn't count more cache than there was", async () => {
+  const share = async (usage) => {
+    const s = new ACPSession({ bin: 'x', args: [], cwd: '/tmp', env: {} });
+    s.rpc = { request: async () => ({ result: { usage } }) };
+    let got; s.on('tokens', (u) => { got = u; });
+    await s._prompt('hola');
+    return got;
+  };
+  // Its input leaves the cached part out: over the input the share was 9, nine times the turn's tokens.
+  const u = await share({ totalTokens: 100_000, inputTokens: 10_000, cachedReadTokens: 90_000, outputTokens: 0 });
+  assert.deepEqual(u, { tokens: 100_000, cacheShare: 0.9, cost: null });
+  assert.equal((await share({ totalTokens: 10_000, inputTokens: 8_000, cachedReadTokens: 6_000, outputTokens: 2_000 })).cacheShare, 0.6, 'and where the input takes it in');
+  assert.equal((await share({ inputTokens: 1_000, cachedReadTokens: 9_000, outputTokens: 0 })).cacheShare, 1, 'never past the whole');
+  assert.equal((await share({ totalTokens: 100, inputTokens: 90, outputTokens: 10 })).cacheShare, null, "it doesn't say");
+  const report = usageReport([{ id: 'T', items: [{ date: Date.now() / 1000, usage: u }] }], new Map());
+  assert.equal(Math.round(report.total.cacheTokens), 90_000);
 });
 
 test("the watchdog leaves alone an orchestrator that asked you for something once the work ran out", () => {

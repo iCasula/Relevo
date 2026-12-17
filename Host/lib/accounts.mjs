@@ -7,6 +7,7 @@ import { ClaudeSession, probe as claudeProbe } from './claude.mjs';
 import { CodexSession, codexProbe } from './codex.mjs';
 import { ACPSession, acpProbe } from './acp.mjs';
 import { AntigravitySession, antigravityProbe, antigravityEnv, tokenFile, ensureLeanAgent, ensureFullAccessSettings } from './antigravity.mjs';
+import { ensureGuardHook } from './agyguard.mjs';
 import { GROK_ARGS, GROK_LOGIN, authFile as grokAuthFile, grokAuthMethod, grokProbe } from './grok.mjs';
 import { geminiAuthMethod, geminiKeyEnv, geminiKeyProbe } from './gemini.mjs';
 import fs from 'node:fs';
@@ -113,6 +114,8 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
         leanAgent: () => ensureLeanAgent(agyHome, agentEnv),
         // In full access its commands run outside agy's own terminal sandbox (FULL_ACCESS_SETTINGS).
         fullAccessSettings: () => ensureFullAccessSettings(agyHome),
+        // Under the guard it asks Relevo before each action (agyguard.mjs).
+        guardHook: () => ensureGuardHook(agyHome),
         models: [{ id: 'default', name: t('Default') }, ...GEMINI_MODELS], loginArgs: [],
         // agy's sign-in is interactive and never exits on its own: it's done when the login file is written.
         // It needs a real terminal (with pipes it prints nothing), so the apps show the command to run in one.

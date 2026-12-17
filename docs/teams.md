@@ -50,7 +50,7 @@ language the apps are shown in:
 | `<relevo:pregunta>` / `<relevo:respuesta para="…">` | A question to the orchestrator, and its answer |
 | `<relevo:pedir>` | Ask **you** for something. It is the only thing that reaches your phone as a request |
 | `<relevo:hito>` / `<relevo:hecho>` | Add a milestone or sub-milestone; mark one as reached |
-| `<relevo:decision>` | Record a firm decision that every member is reminded of |
+| `<relevo:decision>` | Record a firm decision that every member hears of |
 | `<relevo:registro>` | Log a verified fact with its evidence (a commit, a file, a hash) |
 | `<relevo:buscar>` | Search the board, the log, past reports and old decisions |
 | `<relevo:cerrar>` / `<relevo:pausar>` / `<relevo:reanudar>` | Close, park or resume a task |
@@ -67,7 +67,10 @@ language the apps are shown in:
 - **A task board.** Every task gets a number, an owner, a milestone and a state. You see it as a kanban board
   with filters; the orchestrator sees the open tasks and can search the rest.
 - **Milestones and sub-milestones**, in order, so progress towards the goal is visible.
-- **Decisions**, short and firm, reminded to every member and to the orchestrator's fresh sessions.
+- **Decisions**, short and firm. The orchestrator's sessions start with them all; an executor's or the
+  researcher's with the pinned ones and the path of the file that has the rest (`.relevo/decisiones.md`), since
+  every model call rereads what a session starts with. All of them if none is pinned. A decision taken or pinned
+  later reaches each member with its next message.
 - **A log** of what was done and verified, with full-text search, so the history doesn't have to live in
   anyone's context.
 - **Requests to you**, numbered and pinned at the top of the orchestrator's chat on the desktop and the iPhone
@@ -102,7 +105,9 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
 - adds up what each task's model calls processed: the orchestrator hears of a task past 5 M tokens (10 M for an
   executor's), to check whether it moves on and leave it alone if it does, or as soon as its agent compacts its
   context by itself twice in it, to have it read less and split the task only if it is stuck (and each time either
-  doubles); a report says what its task cost;
+  doubles); a report says what its task cost. Each figure comes with the part read from the prompt cache apart
+  (most of it, and it counts far less against a subscription), or alone where an agent doesn't say it. The
+  orchestrator's own calls count too, in each member's figure for the day: in the day's summary and on its chip;
 - tells the orchestrator, with the command, when a member has been 10 minutes in one command that neither ends
   nor says anything (a search over a whole disk, a wait for a process that never ends), once per command, so it
   stops it or lets a long build go on (`RELEVO_TOOL_STALL`, in seconds; 0 turns it off). An Antigravity member's
@@ -134,7 +139,9 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
   of its own. A heavy task that stays in progress past two hours (or an executor that's waiting or blocked) isn't
   waited for. A line the guard
   would hold runs nothing: that goes to an executor, whose permission passes through the orchestrator as always.
-  An agent that only copies commands rereads its whole session for each one;
+  An agent that only copies commands rereads its whole session for each one. With `avisa="si falla"` a run that went
+  well starts no turn either: its result waits, through a restart too, and goes with the orchestrator's next message,
+  whoever it comes from; a failure, a refusal or a run that was cut (by a restart included) is told at once;
 - checks a task when its executor reports it done, if the orchestrator set a check (`<relevo:comprobar>`, with
   `{tarea}` for the task's number, for every executor or the ones in `para="…"`): Relevo runs it where that
   executor worked and passes on the report with the result and the branch and commit it ran over, so the
@@ -144,7 +151,8 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
 ## Permissions and safety
 
 - The orchestrator decides the other agents' permission requests. No request waits: one that isn't decided
-  within two minutes is denied, and the agent finds another way.
+  within two minutes is denied, and the agent finds another way. An Antigravity member waits for the decision with
+  its turn open, like the rest, and doesn't repeat the command.
 - The [guard](architecture.md#safety) holds deletions, destructive git commands and writes outside the project
   whatever the permission mode. Formatting a disk and a forced push always come to you, never to the
   orchestrator.

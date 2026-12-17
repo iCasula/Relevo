@@ -49,6 +49,8 @@ const HEAVY_WAIT_MAX = 120 * 60_000;
 const GIT_CHECK = 300;
 /** Closed tasks with work left on their branches told one by one up to this many; past it, one line with their numbers. */
 const CLOSED_LIST_MAX = 4;
+/** Kept results of runs that went well (avisa="si falla") go whole up to this many characters, then in a line each. */
+const KEPT_RUNS_CHARS = 6000;
 /** Below this much context, a new task in a fresh session isn't worth the handoff turn: it goes as it is. */
 const RENEW_FOR_TASK_MIN = 60_000;
 /**
@@ -66,6 +68,11 @@ export const TASK_SPEND_WARN_EXECUTOR = 10_000_000;
 export const TASK_COMPACT_WARN = 2;
 /** Tokens, said short for the team: «850 k», «1,5 M». */
 export const tokensShort = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.', ',')} M` : `${Math.round(n / 1000)} k`);
+/**
+ * What some model calls came to, for the team: the total with its part read from the prompt cache apart, since a
+ * subscription counts that part for far less. Only the total where an agent didn't say how much it read from there.
+ */
+export const spendShort = ({ tokens, cached, calls }) => `${tokensShort(tokens)} tokens en ${calls} llamada${calls === 1 ? '' : 's'} al modelo${cached == null ? '' : `: ${tokensShort(cached)} leídos de caché y ${tokensShort(Math.max(0, tokens - cached))} nuevos`}`;
 /** The task a branch or worktree folder is for: t12-audio, relevo/T12, tarea-12_x → 12. */
 /**
  * Branches kept as a record (a delivery, a backup): they are never the team's to tidy, whatever number they carry.
@@ -248,6 +255,8 @@ const orderSig = (o) => `${o.type}|${o.to ?? ''}|${o.body}${o.attrs ? `|${JSON.s
 /** The board task a pending order carries. */
 const taskIdOf = (p) => Number(p?.from?.taskId) || null;
 /** An order's yes: a bare attribute, or sí / yes / true / 1. */
+/** avisa="si falla" (also «fallo», «solo si falla», «error»): the orchestrator is woken only if the run goes wrong. */
+const onlyIfFails = (v) => /fall|error/i.test(String(v ?? ''));
 const yes = (v) => v === true || /^(s[ií]|yes|true|1)$/i.test(String(v ?? '').trim());
 /** Numbers in a body that is only numbers («12», «T12, T13»): an id list, not a comment. */
 const ONLY_IDS = /^\s*#?T?\d+(\s*[,y ]\s*#?T?\d+)*\s*$/i;
@@ -439,16 +448,33 @@ export function fallbackOf(plan) {
   return t ? `${t.accountId}|${t.model || 'default'}${t.effort ? `|${t.effort}` : ''}` : '';
 }
 
+/** One model call added to a running figure; its cached part stays unknown once a call didn't say it. */
+function addCall(sum, used, cached) {
+  sum.tokens += used;
+  sum.calls++;
+  if (cached == null || sum.cached == null) delete sum.cached; else sum.cached += cached;
+}
+
 /** Instructions as stored: trimmed, at most 2000 characters, or undefined. */
 const noteOf = (x) => String(x ?? '').trim().slice(0, 2000) || undefined;
 
 /** What you wrote for this agent when creating the team, if anything. */
 const notesOf = (member) => (member.notes ? `\nIndicaciones del usuario para ti:\n${member.notes}\n` : '');
 
-/** The team's decisions, for an agent starting (or starting over): what not to reopen. */
-export function decisionsBlock(team) {
+/**
+ * The team's decisions, for an agent starting (or starting over): what not to reopen.
+ *
+ * The orchestrator gets them all. Any other member (`member`) gets the pinned ones and where the rest are: every
+ * model call rereads its briefing, and all of them were some 17,000 characters of it. It gets them all too when none
+ * is pinned (nobody has said which matter) or when there is no file to look them up in.
+ */
+export function decisionsBlock(team, member = null) {
   const list = team.decisions ?? [];
   if (!list.length) return '';
+  const others = list.filter((d) => !d.pinned).length;
+  if (member && member.role !== 'orchestrator' && others && others < list.length && team.decisionsFile && fs.existsSync(team.decisionsFile)) {
+    return `\nDecisiones del equipo (ya tomadas: síguelas y no las reabras salvo que aparezca evidencia nueva que las contradiga; en ese caso dilo antes de cambiar de rumbo).\nFijadas (el rumbo del equipo):\n${list.filter((d) => d.pinned).map((d) => `#${d.id} ${d.text}`).join('\n')}\nHay ${others} más que no ${others === 1 ? 'va' : 'van'} aquí. Todas, enteras, están en ${team.decisionsFile}. Antes de cambiar de enfoque, descartar un camino o reabrir algo, mira ahí si ya está decidido; y si un mensaje cita una por su número (#12), léela ahí. Busca por número o por palabras: no hace falta que leas el fichero entero.\n`;
+  }
   const where = team.decisionsFile ? `Aquí van resumidas; enteras (y las antiguas o retiradas) están en ${team.decisionsFile}: léelas ahí si te falta el detalle o no recuerdas una.\n` : '';
   const pinned = list.filter((d) => d.pinned);
   const rest = list.filter((d) => !d.pinned);
@@ -588,13 +614,13 @@ Para dar órdenes, escríbelas tal cual en tu respuesta (fuera de bloques de có
   Añade sesion="nueva" cuando la tarea no necesita lo que ese ejecutor tiene en la cabeza (otro tema, o lo anterior ya cerrado y registrado): escribe su nota de traspaso y empieza la tarea en una sesión nueva. Si tampoco le hace falta esa nota (la tarea se explica sola y lo anterior ya está en el registro, las decisiones o el código), usa sesion="limpia": empieza al momento, sin nota ni resumen, solo con la memoria del equipo y la tarea; es lo que menos cuota gasta. Cada comando de un agente vuelve a leer toda su sesión, así que una sesión de 300 k gasta mucha más cuota que una nueva; el estado del equipo te dice el tamaño de la de cada uno. Sin sesion=, si ya terminó su tarea anterior y su sesión pasa de ${RENEW_FOR_TASK_MIN / 1000} k, Relevo la compacta antes de darle la nueva (le queda un resumen de lo que hizo); con sesion="sigue" sigue tal cual, para continuar lo que tenía a medias o apoyarse en los detalles de la tarea anterior. sesion= vale igual en <relevo:investigar>, para la sesión del investigador.
 ${taskEffortCap(team) !== 'off' ? `  Añade esfuerzo="bajo|medio|alto${EFFORT_ORDER.indexOf(taskEffortCap(team)) >= EFFORT_ORDER.indexOf('xhigh') ? '|muy alto' : ''}${taskEffortCap(team) === 'max' ? '|máximo' : ''}" para que el ejecutor haga esa tarea con ese razonamiento (el usuario permite hasta ${EFFORT_ES[taskEffortCap(team)]}); al terminarla vuelve al suyo (el de la lista del equipo). Más esfuerzo gasta bastante más cuota: bajo para lo mecánico (compilar, mover, renombrar, aplicar un cambio ya decidido), alto solo para diagnósticos o diseños difíciles. Sin esfuerzo=, usa el suyo.\n` : ''}${researcher ? `<relevo:investigar para="${executors[0]?.name ?? 'Ejecutor 1'}">qué averiguar y para qué</relevo:investigar>  (para= es opcional: a quién más le llega el informe)\n` : ''}<relevo:respuesta para="${executors[0]?.name ?? 'Ejecutor 1'}">respuesta a su duda o cómo desbloquearse</relevo:respuesta>
 <relevo:integrar tarea="12"/>  fusiona en la rama principal la rama de la tarea T12 y retira su rama y su worktree (lo hace Relevo, sin que tú toques git). Antes comprueba que el trabajo está bien.
-${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:ejecutar>un comando por línea</relevo:ejecutar>  los comandos mecánicos que ya sabes escribir enteros (subir o bajar por FTP, listar, comprobar un fichero, un script del proyecto) los ejecuta Relevo, sin ningún agente: no gastan cuota. Van uno tras otro en la carpeta del proyecto (con en="${executors[0]?.name ?? 'Ejecutor 1'}", en su worktree; con en=".relevo/worktrees/t12", en esa carpeta del proyecto), con ${process.platform === 'win32' ? 'PowerShell' : 'sh'}, y el primero que falla para los demás. Te llega el código de salida y las últimas líneas de cada uno, y la ruta del log entero. Hasta ${RUN_MAX_LINES} comandos y ${RUN_MINUTES} minutos por orden (tiempo="60" para más, hasta ${RUN_MINUTES_MAX}); tus órdenes de ejecutar van de una en una. Marca con pesada="sí" las largas (compilar, QEMU, tests que compilan): van en una cola aparte, también de una en una, y las demás (FTP, listados) no esperan detrás de ellas. Pon también pesada="sí" en cada <relevo:tarea> que compile o use QEMU: Relevo no deja que coincidan dos cosas pesadas (tareas, sus comprobaciones o ejecuciones), y la que llega segunda espera a que acabe la primera; te lo digo y no hace falta repetirla. Cada resultado dice en qué rama y commit estaba esa carpeta y si tenía cambios sin commit. Con commit="8ac35e8c3" (o el nombre de una rama) solo se ejecuta si la carpeta está justo en ese commit y sin cambios sin commit: úsalo al compilar o subir lo que tiene que salir de un commit concreto. Lo que el guardián de Relevo pararía (borrados, escribir fuera del proyecto) no se ejecuta: dáselo a un ejecutor. Si hay que decidir sobre la marcha o arreglar algo si falla, es una tarea, no esto.
+${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integrar de="Ejecutor 2"/>  fusiona en la rama principal el worktree propio de un ejecutor que ha terminado.\n' : ''}<relevo:ejecutar>un comando por línea</relevo:ejecutar>  los comandos mecánicos que ya sabes escribir enteros (subir o bajar por FTP, listar, comprobar un fichero, un script del proyecto) los ejecuta Relevo, sin ningún agente: no gastan cuota. Van uno tras otro en la carpeta del proyecto (con en="${executors[0]?.name ?? 'Ejecutor 1'}", en su worktree; con en=".relevo/worktrees/t12", en esa carpeta del proyecto), con ${process.platform === 'win32' ? 'PowerShell' : 'sh'}, y el primero que falla para los demás. Te llega el código de salida y las últimas líneas de cada uno, y la ruta del log entero. Con avisa="si falla" (<relevo:ejecutar avisa="si falla">) solo te despierta si algo va mal: un fallo, un rechazo o un corte te llegan al momento; si va bien, el resultado espera y te llega con el siguiente mensaje que recibas, sin gastar un turno. Úsalo cuando no tengas nada que hacer al acabar bien; si tu siguiente paso depende de que termine, no lo pongas. Hasta ${RUN_MAX_LINES} comandos y ${RUN_MINUTES} minutos por orden (tiempo="60" para más, hasta ${RUN_MINUTES_MAX}); tus órdenes de ejecutar van de una en una. Marca con pesada="sí" las largas (compilar, QEMU, tests que compilan): van en una cola aparte, también de una en una, y las demás (FTP, listados) no esperan detrás de ellas. Pon también pesada="sí" en cada <relevo:tarea> que compile o use QEMU: Relevo no deja que coincidan dos cosas pesadas (tareas, sus comprobaciones o ejecuciones), y la que llega segunda espera a que acabe la primera; te lo digo y no hace falta repetirla. Cada resultado dice en qué rama y commit estaba esa carpeta y si tenía cambios sin commit. Con commit="8ac35e8c3" (o el nombre de una rama) solo se ejecuta si la carpeta está justo en ese commit y sin cambios sin commit: úsalo al compilar o subir lo que tiene que salir de un commit concreto. Lo que el guardián de Relevo pararía (borrados, escribir fuera del proyecto) no se ejecuta: dáselo a un ejecutor. Si hay que decidir sobre la marcha o arreglar algo si falla, es una tarea, no esto.
 <relevo:comprobar>un comando por línea</relevo:comprobar>  la comprobación que Relevo ejecuta en la carpeta de un ejecutor cada vez que informa «hecho» de una tarea, antes de pasarte su informe: te llega con su resultado al lado, con la rama y el commit en que estaba esa carpeta, y no tienes que pedirla. {tarea} se cambia por el número de la tarea (p. ej. python tools/check.py out/t{tarea}). Con para="${executors[0]?.name ?? 'Ejecutor 1'}", solo para sus tareas; tiempo="…" en minutos (${CHECK_MINUTES} si no). En una tarea concreta, comprobar="otro comando" en su <relevo:tarea> la sustituye y comprobar="no" la salta. Para retirarla: <relevo:comprobar quitar/>.${team.check ? ` Ahora es: ${team.check.lines.join(' ; ')}${team.check.for?.length ? ` (solo para ${team.check.for.join(', ')})` : ''}.` : ''}
 <relevo:fin>resumen para el usuario</relevo:fin>  cuando el objetivo esté cumplido y revisado.
 <relevo:pedir>qué necesitas que haga el usuario y por qué, en una o dos frases</relevo:pedir>  la única forma de que al usuario le llegue un aviso: úsala para todo lo que necesites que haga él (decidir entre opciones, probar algo en su dispositivo —di qué versión y qué mirar—, darte un acceso o un archivo, desbloquear lo que el equipo no puede); una petición por etiqueta. Cada una queda numerada (P1, P2…) y fijada arriba de tu chat hasta que el usuario la responda («Sobre P7 …»), la dé por hecha o la descarte (te llega aviso), o tú la retires con <relevo:pedir quitar="7"/> cuando ya no haga falta (un NRO más nuevo sustituye la prueba, lo resolvisteis de otra forma). Lo que le pidas sin ella se pierde entre tus mensajes. No la uses para informar ni para resúmenes: lo que escribas sin ella lo lee cuando entre, sin aviso.
 <relevo:hito>un paso comprobable hacia el objetivo</relevo:hito>  añade un hito (en orden); <relevo:hito padre="2">un paso más pequeño</relevo:hito> añade un subhito del #2, y un subhito puede tener los suyos (padre= ese subhito; tres niveles como mucho): el hito en curso debe tener siempre sus subhitos. Relevo te confirma el número de cada uno con tu siguiente mensaje. <relevo:hecho>2</relevo:hecho> marca el #2 como conseguido cuando lo hayas comprobado; <relevo:hecho quitar="2"/> lo devuelve a pendiente si lo marcaste por error. <relevo:hito tarea="12">7</relevo:hito> pasa la tarea T12 al hito #7 si se dio al que no era. <relevo:hito editar="7">texto nuevo</relevo:hito> reescribe el #7; con padre="2" lo cuelga del #2 con sus subhitos (padre="0" lo deja arriba), y sin texto solo lo mueve. <relevo:hito quitar="7,8">por qué</relevo:hito> quita los hitos que ya no sirven (de un plan ya cerrado, sustituidos, que nadie va a hacer), con sus subhitos; lo que decían queda en el registro. Uno con tareas abiertas no se quita: ciérralas o muévelas antes. Los conseguidos déjalos: son el progreso. Relevo los muestra al usuario como progreso y te los recuerda siempre.
 <relevo:objetivo>el objetivo entero, reescrito</relevo:objetivo>  sustituye el objetivo del equipo (el anterior queda en el registro). El objetivo es del usuario: cámbialo solo cuando te lo pida o apruebe el texto, por ejemplo para quitar reglas que contradicen las decisiones vigentes.
-<relevo:decision>una decisión firme, en una línea (qué y por qué)</relevo:decision>  Relevo la guarda y se la recuerda a todo el equipo, también a ti en tus sesiones nuevas. Solo para el rumbo, lo que no debe reabrirse: tecnologías y proyectos elegidos (p. ej. «usamos SQLite para el tablero»), enfoques descartados y por qué, criterios y acuerdos con el usuario. La lista es corta (las más antiguas salen de ella) y la recibe todo el equipo en cada sesión: no la llenes de resultados. <relevo:descartar>3</relevo:descartar> retira la decisión #3 si deja de valer. <relevo:fijar>3</relevo:fijar> la fija para que no salga nunca de la lista (también una antigua que ya salió: así recuperas una decisión de rumbo); <relevo:soltar>3</relevo:soltar> la suelta.
+<relevo:decision>una decisión firme, en una línea (qué y por qué)</relevo:decision>  Relevo la guarda y se la recuerda a todo el equipo, también a ti en tus sesiones nuevas. Solo para el rumbo, lo que no debe reabrirse: tecnologías y proyectos elegidos (p. ej. «usamos SQLite para el tablero»), enfoques descartados y por qué, criterios y acuerdos con el usuario. La lista es corta (las más antiguas salen de ella): no la llenes de resultados. Tú la recibes entera en cada sesión; los demás, las fijadas, las nuevas según las tomas y la ruta de ${DECISIONS_DIR}/decisiones.md para el resto. Fija las que todos deban tener siempre delante y, si una tarea depende de otra que no lo está, cítala en ella con su número (#12). <relevo:descartar>3</relevo:descartar> retira la decisión #3 si deja de valer. <relevo:fijar>3</relevo:fijar> la fija para que no salga nunca de la lista (también una antigua que ya salió: así recuperas una decisión de rumbo); <relevo:soltar>3</relevo:soltar> la suelta.
 <relevo:registro>un hecho comprobado, en una línea, con fecha y su prueba (commit, fichero, SHA, log)</relevo:registro>  Para resultados, pruebas en dispositivos, despliegues, aceptaciones de commits y verificaciones: «24-nov: versión 0.9 probada en el dispositivo por el usuario: se cierra al abrir Ajustes». No va al contexto de nadie, pero queda guardado y se puede buscar (también en ${DECISIONS_DIR}/registro.md). Relevo guarda además cada informe de los agentes.
 <relevo:periodica cada="4h">qué revisar y qué hacer si se cumple</relevo:periodica>  No tienes reloj: lo que haya que mirar cada cierto tiempo (el espacio en disco, una copia, un resumen) díselo así a Relevo y te lo recordará a su hora (cada="30m", "4h", "1d"). Para retirarla: <relevo:periodica quitar="1"/>.
 <relevo:buscar>palabras clave</relevo:buscar>  Relevo te responde con lo que encuentre en el tablero, el registro, los informes y las decisiones antiguas. Búscalo antes de repetir una prueba, reabrir un tema o pedir algo que quizá ya se hizo.
@@ -644,7 +670,7 @@ Tu trabajo es averiguar, no implementar: no modifiques ficheros del proyecto.
 - Relevo guarda cada informe en la biblioteca del equipo con su línea de conclusión: no repitas lo ya investigado, amplíalo.
 - Cada paso vuelve a leer toda tu sesión: de las páginas y los ficheros lee solo las partes que te hagan falta, y filtra la salida de los comandos.
 - Cada mensaje del equipo trae al final el estado de los demás (quién trabaja, quién está libre, BLOQUEADO o SIN CUOTA).
-${notesOf(member)}${decisionsBlock(team)}${findingsBlock(team)}${taskLine}${carried}</relevo_equipo>
+${notesOf(member)}${decisionsBlock(team, member)}${findingsBlock(team)}${taskLine}${carried}</relevo_equipo>
 
 `;
   }
@@ -663,7 +689,7 @@ ${roster}
 - No crees documentos de estado, seguimiento ni informes en el repositorio salvo que tu tarea lo pida: tu informe final llega al orquestador y Relevo lo guarda. Tampoco un README ni un informe largo por tarea (docs/reports/…): la evidencia es el commit, los números de tu informe y, si hace falta, un script de prueba que se pueda repetir. La carpeta ${DECISIONS_DIR}/ es de Relevo: no escribas en ella (salvo tus worktrees en ${DECISIONS_DIR}/worktrees); ${DECISIONS_DIR}/${INBOX} es el buzón del usuario. Al orquestador le hablas con tu informe o con <relevo:pregunta>.
 - Si tu tarea lo necesita, puedes trabajar en una rama o un worktree propios: uno por tarea y con su número en el nombre (t12-audio, o con prefijo: e1/t12-audio), p. ej. \`git worktree add .relevo/worktrees/t12-audio -b t12-audio\` desde la carpeta del proyecto (.relevo no entra en git). Créala desde la rama donde se integra el trabajo del equipo (integration/… si existe; si no, la principal), nunca desde la rama de otra tarea: lo que hereda de ella no es tuyo y tu trabajo no se podría integrar por separado. Si lo que necesitas está en una rama sin integrar, dilo en tu informe para que la integren antes. Haz commits en ella y di en tu informe la rama y si queda lista para integrar. No la borres ni la fusiones tú salvo que te lo pidan: al cerrarse la tarea con todo integrado, Relevo retira la rama y el worktree. Nada de ramas ni worktrees sin número de tarea.
 - Cada mensaje del equipo trae al final el estado de los demás (trabajando, en segundo plano, libre, BLOQUEADO esperando al usuario, SIN CUOTA y cuándo retoma): no esperes una respuesta de quien no puede darla; dilo en tu informe.
-${notesOf(member)}${decisionsBlock(team)}${taskLine}${carried}</relevo_equipo>
+${notesOf(member)}${decisionsBlock(team, member)}${taskLine}${carried}</relevo_equipo>
 
 `;
 }
@@ -794,7 +820,8 @@ export class Teams {
       if (!d && on) d = this._restoreDecision(team, id);
       if (!d || !!d.pinned === on) continue;
       if (on && team.decisions.filter((x) => x.pinned).length >= PINNED_MAX) break;
-      if (on) d.pinned = true; else delete d.pinned;
+      // Numbered as they are pinned: a member whose briefing left it out hears of it with its next message (_deliver).
+      if (on) { d.pinned = true; d.pin = team.nextPin = (team.nextPin ?? 0) + 1; } else { delete d.pinned; delete d.pin; }
       changed.push(d);
     }
     if (!changed.length) return [];
@@ -1190,9 +1217,11 @@ export class Teams {
     if (member.role === 'orchestrator' && team.status === 'paused') {
       notes += `(El equipo está EN PAUSA: las órdenes que des se retienen sin entregar hasta que el usuario las revise o lo reanude; hay ${team.held.length} retenidas. No digas que las has enviado.)\n\n`;
     }
+    notes += this._keptRunsText(team, member);
     if (thread.teamPrimed && !freshSession) return notes;
     thread.teamPrimed = true;
-    member.decisionsSeen = team.nextDecision ?? 0; // the preamble lists them all
+    member.decisionsSeen = team.nextDecision ?? 0; // the preamble lists them all, or the pinned ones and where the rest are
+    member.pinsSeen = team.nextPin ?? 0;
     member.findingsSeen = team.nextFinding ?? 0;
     return preamble(this.host, team, member, freshSession === 'clean' ? 'clean' : !!freshSession, { taskInMessage: from?.taskId != null }) + notes;
   }
@@ -1535,25 +1564,32 @@ export class Teams {
    * executor), and each time that doubles, the orchestrator is told while it still runs. It is told to check whether
    * the task moves on, not to cut it: asked to cut, it stopped a task whose code was done at its last build, and a
    * fresh session would have had to read it all again. Its report says what it cost.
+   *
+   * `cached`: the part of it read from the prompt cache (null: the agent doesn't say). The orchestrator has no task:
+   * its calls, like every member's, add up in the day's figure (todayOf), and nobody is warned about them.
    */
-  onModelCall(thread, used) {
+  onModelCall(thread, used, cached = null) {
     const team = this.of(thread);
     const member = this.memberOf(thread);
-    if (!team || !member || member.role === 'orchestrator' || member.taskId == null || !(used > 0)) return;
+    if (!team || !member || !(used > 0)) return;
+    const fromCache = cached == null ? null : Math.min(used, Math.max(0, cached));
+    const day = new Date().toDateString();
+    if (member.daySpend?.day !== day) member.daySpend = { day, tokens: 0, cached: 0, calls: 0 };
+    addCall(member.daySpend, used, fromCache);
+    if (member.role === 'orchestrator' || member.taskId == null) return;
     const spend = this._spend(member);
-    spend.tokens += used;
-    spend.calls++;
+    addCall(spend, used, fromCache);
     if (spend.tokens < spend.warnAt) return;
     while (spend.warnAt <= spend.tokens) spend.warnAt *= 2;
     const lead = team.members.find((m) => m.role === 'orchestrator');
     if (!lead || team.status !== 'active') return;
     this.host.log?.(i18n.t('team: task T{id} of {name} is at {tokens} tokens', { id: spend.task, name: member.name, tokens: tokensShort(spend.tokens) }));
-    this._deliver(team, lead, `Relevo: la tarea T${spend.task} de ${member.name} va por ${tokensShort(spend.tokens)} tokens en ${spend.calls} llamadas al modelo (unos ${tokensShort(spend.tokens / spend.calls)} por llamada: cada paso relee toda su sesión). Es un dato, no una orden de cerrarla: mira si avanza (commits nuevos, otro paso, un error distinto del anterior). Si avanza, déjala seguir sin decirle nada; partirla a medias obliga a otra sesión a releerlo todo. Solo si repite el mismo fallo o da vueltas, dile con <relevo:urgente para="${member.name}"> que pare, deje escrito lo que tiene y te informe.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
+    this._deliver(team, lead, `Relevo: la tarea T${spend.task} de ${member.name} va por ${spendShort(spend)} (unos ${tokensShort(spend.tokens / spend.calls)} por llamada: cada paso relee toda su sesión). Es un dato, no una orden de cerrarla: mira si avanza (commits nuevos, otro paso, un error distinto del anterior). Si avanza, déjala seguir sin decirle nada; partirla a medias obliga a otra sesión a releerlo todo. Solo si repite el mismo fallo o da vueltas, dile con <relevo:urgente para="${member.name}"> que pare, deje escrito lo que tiene y te informe.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
   }
 
   /** What the member's current task has cost so far; a new task starts from zero. */
   _spend(member) {
-    if (member.spend?.task !== member.taskId) member.spend = { task: member.taskId, tokens: 0, calls: 0, warnAt: member.role === 'executor' ? TASK_SPEND_WARN_EXECUTOR : TASK_SPEND_WARN };
+    if (member.spend?.task !== member.taskId) member.spend = { task: member.taskId, tokens: 0, cached: 0, calls: 0, warnAt: member.role === 'executor' ? TASK_SPEND_WARN_EXECUTOR : TASK_SPEND_WARN };
     member.spend.compactions ??= 0;
     member.spend.compactWarnAt ??= TASK_COMPACT_WARN;
     return member.spend;
@@ -1575,7 +1611,7 @@ export class Teams {
     const lead = team.members.find((m) => m.role === 'orchestrator');
     if (!lead || team.status !== 'active') return;
     this.host.log?.(i18n.t('team: {name} has compacted its context {n} times in task T{id}', { name: member.name, n: spend.compactions, id: spend.task }));
-    const cost = spend.calls ? ` (va por ${tokensShort(spend.tokens)} tokens en ${spend.calls} llamadas al modelo)` : '';
+    const cost = spend.calls ? ` (va por ${spendShort(spend)})` : '';
     this._deliver(team, lead, `Relevo: ${member.name} ha compactado su contexto ${spend.compactions} veces en la tarea T${spend.task}${cost}. Suele ser que lee ficheros o logs enteros y llena su sesión en pocos pasos, y cada compactación le hace perder detalle y volver a leer. Si no está a punto de acabar, dile con <relevo:urgente para="${member.name}"> que lea solo por rangos y resúmenes, y que siga. Solo si no avanza, que pare, deje escrito lo que tiene y te informe, y reparte lo que falte en tareas más pequeñas, cada una en sesión limpia.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
   }
 
@@ -1657,7 +1693,7 @@ export class Teams {
     if (tid && (state === 'hecho' || state === 'bloqueado')) this._restoreEffort(team, member, tid);
     // What the task cost, so the orchestrator sizes the next ones: every step rereads the whole session.
     const spend = tid && member.spend?.task === tid && member.spend.calls ? member.spend : null;
-    const cost = spend ? `${tokensShort(spend.tokens)} tokens en ${spend.calls} llamada${spend.calls === 1 ? '' : 's'} al modelo` : '';
+    const cost = spend ? spendShort(spend) : '';
     if (tid && taskState === 'hecha') report.push(`(Tarea T${tid}: hecha, a la espera de que la compruebes y la cierres con <relevo:cerrar tarea="${tid}">.${cost ? ` Ha costado ${cost}.` : ''})`);
     else if (cost) report.push(`(Tarea T${tid}: ${taskState === 'verificada' ? 'ha costado' : 'lleva'} ${cost}.)`);
     if (member.role === 'researcher' && body.trim()) {
@@ -2297,12 +2333,23 @@ export class Teams {
     return f;
   }
 
+  /**
+   * A member's spend since midnight: what its turns came to, or its model calls added up when they come to more (a
+   * turn that was stopped never says its total). With the part read from the prompt cache, where it's known.
+   */
+  todayOf(member, at = new Date()) {
+    const t = this.host.threads.get(member.threadId);
+    const turns = t ? this.host._spendToday(t) : undefined;
+    const calls = member.daySpend?.day === at.toDateString() ? member.daySpend : null;
+    if (!calls || calls.tokens < (turns?.tokens ?? 0)) return turns;
+    return clean({ cost: 0, estimated: false, ...turns, tokens: calls.tokens, cached: calls.cached, calls: calls.calls });
+  }
+
   /** Today's spend of the whole team (tokens and cost of every member's turns since midnight). */
   spendToday(team) {
     let tokens = 0, cost = 0;
     for (const m of team.members) {
-      const t = this.host.threads.get(m.threadId);
-      const sp = t && this.host._spendToday(t);
+      const sp = this.todayOf(m);
       tokens += sp?.tokens ?? 0;
       cost += sp?.cost ?? 0;
     }
@@ -2365,7 +2412,16 @@ export class Teams {
     if (ds.length) lines.push(i18n.t('New decisions: {list}', { list: ds.map((d) => `#${d.id} ${clip(d.text, 120)}`).join('; ') }));
     const fs = (team.findings ?? []).filter((f) => today(f.at));
     if (fs.length) lines.push(i18n.t('Researched: {list}', { list: fs.map((f) => clip(f.topic, 80)).join('; ') }));
-    const spend = team.members.map((m) => { const t = h.threads.get(m.threadId); const sp = t && h._spendToday(t); return sp?.tokens ? `${m.name} ${Math.round(sp.tokens / 1000)}k tokens${sp.cost ? ` (${sp.estimated ? '≈ ' : ''}${sp.cost.toFixed(2)} USD)` : ''}` : null; }).filter(Boolean);
+    const spend = team.members.map((m) => {
+      const sp = this.todayOf(m, at);
+      if (!sp?.tokens) return null;
+      const bits = [
+        sp.cached != null ? i18n.t('{n}k of them from cache', { n: Math.round(sp.cached / 1000) }) : null,
+        sp.calls ? i18n.tn(sp.calls, '{n} model call', '{n} model calls') : null,
+        sp.cost ? `${sp.estimated ? '≈ ' : ''}${sp.cost.toFixed(2)} USD` : null,
+      ].filter(Boolean);
+      return `${m.name} ${Math.round(sp.tokens / 1000)}k tokens${bits.length ? ` (${bits.join(', ')})` : ''}`;
+    }).filter(Boolean);
     if (spend.length) lines.push(i18n.t('Spend: {list}', { list: spend.join(' · ') }));
     const tasks = team.members.filter((m) => m.role !== 'orchestrator' && m.task?.text).map((m) => `${m.name}: ${clip(m.task.text, 90)} (${stateShown(MEMBER_STATE, 'member', m.task.state)})`);
     if (tasks.length) lines.push(i18n.t('In progress: {list}', { list: tasks.join(' · ') }));
@@ -2730,6 +2786,12 @@ export class Teams {
   afterRestart() {
     const h = this.host;
     for (const team of this.list) {
+      const lead = team.members.find((m) => m.role === 'orchestrator');
+      if (team.cutRuns?.length && lead) {
+        const text = team.cutRuns.join('\n');
+        team.cutRuns = [];
+        this._deliver(team, lead, text, { name: 'Relevo', role: 'relevo', label: 'ejecución' });
+      }
       for (const m of team.members) {
         if (!m.waitingFor?.length) continue;
         const t = h.threads.get(m.threadId);
@@ -3722,9 +3784,10 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
    * model call. Its orders go one after another (two uploads at once would fight over the console), the long ones
    * it marks (pesada="sí": a build, QEMU) in a queue of their own, so an upload never waits behind a build; and what
    * came of each one goes back to it. A line the guard would hold runs nothing: that's an executor's, with its
-   * permission.
+   * permission. `quiet` (avisa="si falla"): what went well starts no turn, it's kept for the orchestrator's next one
+   * (_keepRun); whatever didn't is told at once, as always.
    */
-  runOrder(team, lead, lines, { worktree = null, minutes = RUN_MINUTES, want = null, heavy = false } = {}) {
+  runOrder(team, lead, lines, { worktree = null, minutes = RUN_MINUTES, want = null, heavy = false, quiet = false } = {}) {
     const h = this.host;
     const leadThread = h.threads.get(lead.threadId);
     const projectPath = leadThread?.projectPath ?? null;
@@ -3738,9 +3801,9 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       tell(`No he ejecutado nada: «${clip(no.line, 300)}» tendría que decidirlo ${no.userOnly ? 'el usuario' : 'alguien'} (${no.reason}). ${no.userOnly ? 'Si de verdad hace falta, pídeselo al usuario con <relevo:pedir>.' : 'Dáselo a un ejecutor en una tarea: su permiso pasará por ti como siempre.'}`);
       return null;
     }
-    const job = { id: (team.nextRun = (team.nextRun ?? 0) + 1), lines, cwd, minutes, want, heavy, at: Date.now() / 1000 };
+    const job = { id: (team.nextRun = (team.nextRun ?? 0) + 1), lines, cwd, minutes, want, heavy, quiet, at: Date.now() / 1000 };
     // Kept with the team until it ends: a run cut by a restart is told to the orchestrator when Relevo is back.
-    team.runsOpen = [...(team.runsOpen ?? []), { id: job.id, what: clip(lines.join(' ; '), 160), at: job.at, started: false }];
+    team.runsOpen = [...(team.runsOpen ?? []), { id: job.id, what: clip(lines.join(' ; '), 160), at: job.at, started: false, ...(quiet ? { quiet } : {}) }];
     const r = this._runsOf(team);
     const lane = r.lanes[heavy ? 'heavy' : 'light'];
     const ahead = lane.n++;
@@ -3795,13 +3858,68 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     try {
       const res = await (this._runner ?? runLines)(job.lines, { cwd: job.cwd, env: this._runEnv(), minutes: job.minutes, logFile, signal: ctl.signal });
       h.log?.(i18n.t('team: command run no. {id}: {ok} of {n} commands, {seconds} s', { id: job.id, ok: res.steps.filter((s) => s.code === 0).length, n: job.lines.length, seconds: Math.round(res.ms / 1000) }));
-      this._deliver(team, lead, runText(job, res, logFile, src), { name: 'Relevo', role: 'relevo', label: 'ejecución' });
+      const wentWell = res.failed === null && !res.timedOut && !res.aborted && res.steps.length === job.lines.length;
+      if (job.quiet && wentWell) this._keepRun(team, lead, job, runText(job, res, logFile, src), logFile);
+      else this._deliver(team, lead, runText(job, res, logFile, src), { name: 'Relevo', role: 'relevo', label: 'ejecución' });
     } finally { this._runsOf(team).stop.delete(ctl); }
   }
 
-  /** Commands Relevo was running when it stopped: the orchestrator reads so with its next message (nothing came back). */
+  /**
+   * A run that went well and nobody has to act on (avisa="si falla"): its result stays with the team, through a
+   * restart too, until a turn of the orchestrator's brings it (promptPrefix) and the orchestrator answers (runsRead).
+   */
+  _keepRun(team, lead, job, text, logFile) {
+    const h = this.host;
+    const short = `Ejecución n.º ${job.id}: bien («${clip(job.lines.join(' ; '), 160)}»).${logFile ? ` Log entero: ${logFile}` : ''}`;
+    team.runsKept = [...(team.runsKept ?? []), { id: job.id, text, short, at: Date.now() / 1000 }];
+    const t = h.threads.get(lead.threadId);
+    if (t) {
+      h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('Command run no. {id} went well: the orchestrator reads it with its next message', { id: job.id }) });
+      h._changed(t);
+    }
+    h._saveState?.();
+  }
+
+  /**
+   * The runs kept for the orchestrator, as its next turn brings them: the latest ones whole, the rest (past
+   * KEPT_RUNS_CHARS) in a line with their log. They stay kept until it answers. Not in its handoff note's turn.
+   */
+  _keptRunsText(team, member) {
+    const kept = team.runsKept ?? [];
+    if (!kept.length || member.role !== 'orchestrator' || member.noteRequested) return '';
+    let room = KEPT_RUNS_CHARS;
+    const texts = [...kept].reverse().map((k) => { room -= k.text.length; return room >= 0 ? k.text : k.short; }).reverse();
+    return `(Relevo: ${kept.length === 1 ? 'esta ejecución que pediste con avisa="si falla" ha ido bien' : `estas ${kept.length} ejecuciones que pediste con avisa="si falla" han ido bien`}; no hace falta que contestes a esto.\n${texts.join('\n')})\n\n`;
+  }
+
+  /** The kept runs a turn of this thread is about to bring: their numbers, or null. */
+  runsFor(thread) {
+    const team = this.of(thread);
+    const member = this.memberOf(thread);
+    return team && member && this._keptRunsText(team, member) ? team.runsKept.map((k) => k.id) : null;
+  }
+
+  /** The orchestrator is answering a turn that brought them: it has them, and they're no longer kept. */
+  runsRead(thread, ids) {
+    const team = this.of(thread);
+    if (!team?.runsKept?.length) return;
+    team.runsKept = team.runsKept.filter((k) => !ids.includes(k.id));
+    this.host._saveState?.();
+  }
+
+  /**
+   * Commands Relevo was running when it stopped: the orchestrator reads so with its next message (nothing came back),
+   * or at once where it was to hear only of a failure (afterRestart): its silence would read as success.
+   */
   _noteCutRuns() {
     for (const team of this.list) {
+      const quiet = (team.runsOpen ?? []).filter((x) => x.quiet);
+      if (quiet.length) {
+        team.cutRuns = [...(team.cutRuns ?? []), ...quiet.map((x) => (x.started === false
+          ? `La ejecución n.º ${x.id} («${x.what}») no llegó a empezar: Relevo se reinició mientras esperaba su turno. Vuelve a pedirla si sigue haciendo falta.`
+          : `La ejecución n.º ${x.id} («${x.what}») se cortó porque Relevo se reinició mientras corría: no se sabe si acabó. Mira su log en .relevo/ejecuciones antes de repetirla.`))];
+        team.runsOpen = team.runsOpen.filter((x) => !x.quiet);
+      }
       const all = team.runsOpen ?? [];
       if (!all.length) continue;
       const list = (xs) => xs.map((x) => `n.º ${x.id} («${x.what}»)`).join(', ');
@@ -4182,7 +4300,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         if (want != null && (want === true || !/^[A-Za-z0-9][\w./-]{0,199}$/.test(String(want).trim()))) { complain('No he ejecutado nada: en commit="…" va un commit (8ac35e8c3) o el nombre de una rama, sin espacios.'); return; }
         // pesada="sí" (or larga): a long order, in the queue of its own.
         const heavy = yes(o.attrs?.pesada ?? o.attrs?.larga);
-        this.runOrder(team, lead, lines, { worktree, minutes: runMinutes(o.attrs?.tiempo ?? o.attrs?.minutos), want: want == null ? null : String(want).trim(), heavy });
+        this.runOrder(team, lead, lines, { worktree, minutes: runMinutes(o.attrs?.tiempo ?? o.attrs?.minutos), want: want == null ? null : String(want).trim(), heavy, quiet: onlyIfFails(o.attrs?.avisa) });
         return;
       }
       case 'comprobar': {
@@ -4457,7 +4575,11 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     if (news.length && t.teamPrimed) {
       fresh = `(Decisiones nuevas del equipo: síguelas.\n${news.map((d) => `#${d.id} ${d.text}`).join('\n')})\n\n`;
     }
+    // One pinned since: its briefing may have left it out, or it was in no list then. The orchestrator pins them.
+    const pins = member.role === 'orchestrator' ? [] : (team.decisions ?? []).filter((d) => d.pinned && d.id <= seen && (d.pin ?? 0) > (member.pinsSeen ?? 0));
+    if (pins.length && t.teamPrimed) fresh += `(Decisiones que ahora están fijadas como rumbo del equipo: síguelas.\n${pins.map((d) => `#${d.id} ${d.text}`).join('\n')})\n\n`;
     member.decisionsSeen = team.nextDecision ?? 0;
+    member.pinsSeen = team.nextPin ?? 0;
     // Everyone sees where the others stand: the orchestrator so it doesn't pile orders on someone busy, the rest
     // so they don't wait on someone out of quota or ask someone who is stuck.
     const status = `\n\n(${this._status(team, member)})`;

@@ -282,7 +282,7 @@ export class ClaudeSession extends EventEmitter {
           // One model call comes as one message per content block, each with the call's usage: counted once.
           const call = !m.id || m.id !== this.lastCallId;
           this.lastCallId = m.id;
-          if (used) this.emit('context', used, this.contextWindow, call);
+          if (used) this.emit('context', used, this.contextWindow, call, u.cache_read_input_tokens ?? 0);
         }
         (m.content ?? []).forEach((block, i) => {
           if (block.type === 'text' && !sub && !this.streamed.has(m.id) && block.text) this.emit('textFinal', `${m.id}:final${i}`, block.text);
