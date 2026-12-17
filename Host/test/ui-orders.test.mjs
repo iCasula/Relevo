@@ -77,3 +77,10 @@ test('a tag only named in a code span stays text and leaves the real orders afte
   assert.match(text(html), /consulta formal con &lt;relevo:pedir&gt; mientras seguimos con p181/);
   assert.doesNotMatch(text(html), /¿Autorizas[^]*F3 aparcado/, 'the request does not carry the record inside it');
 });
+
+test('an order shows the code block it carries, and a tag in the block as text', () => {
+  app.expandedItems.add('m9#order0');
+  const html = replyHTML('<relevo:tarea para="Ejecutor 4">Repite:\n\n```bash\npython3 gate.py --run /a\n# <relevo:fin>x</relevo:fin>\n```\n\nEntrega.</relevo:tarea>', 'm9', null, null, team);
+  assert.equal((html.match(/class="order /g) ?? []).length, 1);
+  assert.match(html, /<pre[\s\S]*python3 gate\.py --run \/a[\s\S]*&lt;relevo:fin&gt;/);
+});

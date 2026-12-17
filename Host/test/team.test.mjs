@@ -11,7 +11,7 @@ import path from 'node:path';
 import { spawn, execFileSync } from 'node:child_process';
 import { fileURLToPath } from 'node:url';
 import { connectCompanion } from '../lib/transport.mjs';
-import { parseOrders, withoutOrders, findMember } from '../lib/team.mjs';
+import { parseOrders, unknownOrders, withoutOrders, findMember } from '../lib/team.mjs';
 import { parsePairingLink, Client, applySnapshotPatch } from '../ui/state.mjs';
 
 /** The host sends patches after the first snapshot: the tests read each one as the whole snapshot it makes. */
@@ -96,6 +96,30 @@ test('a tag only named in a code span is not an order and does not swallow the r
   assert.deepEqual(parseOrders(text), [{ type: 'registro', to: null, body: 'F3 aparcado' }, { type: 'pedir', to: null, body: '¿Autorizas la excepción? Usa `<relevo:pedir quitar="7"/>` si no.' }]);
   assert.equal(withoutOrders(text), 'Le paso la consulta formal con `<relevo:pedir>` mientras seguimos con `p181`.');
   assert.deepEqual(parseOrders('Cierra con ``<relevo:cerrar tarea="3"/>`` cuando acabe.'), []);
+});
+
+test('a code block inside an order reaches whoever it is for, whole; a tag shown in one is still no order', () => {
+  const F = '```';
+  const order = (body) => `<relevo:tarea para="Ejecutor 2" hito="189">\n${body}\n</relevo:tarea>`;
+  const command = `Repite la prueba:\n\n${F}bash\npython3 gate.py --run /a --lib-dir "/b c"\n${F}\n\nEntrega el estado.`;
+  const text = `Lanzo.\n\n${order(command)}\n\n<relevo:registro>lanzada</relevo:registro>`;
+  assert.deepEqual(parseOrders(text).map((o) => [o.type, o.body]), [['tarea', command], ['registro', 'lanzada']]);
+  assert.equal(withoutOrders(text), 'Lanzo.');
+  assert.deepEqual(unknownOrders(text), []);
+  // Two blocks in one, with a blank line, backticks and indentation kept.
+  const two = `${F}sh\nif x; then\n\n    echo \`date\`\nfi\n${F}\ny\n${F}json\n{ "a": 1 }\n${F}`;
+  assert.equal(parseOrders(order(two))[0].body, two);
+  // An example inside the order's block: part of the text, never another order nor the end of this one.
+  const example = `Termina así:\n${F}xml\n<relevo:pregunta>¿A o B?</relevo:pregunta>\n</relevo:tarea>\n<relevo:encargar a="x">y</relevo:encargar>\n${F}\nNada más.`;
+  assert.deepEqual(parseOrders(order(example)).map((o) => [o.type, o.body]), [['tarea', example]]);
+  assert.deepEqual(unknownOrders(order(example)), []);
+  assert.equal(withoutOrders(order(example)), '');
+  // An order that is itself an example stays one, also right before a real one or beside a code span.
+  const shown = `${F}xml\n${order('haz x')}\n${F} y \`<relevo:fin>\` <relevo:registro>r</relevo:registro>`;
+  assert.deepEqual(parseOrders(shown).map((o) => o.type), ['registro']);
+  // A block nobody closed takes what comes after it, as it always has, and nothing before.
+  const open = `<relevo:registro>antes</relevo:registro>\n${F}bash\nmake\n<relevo:registro>dentro</relevo:registro>`;
+  assert.deepEqual(parseOrders(open).map((o) => o.body), ['antes']);
 });
 
 test('orders are read outside code blocks and members found by name', () => {

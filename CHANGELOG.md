@@ -27,6 +27,10 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 
 ### Fixed
 
+- **A code block inside a team order reaches the agent.** The orchestrator's order was read without its code blocks, so
+  a task that carried the exact command in one arrived with a gap in its place, and commands to run written in a block
+  were turned down as empty. A tag shown in a block is still only an example. Orders already sent aren't sent again
+  after updating.
 - **The guard now judges every action of an Antigravity agent, before it runs.** With agy 1.5.28 it judged none: agy
   says only that it denied «a command», not which one, so Relevo let it through, and the step ran again with every
   permission for the rest of the turn. Now agy asks Relevo before each action and waits: an ordinary one goes on at
