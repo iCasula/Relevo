@@ -84,7 +84,16 @@ files inside the project's `.relevo/` folder.
 
 ## Keeping a team moving
 
-A team works until its goal is met, you pause it, or its budget runs out. Along the way Relevo:
+A team works until its goal is met, you pause it, or its budget runs out. You can also pause one agent and keep the rest
+working, to save quota (the team menu on the computer, a swipe on the agent in the iPhone's team sheet). A paused agent
+stays in the team, but the orchestrator can't give it anything: Relevo turns such an order down and names who is
+available. It starts no turn of its own either: no handoff note, no moving to another model or carrying on when its
+quota comes back. A turn it is in goes on to its end, and its thread's stop button cuts it if you want; what was waiting
+for it is not given, and the orchestrator hears so. Its task stays on the board under its name. You can still write to
+it in its thread. The orchestrator sees who is paused and how many are available with every message, and hears at
+once when you resume the only one it had.
+
+Along the way Relevo:
 
 - sends a busy agent only what is urgent, and queues the rest for when it finishes its turn;
 - tells every agent where the others stand: working, waiting on a background job, free, waiting for you, or out

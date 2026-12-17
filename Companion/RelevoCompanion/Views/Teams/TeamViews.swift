@@ -43,9 +43,13 @@ struct RoleChip: View {
 /// What a member is doing now, from its thread.
 struct MemberState: View {
     let thread: RemoteThreadSummary?
+    /// Paused by you: shown once it isn't working (a turn it was in, it finishes).
+    var paused = false
 
     var body: some View {
-        if thread?.needsApproval == true {
+        if paused && thread?.isRunning != true && thread?.needsApproval != true {
+            Image(systemName: "pause.circle").foregroundStyle(.secondary)
+        } else if thread?.needsApproval == true {
             Image(systemName: "hand.raised.fill").foregroundStyle(.orange)
         } else if thread?.attention != nil {
             Image(systemName: "text.bubble.fill").foregroundStyle(.tint)
@@ -190,9 +194,10 @@ struct TeamStrip: View {
                         Text(member.name)
                             .lineLimit(1)
                         ProviderBadge(account: client.account(member.accountId), size: 13)
-                        MemberState(thread: thread)
+                        MemberState(thread: thread, paused: member.paused == true)
                     }
                     .font(.caption)
+                    .opacity(member.paused == true ? 0.6 : 1)
                     .padding(.horizontal, 9)
                     .padding(.vertical, 5)
                     if member.threadId == currentThread {
@@ -224,6 +229,13 @@ struct TeamSheet: View {
     private var team: RemoteTeam? { client.snapshot?.hostTeams?.first { $0.id == teamId } }
     /// Relevo hosts with teams take `updateTeam` (the Mac app has none).
     private var canEdit: Bool { client.snapshot?.hostFeatures?.contains("teams") == true }
+    /// Hosts that pause one agent at a time, to save quota.
+    private var canPause: Bool { client.snapshot?.hostFeatures?.contains("teamMemberPause") == true }
+
+    /// A paused agent stays in the team, but the orchestrator can't give it anything; what it is doing, it finishes.
+    private func setPaused(_ member: RemoteTeamMember, _ paused: Bool) {
+        client.send(.updateTeam(teamId: teamId, changes: RemoteTeamChanges(members: [.init(threadId: member.threadId, paused: paused)])))
+    }
 
     var body: some View {
         NavigationStack {
@@ -244,6 +256,26 @@ struct TeamSheet: View {
                                           thread: client.snapshot?.threads.first { $0.id == member.threadId })
                             }
                             .buttonStyle(.plain)
+                            .swipeActions(edge: .trailing) {
+                                if canPause, member.role != .orchestrator {
+                                    if member.paused == true {
+                                        Button("Resume", systemImage: "play.fill") { setPaused(member, false) }
+                                            .tint(.green)
+                                    } else {
+                                        Button("Pause", systemImage: "pause.fill") { setPaused(member, true) }
+                                            .tint(.orange)
+                                    }
+                                }
+                            }
+                            .contextMenu {
+                                if canPause, member.role != .orchestrator {
+                                    if member.paused == true {
+                                        Button("Resume \(member.name)", systemImage: "play.fill") { setPaused(member, false) }
+                                    } else {
+                                        Button("Pause \(member.name)", systemImage: "pause.fill") { setPaused(member, true) }
+                                    }
+                                }
+                            }
                         }
                     } header: {
                         HStack {
@@ -253,7 +285,7 @@ struct TeamSheet: View {
                         }
                     } footer: {
                         if canEdit {
-                            Text("Edit changes names, models, reasoning, instructions and who is in the team. The plan for when the quota runs out, the auditor and the periodic tasks, from Relevo on the computer.")
+                            Text(canPause ? LocalizedStringKey("Swipe an agent to pause it: it stays in the team but gets nothing and spends no quota; what it is doing now, it finishes. Edit changes names, models, reasoning, instructions and who is in the team. The plan for when the quota runs out, the auditor and the periodic tasks, from Relevo on the computer.") : LocalizedStringKey("Edit changes names, models, reasoning, instructions and who is in the team. The plan for when the quota runs out, the auditor and the periodic tasks, from Relevo on the computer."))
                         } else {
                             Text("Change names, models or the plan for when the quota runs out from Relevo on the computer.")
                         }
@@ -537,8 +569,13 @@ private struct MemberRow: View {
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
                     Spacer(minLength: 4)
-                    MemberState(thread: thread)
+                    MemberState(thread: thread, paused: member.paused == true)
                         .font(.caption)
+                }
+                if member.paused == true {
+                    Label(thread?.isRunning == true ? LocalizedStringKey("Paused when this turn ends") : LocalizedStringKey("Paused: the team gives it nothing"), systemImage: "pause.circle")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
                 }
                 if let line = member.task?.line {
                     Text(line)

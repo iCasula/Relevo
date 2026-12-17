@@ -478,11 +478,12 @@ function renderTeamBar() {
     const threads = snap(hostId)?.threads ?? [];
     const chips = team.members.map((m) => {
       const th = threads.find((x) => x.id === m.threadId);
-      const state = th?.needsApproval ? `<span class="orange">${icon('questionmark.bubble.fill', { size: 11 })}</span>`
+      const state = m.paused && !th?.isRunning && !th?.needsApproval ? `<span class="muted">${icon('pause.circle', { size: 11 })}</span>` : th?.needsApproval ? `<span class="orange">${icon('questionmark.bubble.fill', { size: 11 })}</span>`
         : th?.isRunning ? '<span class="spinner"></span>' : th?.isWaiting ? `<span class="muted">${icon('clock', { size: 11 })}</span>` : '';
       const ctx = th?.context?.used ? (th.context.window ? t('context {used} of {window}', { used: shortTokens(th.context.used), window: shortTokens(th.context.window) }) : t('context {used}', { used: shortTokens(th.context.used) })) : '';
       const tip = [
-        `${m.name} · ${th?.needsApproval ? t('waiting for an answer') : th?.isRunning ? t('working') : th?.isWaiting ? t('waiting for a background job') : t('idle')}`,
+        `${m.name} · ${th?.needsApproval ? t('waiting for an answer') : th?.isRunning ? t('working') : th?.isWaiting ? t('waiting for a background job') : m.paused ? t('paused') : t('idle')}`,
+        m.paused ? (th?.isRunning ? t('Paused: it finishes this turn, then the team gives it nothing until you resume it') : t('Paused: the team gives it nothing until you resume it')) : '',
         m.task?.text ? t('Task: {text} ({state})', { text: m.task.text, state: m.task.state }) : '',
         [ctx, th?.sessionTokens ? t('session {tokens} tokens', { tokens: shortTokens(th.sessionTokens) }) : ''].filter(Boolean).join(' · '),
         m.stash ? tn(m.stash, '{n} note from the orchestrator for its next task', '{n} notes from the orchestrator for its next task') : '',
@@ -490,7 +491,7 @@ function renderTeamBar() {
         m.home ? t('Now on a fallback model: it goes back to {account} · {model} as soon as its quota is back', { account: accountOf(hostId, m.home.accountId)?.name ?? '?', model: modelName(accountOf(hostId, m.home.accountId), m.home.model) }) : '',
       ].filter(Boolean).join('\n');
       const prov = accountOf(hostId, m.accountId);
-      return `<button class="team-chip r-${m.role}${m.threadId === summary.id ? ' on' : ''}" data-team-go="${esc(m.threadId)}" title="${esc(tip)}">${icon(ROLE[m.role]?.icon ?? 'person.2', { size: 11 })}<span>${esc(m.name)}</span>${prov ? badge(prov, 12) : ''}${state}</button>`;
+      return `<button class="team-chip r-${m.role}${m.threadId === summary.id ? ' on' : ''}${m.paused ? ' paused' : ''}" data-team-go="${esc(m.threadId)}" title="${esc(tip)}">${icon(ROLE[m.role]?.icon ?? 'person.2', { size: 11 })}<span>${esc(m.name)}</span>${prov ? badge(prov, 12) : ''}${state}</button>`;
     }).join('');
     const total = team.members.reduce((acc, m) => ({ tokens: acc.tokens + (m.today?.tokens ?? 0), cost: acc.cost + (m.today?.cost ?? 0), estimated: acc.estimated || !!m.today?.estimated }), { tokens: 0, cost: 0, estimated: false });
     const spent = total.cost ? t('{amount} today', { amount: `${total.estimated ? '≈ ' : ''}${usd(total.cost)}` }) : total.tokens ? t('{amount} today', { amount: shortTokens(total.tokens) }) : '';
@@ -563,6 +564,7 @@ function teamMenu(anchor) {
     '-',
     { label: t('Edit team…'), action: () => sheets.openTeamEditor(hostId, team.id) },
     { label: t('Go to the orchestrator'), action: () => { const m = team.members.find((x) => x.role === 'orchestrator'); if (m) select(hostId, m.threadId); } },
+    ...(has(hostId, 'teamMemberPause') ? [{ label: t('Paused agents'), submenu: pauseItems(hostId, team) }] : []),
     { label: t('Dissolve the team…'), danger: true, action: async () => {
       const ok = await alertSheet({ title: t('Dissolve the team?'), message: t('The threads are kept as normal threads; the agents stop sending each other messages.'), buttons: [{ label: t('Dissolve'), role: 'destructive' }, { label: t('Cancel'), role: 'cancel' }] });
       if (!ok) return;
@@ -570,6 +572,21 @@ function teamMenu(anchor) {
       if (!r.ok) toast(r.error);
     } },
   ]);
+}
+
+/**
+ * Who works and who rests, to save quota: a paused agent stays in the team but the orchestrator can't give it
+ * anything (what it is doing now, it finishes). Ticked: paused.
+ */
+function pauseItems(hostId, team) {
+  const set = (m, paused) => request(hostId, { updateTeam: { teamId: team.id, changes: { members: [{ threadId: m.threadId, paused }] } } }).then((r) => {
+    if (!r.ok) toast(r.error);
+    else toast(paused ? t('{name} is paused: the orchestrator works with the others', { name: m.name }) : t('{name} is available to the team again', { name: m.name }));
+  });
+  return [
+    { info: t('A paused agent gets nothing from the team and spends no quota; what it is doing now, it finishes. You can still write to it.') },
+    ...team.members.filter((m) => m.role !== 'orchestrator').map((m) => ({ label: m.name, checked: !!m.paused, action: () => set(m, !m.paused) })),
+  ];
 }
 
 function renderTranscript() {

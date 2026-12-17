@@ -4,6 +4,16 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Added
+
+- **One agent of a team can be paused, to save quota, without taking it out of the team.** From the team menu on the
+  computer, or by swiping the agent in the iPhone's team sheet. The orchestrator can't give it anything (Relevo turns
+  the order down and names who is available), and it starts no turn of its own; a turn it is in goes on to its end.
+  The orchestrator sees who is paused and how many are available, and hears at once when you resume the only one it
+  had. Hosts that offer it say so with the new capability `teamMemberPause`.
+
 ## 0.7.111 — 2026-12-17
 
 ### Added
