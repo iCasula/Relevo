@@ -1,7 +1,8 @@
 #!/bin/sh
 # The Relevo desktop app on a Mac, alone: a window to manage the agents of Relevo hosts on other machines (your
-# Windows PC, a server…), the same window as on Windows. No agents run on the Mac through it; the native Relevo
-# app keeps doing that, and can be paired in this window too (its Ajustes › iPhone link).
+# Windows PC, a server…), the same window as on Windows. No agents run on the Mac through it: install-mac.sh
+# installs a host for that, paired in this window like any other (the link `relevo-host pair` prints), and the native
+# Relevo app can be paired too (its Ajustes › iPhone link).
 #
 #   Host/deploy/install-mac-desktop.sh
 #

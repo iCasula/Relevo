@@ -1,7 +1,7 @@
 #!/usr/bin/env node
 // Relevo host: runs agents on a headless machine (e.g. a Linux mini PC) and serves them to Relevo Companion
 // on the iPhone, next to the Mac app. Usage:
-//   relevo-host.mjs [serve]   start serving (systemd runs this on Linux, a scheduled task on Windows)
+//   relevo-host.mjs [serve]   start serving (systemd runs this on Linux, a scheduled task on Windows, launchd on a Mac)
 //   relevo-host.mjs pair      print the pairing link for the iPhone
 //   relevo-host.mjs login [claude|codex|<subscription name>]   sign in for this host (interactive; Codex uses a device code)
 //   relevo-host.mjs status    login, limits and models of each agent, without calling a model
@@ -28,7 +28,7 @@
 //   RELEVO_MIN_FREE_GB_DATA / RELEVO_MIN_FREE_GB_PROJECTS   refuse to start a turn below this (default 1 / 2)
 //   RELEVO_FAKE_AGENT=1  echo agent for tests (no Claude calls)
 //   RELEVO_REPO        GitHub repository updates come from (default iCasula/Relevo)
-//   RELEVO_UI_PORT     serve the desktop app on 127.0.0.1:<port> (the Windows installer sets 47821; off by default)
+//   RELEVO_UI_PORT     serve the desktop app on 127.0.0.1:<port> (the Windows and macOS installers set 47821; off by default)
 //   RELEVO_SUPERVISE   1: `serve` restarts its worker when it exits or after an update, logging to
 //                      <data>/logs/host.log (default on Windows, where no systemd does it)
 
@@ -314,7 +314,7 @@ switch (command) {
   case 'logs': {
     const file = path.join(cfg.dataDir, 'logs', 'host.log');
     let text = '';
-    try { text = fs.readFileSync(file, 'utf8'); } catch { console.error(`No log yet at ${file}${isWindows ? '' : ' (under systemd: journalctl --user -u relevo-host)'}`); process.exit(1); }
+    try { text = fs.readFileSync(file, 'utf8'); } catch { console.error(`No log yet at ${file}${process.platform === 'linux' ? ' (under systemd: journalctl --user -u relevo-host)' : ''}`); process.exit(1); }
     console.log(text.trimEnd().split('\n').slice(-Number(process.argv[3] ?? 50)).join('\n'));
     break;
   }

@@ -133,9 +133,14 @@ Then on the server: `relevo-host login claude` (and `codex`, `grok`… for each 
 
 ### macOS
 
-- **Relevo for Mac**, the native app that runs agents on your Mac: `./scripts/build-app.sh` (macOS 15 or later,
-  Xcode).
-- **Relevo Hosts**, a menu-bar app to manage hosts on other machines: `Host/deploy/install-mac-desktop.sh`.
+From a copy of this repository, with Node 22 or newer:
+
+- **The host**, to run agents on your Mac as on Windows and Linux: `Host/deploy/install-mac.sh`. It installs it as a
+  service that starts when you sign in.
+- **Relevo Hosts**, a menu-bar app to manage this Mac's host and those on other machines:
+  `Host/deploy/install-mac-desktop.sh`.
+- **Relevo for Mac**, the native app, which runs agents on its own, without the host: `./scripts/build-app.sh`
+  (macOS 15 or later, Xcode).
 
 ### iPhone
 
@@ -150,8 +155,8 @@ often (more than 120 [releases](https://github.com/iCasula/Relevo/releases) sinc
 the [changelog](CHANGELOG.md)), and installed hosts update themselves from signed releases. Every push runs
 the host's tests on Node 22 and 24 and builds the macOS apps.
 
-The host and the desktop app install on Windows and Linux from a release. The iPhone app and the native Mac
-apps are not packaged yet: you build them from source.
+The host and the desktop app install on Windows and Linux from a release, and on a Mac with a script from a copy of
+the repository. The iPhone app and the native Mac apps are not packaged yet: you build them from source.
 
 Bug reports, ideas and pull requests are welcome: see [Getting help](SUPPORT.md) and
 [Contributing](CONTRIBUTING.md).

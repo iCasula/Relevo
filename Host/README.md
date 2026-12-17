@@ -114,7 +114,8 @@ in the pairing link, which also works through a VPN).
 ## Requirements
 
 Node 22 or newer (20 on Windows), the `claude` and/or `codex` CLIs, and on Linux a user with systemd lingering
-(`loginctl show-user $USER -p Linger`) so the service runs without a login. No `npm install`: the program is a
+(`loginctl show-user $USER -p Linger`) so the service runs without a login. On a Mac, see
+[below](#install-or-update-macos). No `npm install`: the program is a
 few files with no dependencies.
 
 ## Install or update (Linux)
@@ -176,6 +177,32 @@ powershell -ExecutionPolicy Bypass -File Host\deploy\install-windows.ps1 [-Proje
 Then, in a new terminal: `relevo-host login claude`, `relevo-host login codex`, `relevo-host pair`,
 `relevo-host status`, `relevo-host update`, `relevo-host logs`, as on Linux.
 
+## Install or update (macOS)
+
+From your own session on the Mac, in a copy of this repository (or the `Relevo-Host-<version>.zip` of a
+[release](https://github.com/iCasula/Relevo/releases/latest)):
+
+```sh
+Host/deploy/install-mac.sh [--projects ~/Projects] [--base ~/.relevo/host] [--name <name>] [--port 47820]
+```
+
+- The same `app`, `data` and `host.env` as on Linux, in `~/.relevo/host`, and `relevo-host` in `~/.local/bin` for
+  the commands. It needs no administrator rights.
+- A LaunchAgent, `app.relevo.host`, starts it when you sign in, as you and hidden, and starts it again if it stops.
+  It can't run before you sign in: the agents need your session (Claude Code keeps its sign-in in your login keychain).
+  `serve` supervises its own worker, as on Windows, and writes `<base>/data/logs/host.log`.
+- The service takes the PATH of the terminal you run the script from, so the agents find Homebrew, Xcode and the
+  rest of your tools. Run it again after moving Node or changing that PATH; it keeps `host.env` and restarts the
+  service, so not while agents are working. To update, `relevo-host update` waits for them.
+- The native Mac app uses the same port (47820) when it's paired with an iPhone: quit it, or choose another port.
+- macOS asks before «node» reads projects in Documents, Desktop, Downloads or an external disk, and, with the
+  firewall on, before it accepts the iPhone's connections. Say yes to both.
+- The Mac must be awake for the agents to work and for the iPhone to reach it.
+- `Host/deploy/install-mac.sh --uninstall` removes the service and the command; the data stays.
+
+Then `relevo-host login claude`, `relevo-host login codex`, `relevo-host login antigravity`, `relevo-host pair` and
+the rest, as on Linux. To see it in Relevo Hosts, paste there the link `relevo-host pair` prints.
+
 After a login the running service checks the accounts again, so the iPhone shows the session straight away
 (it also does when the iPhone connects, for any account signed out or not checked in the last two minutes).
 `login` and `update` reach the service through files in `<data>/control`, which it checks every 2 s, so they
@@ -183,7 +210,7 @@ work the same with systemd and on Windows.
 
 ## Desktop app
 
-With `RELEVO_UI_PORT` set (the Windows installer sets 47821), the service also serves a desktop app: every
+With `RELEVO_UI_PORT` set (the Windows and macOS installers set 47821), the service also serves a desktop app: every
 paired host in one window — this PC, the Mac, a mini PC — with their projects and threads, the conversation
 (Markdown, tools, permission requests and the agents' questions), the composer (subscription and model,
 reasoning, permission mode, what to do when the quota runs out, queue, stop and "send now"), relays, Relevo's

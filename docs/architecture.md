@@ -31,7 +31,7 @@ flowchart LR
 
 | Piece | Where | What it is |
 |---|---|---|
-| **Relevo host** | [`Host/`](../Host/README.md) | A Node program with no dependencies. Runs the agents, keeps threads and teams, enforces the guard, reads limits, and serves clients. Runs as a service on Windows and Linux. |
+| **Relevo host** | [`Host/`](../Host/README.md) | A Node program with no dependencies. Runs the agents, keeps threads and teams, enforces the guard, reads limits, and serves clients. Runs as a service on Windows, Linux and macOS. |
 | **Desktop app** | `Host/ui/` | Plain HTML, CSS and JavaScript modules served by the host on `127.0.0.1`. One window drives every paired host. |
 | **Relevo Hosts** | `Sources/RelevoHosts/` | A native macOS menu-bar shell around the desktop app, to manage hosts on other machines from a Mac. |
 | **Relevo for Mac** | [`Sources/Relevo/`](mac-app.md) | The native macOS app (SwiftUI). It runs agents on the Mac itself and serves the iPhone with the same protocol. |
