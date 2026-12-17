@@ -98,6 +98,8 @@ final class ThreadRuntime {
     @ObservationIgnored private var turnBefore: String?
     /// Between dispatching a turn and handing the message to the agent (while the "before" snapshot is taken).
     @ObservationIgnored private var awaitingDispatch = false
+    /// Denied steps you allowed in that moment: the agent gets them after the message, and runs them after its turn.
+    @ObservationIgnored private var allowedMeanwhile: [() -> Void] = []
     @ObservationIgnored private var pendingAfter: Task<String?, Never>?
     /// Told to the agent with the next message (e.g. that files were restored).
     @ObservationIgnored private var pendingAgentNote: String?
@@ -395,6 +397,9 @@ final class ThreadRuntime {
                 guard self.isRunning, !self.stoppedByUser else { return }
                 self.turnBefore = before
                 s.send(text)
+                let allowed = self.allowedMeanwhile
+                self.allowedMeanwhile = []
+                allowed.forEach { $0() }
             }
         } catch {
             isRunning = false
@@ -455,6 +460,7 @@ final class ThreadRuntime {
         // Still taking the "before" snapshot: the agent hasn't got the message, so there is nothing to interrupt.
         if awaitingDispatch && isRunning {
             awaitingDispatch = false
+            allowedMeanwhile = []
             endStoppedTurn(source: source, closingSession: false)
             return
         }
@@ -508,13 +514,10 @@ final class ThreadRuntime {
         let key = String(itemId.dropFirst(2))
         thread.items[idx].resolution = option.label
         record(ref: "a:" + key, kind: "approval", title: "", status: option.label, accountId: thread.items[idx].accountId)
-        if resumingApprovals.remove(key) != nil, option.isAllow {
-            isRunning = true
-            statusLine = String(localized: "Retrying with permission…")
-            turnStartIndex = thread.items.count
-            turnFailed = false
-        }
-        approvals.removeValue(forKey: key)?(option.id)
+        // A step allowed after its turn ended: the agent says when it starts (`turnStarted`), now or after the turn running.
+        let resumes = resumingApprovals.remove(key) != nil && option.isAllow
+        guard let respond = approvals.removeValue(forKey: key) else { return }
+        if resumes, awaitingDispatch { allowedMeanwhile.append { respond(option.id) } } else { respond(option.id) }
     }
 
     /// Answers the agent's questions (question → chosen option(s) or free text).
@@ -546,6 +549,7 @@ final class ThreadRuntime {
             if let idx = thread.items.lastIndex(where: { $0.id == "a:" + key }) { thread.items[idx].resolution = String(localized: "Canceled") }
         }
         approvals.removeAll()
+        allowedMeanwhile = []
     }
 
     // MARK: - Agent events
