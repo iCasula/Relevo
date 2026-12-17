@@ -322,7 +322,7 @@ export class CodexSession extends EventEmitter {
         if (!total) break;
         if (!this.baseline) this.baseline = last ? sub(total, last) : total;
         this.latestTotal = total;
-        if (last) this.emit('context', (last.inputTokens ?? 0) + (last.outputTokens ?? 0), p.tokenUsage.modelContextWindow ?? null);
+        if (last) this.emit('context', (last.inputTokens ?? 0) + (last.outputTokens ?? 0), p.tokenUsage.modelContextWindow ?? null, true, last.cachedInputTokens ?? null);
         break;
       }
       case 'error':

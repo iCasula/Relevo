@@ -2126,10 +2126,10 @@ export class Host {
       // up to say what came of it, and that has to be said (and reach its team) on the model that did it.
       if (!list.length && r.pendingSwitch && !r.isRunning) this._switchWhenIdle(t, SWITCH_AFTER_JOB);
     });
-    s.on('context', (used, window, call = true) => {
+    s.on('context', (used, window, call = true, cached = null) => {
       r.context = { used, window: this._contextWindow(account, window) };
-      // What a model call processed is what it cost: a team member's task adds it up.
-      if (call && t.team) { try { this.teams.onModelCall(t, used); } catch (e) { this.log(i18n.t('team: {error}', { error: e.message })); } }
+      // What a model call processed is what it cost, its part read from cache apart: a team member's task adds it up.
+      if (call && t.team) { try { this.teams.onModelCall(t, used, cached); } catch (e) { this.log(i18n.t('team: {error}', { error: e.message })); } }
     });
     s.on('compacted', (c) => { if (r.compacting) { r.compacting.ok = c?.ok !== false; r.compacting.asText = !!c?.asText; } });
     // It compacted by itself in the middle of its work: a team member's task counts it.
@@ -3023,7 +3023,7 @@ export class Host {
         leadForcePush: x.leadForcePush === true || undefined,
         asks: this.teams.openAsks(x).length ? this.teams.openAsks(x).map((q) => ({ id: q.id, text: q.text, by: q.by, at: q.at })) : undefined,
         heldList: this.teams.heldList(x), pausedBy: x.pausedBy ?? undefined, workDirs: x.workDirs ?? [],
-        members: x.members.map((m) => { const t = this.threads.get(m.threadId); return clean({ threadId: m.threadId, role: m.role, name: m.name, notes: m.notes, accountId: t?.accountId, model: t?.model ?? 'default', effort: (m.taskEffort ? m.taskEffort.base : t?.effort) ?? undefined, taskEffort: m.taskEffort?.effort ?? undefined, daybreak: t?.daybreak || undefined, task: m.task ?? undefined, stash: m.stash?.length || undefined, fallback: t ? fallbackOf(t.limitPlan) : undefined, home: t?.home && this.accountsById.has(t.home.accountId) ? { accountId: t.home.accountId, model: t.home.model || 'default' } : undefined, today: t ? this._spendToday(t) : undefined }); }) })),
+        members: x.members.map((m) => { const t = this.threads.get(m.threadId); return clean({ threadId: m.threadId, role: m.role, name: m.name, notes: m.notes, accountId: t?.accountId, model: t?.model ?? 'default', effort: (m.taskEffort ? m.taskEffort.base : t?.effort) ?? undefined, taskEffort: m.taskEffort?.effort ?? undefined, daybreak: t?.daybreak || undefined, task: m.task ?? undefined, stash: m.stash?.length || undefined, fallback: t ? fallbackOf(t.limitPlan) : undefined, home: t?.home && this.accountsById.has(t.home.accountId) ? { accountId: t.home.accountId, model: t.home.model || 'default' } : undefined, today: this.teams.todayOf(m) }); }) })),
       hostSettings: { ...settings, limitPlanSummary: this._planSummary(settings.limitPlan), accounts: this._accountDefs() },
       hostPush: { configured: !!this._apnsConfig(), teamId: this.state.push?.apns?.teamId ?? null, keyId: this.state.push?.apns?.keyId ?? null,
         devices: Object.entries(this.state.push?.devices ?? {}).map(([id, d]) => { const la = this.state.push?.activities?.[id]; return { id, name: d.name, environment: d.environment, at: d.at, liveActivity: !!(la?.activityToken || la?.pushToStartToken) }; }) },
@@ -3035,22 +3035,24 @@ export class Host {
     };
   }
 
-  /** Tokens and cost of a thread's turns since midnight (host time), remembered until it changes. */
+  /** Tokens (and how many of them came from the prompt cache) and cost of a thread's turns since midnight (host time), remembered until it changes. */
   _spendToday(t) {
     const midnight = new Date(); midnight.setHours(0, 0, 0, 0);
     const since = midnight.getTime() / 1000;
     const key = `${since}|${t.items.length}|${t.items[t.items.length - 1]?.usage?.tokens ?? 0}`;
     if (t._spend?.key === key) return t._spend.value;
-    let tokens = 0, cost = 0, estimated = false;
+    let tokens = 0, cached = 0, cost = 0, estimated = false;
     for (let i = t.items.length - 1; i >= 0; i--) {
       const it = t.items[i];
       if ((it.date ?? 0) < since) break;
       if (!it.usage) continue;
       tokens += it.usage.tokens ?? 0;
+      // A turn that doesn't say its cached part leaves the day's unknown, rather than short.
+      cached = it.usage.tokens && it.usage.cacheShare == null ? null : cached == null ? null : cached + (it.usage.tokens ?? 0) * (it.usage.cacheShare ?? 0);
       cost += it.usage.cost ?? 0;
       if (it.usage.costEstimated) estimated = true;
     }
-    const value = tokens ? { tokens, cost: Math.round(cost * 1000) / 1000, estimated } : undefined;
+    const value = tokens ? clean({ tokens, cached: cached == null ? undefined : Math.round(cached), cost: Math.round(cost * 1000) / 1000, estimated }) : undefined;
     Object.defineProperty(t, '_spend', { value: { key, value }, writable: true, configurable: true, enumerable: false });
     return value;
   }

@@ -102,7 +102,9 @@ A team works until its goal is met, you pause it, or its budget runs out. Along 
 - adds up what each task's model calls processed: the orchestrator hears of a task past 5 M tokens (10 M for an
   executor's), to check whether it moves on and leave it alone if it does, or as soon as its agent compacts its
   context by itself twice in it, to have it read less and split the task only if it is stuck (and each time either
-  doubles); a report says what its task cost;
+  doubles); a report says what its task cost. Each figure comes with the part read from the prompt cache apart
+  (most of it, and it counts far less against a subscription), or alone where an agent doesn't say it. The
+  orchestrator's own calls count too, in each member's figure for the day: in the day's summary and on its chip;
 - tells the orchestrator, with the command, when a member has been 10 minutes in one command that neither ends
   nor says anything (a search over a whole disk, a wait for a process that never ends), once per command, so it
   stops it or lets a long build go on (`RELEVO_TOOL_STALL`, in seconds; 0 turns it off). An Antigravity member's

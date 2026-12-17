@@ -1444,10 +1444,10 @@ export function openHeldMessages(hostId, teamId) {
 
 // MARK: - Team memory (milestones, decisions, research)
 
-/** Tokens and cost, short: "120k tokens · $0,40". */
+/** Tokens, the part of them read from cache, and cost, short: "120k tokens · 91 % cached · $0,40". */
 export function spendText(sp) {
   if (!sp?.tokens) return '';
-  return `${shortTokens(sp.tokens)} tokens${sp.cost ? ` · ${sp.estimated ? '≈ ' : ''}${usd(sp.cost)}` : ''}`;
+  return `${shortTokens(sp.tokens)} tokens${sp.cached ? ` · ${t('{percent} cached', { percent: pct(sp.cached / sp.tokens * 100) })}` : ''}${sp.cost ? ` · ${sp.estimated ? '≈ ' : ''}${usd(sp.cost)}` : ''}`;
 }
 
 /**

@@ -66,6 +66,11 @@ export const TASK_SPEND_WARN_EXECUTOR = 10_000_000;
 export const TASK_COMPACT_WARN = 2;
 /** Tokens, said short for the team: «850 k», «1,5 M». */
 export const tokensShort = (n) => (n >= 1e6 ? `${(n / 1e6).toFixed(1).replace('.', ',')} M` : `${Math.round(n / 1000)} k`);
+/**
+ * What some model calls came to, for the team: the total with its part read from the prompt cache apart, since a
+ * subscription counts that part for far less. Only the total where an agent didn't say how much it read from there.
+ */
+export const spendShort = ({ tokens, cached, calls }) => `${tokensShort(tokens)} tokens en ${calls} llamada${calls === 1 ? '' : 's'} al modelo${cached == null ? '' : `: ${tokensShort(cached)} leídos de caché y ${tokensShort(Math.max(0, tokens - cached))} nuevos`}`;
 /** The task a branch or worktree folder is for: t12-audio, relevo/T12, tarea-12_x → 12. */
 /**
  * Branches kept as a record (a delivery, a backup): they are never the team's to tidy, whatever number they carry.
@@ -437,6 +442,13 @@ export function fallbackOf(plan) {
   if (plan.mode === 'smart') return 'auto';
   const t = plan.mode === 'chain' && plan.targets?.[0];
   return t ? `${t.accountId}|${t.model || 'default'}${t.effort ? `|${t.effort}` : ''}` : '';
+}
+
+/** One model call added to a running figure; its cached part stays unknown once a call didn't say it. */
+function addCall(sum, used, cached) {
+  sum.tokens += used;
+  sum.calls++;
+  if (cached == null || sum.cached == null) delete sum.cached; else sum.cached += cached;
 }
 
 /** Instructions as stored: trimmed, at most 2000 characters, or undefined. */
@@ -1535,25 +1547,32 @@ export class Teams {
    * executor), and each time that doubles, the orchestrator is told while it still runs. It is told to check whether
    * the task moves on, not to cut it: asked to cut, it stopped a task whose code was done at its last build, and a
    * fresh session would have had to read it all again. Its report says what it cost.
+   *
+   * `cached`: the part of it read from the prompt cache (null: the agent doesn't say). The orchestrator has no task:
+   * its calls, like every member's, add up in the day's figure (todayOf), and nobody is warned about them.
    */
-  onModelCall(thread, used) {
+  onModelCall(thread, used, cached = null) {
     const team = this.of(thread);
     const member = this.memberOf(thread);
-    if (!team || !member || member.role === 'orchestrator' || member.taskId == null || !(used > 0)) return;
+    if (!team || !member || !(used > 0)) return;
+    const fromCache = cached == null ? null : Math.min(used, Math.max(0, cached));
+    const day = new Date().toDateString();
+    if (member.daySpend?.day !== day) member.daySpend = { day, tokens: 0, cached: 0, calls: 0 };
+    addCall(member.daySpend, used, fromCache);
+    if (member.role === 'orchestrator' || member.taskId == null) return;
     const spend = this._spend(member);
-    spend.tokens += used;
-    spend.calls++;
+    addCall(spend, used, fromCache);
     if (spend.tokens < spend.warnAt) return;
     while (spend.warnAt <= spend.tokens) spend.warnAt *= 2;
     const lead = team.members.find((m) => m.role === 'orchestrator');
     if (!lead || team.status !== 'active') return;
     this.host.log?.(i18n.t('team: task T{id} of {name} is at {tokens} tokens', { id: spend.task, name: member.name, tokens: tokensShort(spend.tokens) }));
-    this._deliver(team, lead, `Relevo: la tarea T${spend.task} de ${member.name} va por ${tokensShort(spend.tokens)} tokens en ${spend.calls} llamadas al modelo (unos ${tokensShort(spend.tokens / spend.calls)} por llamada: cada paso relee toda su sesión). Es un dato, no una orden de cerrarla: mira si avanza (commits nuevos, otro paso, un error distinto del anterior). Si avanza, déjala seguir sin decirle nada; partirla a medias obliga a otra sesión a releerlo todo. Solo si repite el mismo fallo o da vueltas, dile con <relevo:urgente para="${member.name}"> que pare, deje escrito lo que tiene y te informe.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
+    this._deliver(team, lead, `Relevo: la tarea T${spend.task} de ${member.name} va por ${spendShort(spend)} (unos ${tokensShort(spend.tokens / spend.calls)} por llamada: cada paso relee toda su sesión). Es un dato, no una orden de cerrarla: mira si avanza (commits nuevos, otro paso, un error distinto del anterior). Si avanza, déjala seguir sin decirle nada; partirla a medias obliga a otra sesión a releerlo todo. Solo si repite el mismo fallo o da vueltas, dile con <relevo:urgente para="${member.name}"> que pare, deje escrito lo que tiene y te informe.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
   }
 
   /** What the member's current task has cost so far; a new task starts from zero. */
   _spend(member) {
-    if (member.spend?.task !== member.taskId) member.spend = { task: member.taskId, tokens: 0, calls: 0, warnAt: member.role === 'executor' ? TASK_SPEND_WARN_EXECUTOR : TASK_SPEND_WARN };
+    if (member.spend?.task !== member.taskId) member.spend = { task: member.taskId, tokens: 0, cached: 0, calls: 0, warnAt: member.role === 'executor' ? TASK_SPEND_WARN_EXECUTOR : TASK_SPEND_WARN };
     member.spend.compactions ??= 0;
     member.spend.compactWarnAt ??= TASK_COMPACT_WARN;
     return member.spend;
@@ -1575,7 +1594,7 @@ export class Teams {
     const lead = team.members.find((m) => m.role === 'orchestrator');
     if (!lead || team.status !== 'active') return;
     this.host.log?.(i18n.t('team: {name} has compacted its context {n} times in task T{id}', { name: member.name, n: spend.compactions, id: spend.task }));
-    const cost = spend.calls ? ` (va por ${tokensShort(spend.tokens)} tokens en ${spend.calls} llamadas al modelo)` : '';
+    const cost = spend.calls ? ` (va por ${spendShort(spend)})` : '';
     this._deliver(team, lead, `Relevo: ${member.name} ha compactado su contexto ${spend.compactions} veces en la tarea T${spend.task}${cost}. Suele ser que lee ficheros o logs enteros y llena su sesión en pocos pasos, y cada compactación le hace perder detalle y volver a leer. Si no está a punto de acabar, dile con <relevo:urgente para="${member.name}"> que lea solo por rangos y resúmenes, y que siga. Solo si no avanza, que pare, deje escrito lo que tiene y te informe, y reparte lo que falte en tareas más pequeñas, cada una en sesión limpia.`, { name: 'Relevo', role: 'relevo', label: 'vigilante' });
   }
 
@@ -1657,7 +1676,7 @@ export class Teams {
     if (tid && (state === 'hecho' || state === 'bloqueado')) this._restoreEffort(team, member, tid);
     // What the task cost, so the orchestrator sizes the next ones: every step rereads the whole session.
     const spend = tid && member.spend?.task === tid && member.spend.calls ? member.spend : null;
-    const cost = spend ? `${tokensShort(spend.tokens)} tokens en ${spend.calls} llamada${spend.calls === 1 ? '' : 's'} al modelo` : '';
+    const cost = spend ? spendShort(spend) : '';
     if (tid && taskState === 'hecha') report.push(`(Tarea T${tid}: hecha, a la espera de que la compruebes y la cierres con <relevo:cerrar tarea="${tid}">.${cost ? ` Ha costado ${cost}.` : ''})`);
     else if (cost) report.push(`(Tarea T${tid}: ${taskState === 'verificada' ? 'ha costado' : 'lleva'} ${cost}.)`);
     if (member.role === 'researcher' && body.trim()) {
@@ -2297,12 +2316,23 @@ export class Teams {
     return f;
   }
 
+  /**
+   * A member's spend since midnight: what its turns came to, or its model calls added up when they come to more (a
+   * turn that was stopped never says its total). With the part read from the prompt cache, where it's known.
+   */
+  todayOf(member, at = new Date()) {
+    const t = this.host.threads.get(member.threadId);
+    const turns = t ? this.host._spendToday(t) : undefined;
+    const calls = member.daySpend?.day === at.toDateString() ? member.daySpend : null;
+    if (!calls || calls.tokens < (turns?.tokens ?? 0)) return turns;
+    return clean({ cost: 0, estimated: false, ...turns, tokens: calls.tokens, cached: calls.cached, calls: calls.calls });
+  }
+
   /** Today's spend of the whole team (tokens and cost of every member's turns since midnight). */
   spendToday(team) {
     let tokens = 0, cost = 0;
     for (const m of team.members) {
-      const t = this.host.threads.get(m.threadId);
-      const sp = t && this.host._spendToday(t);
+      const sp = this.todayOf(m);
       tokens += sp?.tokens ?? 0;
       cost += sp?.cost ?? 0;
     }
@@ -2365,7 +2395,16 @@ export class Teams {
     if (ds.length) lines.push(i18n.t('New decisions: {list}', { list: ds.map((d) => `#${d.id} ${clip(d.text, 120)}`).join('; ') }));
     const fs = (team.findings ?? []).filter((f) => today(f.at));
     if (fs.length) lines.push(i18n.t('Researched: {list}', { list: fs.map((f) => clip(f.topic, 80)).join('; ') }));
-    const spend = team.members.map((m) => { const t = h.threads.get(m.threadId); const sp = t && h._spendToday(t); return sp?.tokens ? `${m.name} ${Math.round(sp.tokens / 1000)}k tokens${sp.cost ? ` (${sp.estimated ? '≈ ' : ''}${sp.cost.toFixed(2)} USD)` : ''}` : null; }).filter(Boolean);
+    const spend = team.members.map((m) => {
+      const sp = this.todayOf(m, at);
+      if (!sp?.tokens) return null;
+      const bits = [
+        sp.cached != null ? i18n.t('{n}k of them from cache', { n: Math.round(sp.cached / 1000) }) : null,
+        sp.calls ? i18n.tn(sp.calls, '{n} model call', '{n} model calls') : null,
+        sp.cost ? `${sp.estimated ? '≈ ' : ''}${sp.cost.toFixed(2)} USD` : null,
+      ].filter(Boolean);
+      return `${m.name} ${Math.round(sp.tokens / 1000)}k tokens${bits.length ? ` (${bits.join(', ')})` : ''}`;
+    }).filter(Boolean);
     if (spend.length) lines.push(i18n.t('Spend: {list}', { list: spend.join(' · ') }));
     const tasks = team.members.filter((m) => m.role !== 'orchestrator' && m.task?.text).map((m) => `${m.name}: ${clip(m.task.text, 90)} (${stateShown(MEMBER_STATE, 'member', m.task.state)})`);
     if (tasks.length) lines.push(i18n.t('In progress: {list}', { list: tasks.join(' · ') }));

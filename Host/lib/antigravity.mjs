@@ -418,8 +418,9 @@ export class AntigravitySession extends EventEmitter {
       if (state === 'DONE' && s.usage && own) {
         const used = processedTokens(s.usage);
         this.calls ??= { count: 0, tokens: 0, cache: 0 };
-        this.calls.count++; this.calls.tokens += used; this.calls.cache += s.usage.cache_read_tokens ?? 0;
-        if (used > 0) this.emit('context', used, null);
+        const cached = s.usage.cache_read_tokens ?? 0;
+        this.calls.count++; this.calls.tokens += used; this.calls.cache += cached;
+        if (used > 0) this.emit('context', used, null, true, cached);
       }
     } else if (s.step_type === 'checkpoint') {
       // agy compacted the conversation (its /compact, or by itself past AGY_COMPACT_AT): the size it had is gone,

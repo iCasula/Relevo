@@ -4,6 +4,22 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Changed
+
+- **A team's task says how much of what it cost was read from cache.** The report of a task and the warnings about a
+  long one gave a single figure, of which nine tenths can be cached tokens that count far less against a
+  subscription. Now the two parts are told apart.
+- **The orchestrator's own model calls count in the team's spend.** Each member's figure for the day adds up its
+  calls, turns that were stopped included, with the cached part; it shows on the agent's chip and in the day's
+  summary.
+
+### Fixed
+
+- **Usage no longer overstates the cache of agents that speak ACP** (Gemini CLI, Grok Build and others): the cached
+  share was worked out over the input and then applied to the whole turn.
+
 ## 0.7.110 — 2026-12-17
 
 ### Fixed

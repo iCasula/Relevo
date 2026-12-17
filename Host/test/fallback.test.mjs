@@ -214,7 +214,7 @@ test("the day's summary: milestones, decisions, research and spend, without an A
     milestones: [{ id: 1, text: 'Arranca', done: true, doneAt: today }, { id: 2, text: 'Menú visible', done: false }],
     decisions: [{ id: 1, text: 'SQLite como referencia', at: today }], findings: [{ id: 1, topic: 'FTS en SQLite', at: today }],
   };
-  const text = Teams.prototype.dailySummary.call({ host }, team);
+  const text = Object.assign(Object.create(Teams.prototype), { host }).dailySummary(team);
   assert.match(text, /Hitos: 1\/2 · hoy: #1 Arranca · ahora: Menú visible/);
   assert.match(text, /Decisiones nuevas: #1 SQLite/);
   assert.match(text, /Investigado: FTS en SQLite/);

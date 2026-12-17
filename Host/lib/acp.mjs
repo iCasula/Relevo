@@ -286,7 +286,9 @@ export class ACPSession extends EventEmitter {
       const u = result?.usage;
       if (u) {
         const tokens = u.totalTokens ?? ((u.inputTokens ?? 0) + (u.outputTokens ?? 0) + (u.thoughtTokens ?? 0));
-        if (tokens) this.emit('tokens', { tokens, cacheShare: u.inputTokens ? (u.cachedReadTokens ?? 0) / u.inputTokens : null, cost: null });
+        // The share is of the turn's total, which it's multiplied by later (usage.mjs), not of its input: over the
+        // input it came out too high, and past 1 with an agent whose input leaves the cached part out.
+        if (tokens) this.emit('tokens', { tokens, cacheShare: u.cachedReadTokens == null ? null : Math.min(1, Math.max(0, u.cachedReadTokens / tokens)), cost: null });
       }
       if (result?.stopReason === 'refusal') this.emit('notice', t('{agent} refused the request', { agent: this.agentName }));
       if (result?.stopReason === 'max_tokens') this.emit('notice', t('The token maximum was reached'));
