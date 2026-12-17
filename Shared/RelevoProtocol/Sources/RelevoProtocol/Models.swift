@@ -106,6 +106,25 @@ public struct RemoteAccount: Codable, Hashable, Identifiable, Sendable {
     }
 }
 
+extension RemoteAccount {
+    /// A model that doesn't decode (one without an id) is left out; the account and the others stay.
+    public init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        id = try c.decode(UUID.self, forKey: .id)
+        kind = try c.decode(String.self, forKey: .kind)
+        name = try c.decode(String.self, forKey: .name)
+        agentName = try c.decode(String.self, forKey: .agentName)
+        symbol = try c.decode(String.self, forKey: .symbol)
+        tint = try c.decode(String.self, forKey: .tint)
+        usesAPIKey = try c.decode(Bool.self, forKey: .usesAPIKey)
+        status = try c.decodeIfPresent(RemoteStatus.self, forKey: .status)
+        models = try c.decodeReadable([RemoteModel].self, forKey: .models)
+        defaultModel = try c.decode(String.self, forKey: .defaultModel)
+        refreshing = try c.decode(Bool.self, forKey: .refreshing)
+        hidden = try c.decodeIfPresent(Bool.self, forKey: .hidden)
+    }
+}
+
 public struct RemoteProject: Codable, Hashable, Identifiable, Sendable {
     public var id: UUID
     public var name: String
@@ -392,13 +411,14 @@ public struct RemoteSnapshot: Codable, Hashable, Sendable {
 }
 
 extension RemoteSnapshot {
-    /// Teams are extra: if they don't decode (a newer host), the rest of the snapshot still does.
+    /// Teams are extra: if they don't decode (a newer host), the rest of the snapshot still does. And one account,
+    /// project or thread that doesn't decode is left out instead of taking the whole snapshot with it.
     public init(from decoder: Decoder) throws {
         let c = try decoder.container(keyedBy: CodingKeys.self)
         macName = try c.decode(String.self, forKey: .macName)
-        accounts = try c.decode([RemoteAccount].self, forKey: .accounts)
-        projects = try c.decode([RemoteProject].self, forKey: .projects)
-        threads = try c.decode([RemoteThreadSummary].self, forKey: .threads)
+        accounts = try c.decodeReadable([RemoteAccount].self, forKey: .accounts)
+        projects = try c.decodeReadable([RemoteProject].self, forKey: .projects)
+        threads = try c.decodeReadable([RemoteThreadSummary].self, forKey: .threads)
         autoRelay = try c.decode(Bool.self, forKey: .autoRelay)
         pushReady = try c.decodeIfPresent(Bool.self, forKey: .pushReady)
         hostTeams = try? c.decodeIfPresent([RemoteTeam].self, forKey: .hostTeams)

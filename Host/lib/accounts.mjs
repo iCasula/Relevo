@@ -74,6 +74,17 @@ export function isSubscription(account) {
 const GEMINI_MODELS = ['high', 'medium', 'low'].map((e) => ({ id: `gemini-3.8-flash-${e}`, name: `Gemini 3.8 Flash (${e[0].toUpperCase()}${e.slice(1)})`, efforts: ['low', 'medium', 'high'] }));
 
 /**
+ * A subscription's own models as the apps need them: `{ id, name }`. A bare name is taken as its id, and an entry
+ * without an id is left out (the iPhone can't read a model without one).
+ */
+export function modelList(list) {
+  return (Array.isArray(list) ? list : [])
+    .map((m) => (typeof m === 'string' ? { id: m.trim() } : m))
+    .filter((m) => m && typeof m.id === 'string' && m.id)
+    .map((m) => ({ ...m, name: m.name || m.id }));
+}
+
+/**
  * A runtime account from its stored definition: identity, how to launch it (binary, arguments,
  * environment with its own sign-in folder) and how to probe it.
  * def: { id, type, name, preset?, home?, apiKey?, baseURL?, models?, main?, fast?, command?, args? }
@@ -129,7 +140,8 @@ export function buildAccount(def, { bins, agentEnv, dataDir }) {
     case 'api': {
       if (def.preset && !API_PRESETS[def.preset]) return null; // a provider Relevo no longer offers
       const p = API_PRESETS[def.preset] ?? API_PRESETS.custom;
-      const models = def.models?.length ? def.models : p.models;
+      const own = modelList(def.models);
+      const models = own.length ? own : p.models;
       const main = def.main ?? p.main ?? models[0]?.id;
       const fast = def.fast ?? p.fast ?? main;
       const env = { ...agentEnv, CLAUDE_CONFIG_DIR: home };

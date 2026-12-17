@@ -18,7 +18,7 @@ import { listDirectory, readThreadImage } from './files.mjs';
 import { usageReport } from './usage.mjs';
 import { LoginSession } from './login.mjs';
 import { quickCompletion, cleanTitle } from './quick.mjs';
-import { buildAccount, API_PRESETS, ACP_PRESETS, TYPES, SUBSCRIPTION_TYPES, isSubscription } from './accounts.mjs';
+import { buildAccount, modelList, API_PRESETS, ACP_PRESETS, TYPES, SUBSCRIPTION_TYPES, isSubscription } from './accounts.mjs';
 import { Teams, fallbackOf, REFRESH, orderFlood, taskEffortFor, blankCommands } from './team.mjs';
 import { checkRequest, guardRoots } from './guard.mjs';
 import { APNs, validKey } from './apns.mjs';
@@ -286,6 +286,12 @@ export class Host {
         id: s.accounts[provider] ?? uuid(), type: provider, name: PROVIDERS[provider].name,
         home: provider === 'claude' ? this.config.claudeConfigDir : this.config.codexHome,
       }));
+    }
+    // A model saved without its id (a state edited by hand) left the iPhone without the whole snapshot.
+    for (const def of s.accountList) {
+      if (def.models === undefined) continue;
+      const models = modelList(def.models);
+      if (models.length) def.models = models; else delete def.models;
     }
     this._buildAccounts();
 
@@ -2975,7 +2981,7 @@ export class Host {
         loggedIn: s.loggedIn, plan: s.plan, email: s.email, error: s.error, note: s.note,
         windows: (s.windows ?? []).map(remoteWindow), noPlan: false, exhausted: this._exhausted(a), updatedAt: s.updatedAt,
       }) : null,
-      models: a.models.map((m) => clean({ id: m.id, name: m.name, detail: m.detail, efforts: m.efforts, defaultEffort: m.defaultEffort, daybreak: m.daybreak, hidden: (a.def?.hiddenModels ?? []).includes(m.id) || undefined })),
+      models: modelList(a.models).map((m) => clean({ id: m.id, name: m.name, detail: m.detail, efforts: m.efforts, defaultEffort: m.defaultEffort, daybreak: m.daybreak, hidden: (a.def?.hiddenModels ?? []).includes(m.id) || undefined })),
       defaultModel: a.defaultModel, refreshing: a.refreshing,
     });
   }
