@@ -130,7 +130,8 @@ arrives.
 - One agy at a time per thread. Two on a conversation answer the same thing with the same step numbers, and their
   replies would land in one message, spliced. In a mode that asks, a step agy was denied and you allow runs again in
   a turn of its own, after the one running if there is one. Of a turn that was cut, nothing said once the next one
-  has started counts: not its text, not its team orders.
+  has started counts: not its text, not its team orders. The Mac app's own adapter keeps the same rule, and a new
+  turn there also waits for the last agy to exit.
 
 ## Teams
 

@@ -249,7 +249,6 @@
 "from %@" = "desde un %@";
 "Stopping…" = "Deteniendo…";
 "Stopped %@" = "Detenido %@";
-"Retrying with permission…" = "Reintentando con permiso…";
 "Answered" = "Respondido";
 "“%@”" = "«%@»";
 "Canceled what the agent had running in the background: %@" = "Se ha cancelado lo que el agente tenía en segundo plano: %@";

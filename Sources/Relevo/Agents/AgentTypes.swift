@@ -5,7 +5,8 @@ struct ApprovalRequest {
     let title: String
     let detail: String
     let options: [ApprovalOption]
-    /// The agent already finished its turn; choosing an allow option starts a new one.
+    /// The agent already finished its turn; choosing an allow option starts a new one (`turnStarted`), or goes on after
+    /// the one running by then.
     var resumesTurn: Bool = false
     /// Set when the agent asks questions instead of a permission: answer with `respond(ApprovalRequest.answers(…))`.
     var questions: [AgentQuestion]? = nil
@@ -65,7 +66,7 @@ enum AgentEvent {
     case turnFinished
     /// What the CLI is running in the background now (the whole list each time).
     case backgroundTasks([BackgroundTask])
-    /// The agent started a turn by itself, e.g. because a background task finished.
+    /// The agent started a turn that isn't a message of yours: a background task finished, or you allowed a denied step.
     case turnStarted(reason: String?)
 }
 
