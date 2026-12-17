@@ -14,6 +14,10 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 - **The orchestrator's own model calls count in the team's spend.** Each member's figure for the day adds up its
   calls, turns that were stopped included, with the cached part; it shows on the agent's chip and in the day's
   summary.
+- **An executor or researcher starts with the pinned decisions only, and where to read the rest.** The whole list was
+  some 17,000 characters that every model call read again. The orchestrator keeps it all, and so does everyone when
+  no decision is pinned or there is no file to look them up in. One pinned later reaches each member with its next
+  message.
 
 ### Fixed
 

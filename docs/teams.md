@@ -50,7 +50,7 @@ language the apps are shown in:
 | `<relevo:pregunta>` / `<relevo:respuesta para="…">` | A question to the orchestrator, and its answer |
 | `<relevo:pedir>` | Ask **you** for something. It is the only thing that reaches your phone as a request |
 | `<relevo:hito>` / `<relevo:hecho>` | Add a milestone or sub-milestone; mark one as reached |
-| `<relevo:decision>` | Record a firm decision that every member is reminded of |
+| `<relevo:decision>` | Record a firm decision that every member hears of |
 | `<relevo:registro>` | Log a verified fact with its evidence (a commit, a file, a hash) |
 | `<relevo:buscar>` | Search the board, the log, past reports and old decisions |
 | `<relevo:cerrar>` / `<relevo:pausar>` / `<relevo:reanudar>` | Close, park or resume a task |
@@ -67,7 +67,10 @@ language the apps are shown in:
 - **A task board.** Every task gets a number, an owner, a milestone and a state. You see it as a kanban board
   with filters; the orchestrator sees the open tasks and can search the rest.
 - **Milestones and sub-milestones**, in order, so progress towards the goal is visible.
-- **Decisions**, short and firm, reminded to every member and to the orchestrator's fresh sessions.
+- **Decisions**, short and firm. The orchestrator's sessions start with them all; an executor's or the
+  researcher's with the pinned ones and the path of the file that has the rest (`.relevo/decisiones.md`), since
+  every model call rereads what a session starts with. All of them if none is pinned. A decision taken or pinned
+  later reaches each member with its next message.
 - **A log** of what was done and verified, with full-text search, so the history doesn't have to live in
   anyone's context.
 - **Requests to you**, numbered and pinned at the top of the orchestrator's chat on the desktop and the iPhone

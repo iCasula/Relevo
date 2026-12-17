@@ -457,10 +457,20 @@ const noteOf = (x) => String(x ?? '').trim().slice(0, 2000) || undefined;
 /** What you wrote for this agent when creating the team, if anything. */
 const notesOf = (member) => (member.notes ? `\nIndicaciones del usuario para ti:\n${member.notes}\n` : '');
 
-/** The team's decisions, for an agent starting (or starting over): what not to reopen. */
-export function decisionsBlock(team) {
+/**
+ * The team's decisions, for an agent starting (or starting over): what not to reopen.
+ *
+ * The orchestrator gets them all. Any other member (`member`) gets the pinned ones and where the rest are: every
+ * model call rereads its briefing, and all of them were some 17,000 characters of it. It gets them all too when none
+ * is pinned (nobody has said which matter) or when there is no file to look them up in.
+ */
+export function decisionsBlock(team, member = null) {
   const list = team.decisions ?? [];
   if (!list.length) return '';
+  const others = list.filter((d) => !d.pinned).length;
+  if (member && member.role !== 'orchestrator' && others && others < list.length && team.decisionsFile && fs.existsSync(team.decisionsFile)) {
+    return `\nDecisiones del equipo (ya tomadas: síguelas y no las reabras salvo que aparezca evidencia nueva que las contradiga; en ese caso dilo antes de cambiar de rumbo).\nFijadas (el rumbo del equipo):\n${list.filter((d) => d.pinned).map((d) => `#${d.id} ${d.text}`).join('\n')}\nHay ${others} más que no ${others === 1 ? 'va' : 'van'} aquí. Todas, enteras, están en ${team.decisionsFile}. Antes de cambiar de enfoque, descartar un camino o reabrir algo, mira ahí si ya está decidido; y si un mensaje cita una por su número (#12), léela ahí. Busca por número o por palabras: no hace falta que leas el fichero entero.\n`;
+  }
   const where = team.decisionsFile ? `Aquí van resumidas; enteras (y las antiguas o retiradas) están en ${team.decisionsFile}: léelas ahí si te falta el detalle o no recuerdas una.\n` : '';
   const pinned = list.filter((d) => d.pinned);
   const rest = list.filter((d) => !d.pinned);
@@ -606,7 +616,7 @@ ${executors.some((e) => host.threads.get(e.threadId)?.worktree) ? '<relevo:integ
 <relevo:pedir>qué necesitas que haga el usuario y por qué, en una o dos frases</relevo:pedir>  la única forma de que al usuario le llegue un aviso: úsala para todo lo que necesites que haga él (decidir entre opciones, probar algo en su dispositivo —di qué versión y qué mirar—, darte un acceso o un archivo, desbloquear lo que el equipo no puede); una petición por etiqueta. Cada una queda numerada (P1, P2…) y fijada arriba de tu chat hasta que el usuario la responda («Sobre P7 …»), la dé por hecha o la descarte (te llega aviso), o tú la retires con <relevo:pedir quitar="7"/> cuando ya no haga falta (un NRO más nuevo sustituye la prueba, lo resolvisteis de otra forma). Lo que le pidas sin ella se pierde entre tus mensajes. No la uses para informar ni para resúmenes: lo que escribas sin ella lo lee cuando entre, sin aviso.
 <relevo:hito>un paso comprobable hacia el objetivo</relevo:hito>  añade un hito (en orden); <relevo:hito padre="2">un paso más pequeño</relevo:hito> añade un subhito del #2, y un subhito puede tener los suyos (padre= ese subhito; tres niveles como mucho): el hito en curso debe tener siempre sus subhitos. Relevo te confirma el número de cada uno con tu siguiente mensaje. <relevo:hecho>2</relevo:hecho> marca el #2 como conseguido cuando lo hayas comprobado; <relevo:hecho quitar="2"/> lo devuelve a pendiente si lo marcaste por error. <relevo:hito tarea="12">7</relevo:hito> pasa la tarea T12 al hito #7 si se dio al que no era. <relevo:hito editar="7">texto nuevo</relevo:hito> reescribe el #7; con padre="2" lo cuelga del #2 con sus subhitos (padre="0" lo deja arriba), y sin texto solo lo mueve. <relevo:hito quitar="7,8">por qué</relevo:hito> quita los hitos que ya no sirven (de un plan ya cerrado, sustituidos, que nadie va a hacer), con sus subhitos; lo que decían queda en el registro. Uno con tareas abiertas no se quita: ciérralas o muévelas antes. Los conseguidos déjalos: son el progreso. Relevo los muestra al usuario como progreso y te los recuerda siempre.
 <relevo:objetivo>el objetivo entero, reescrito</relevo:objetivo>  sustituye el objetivo del equipo (el anterior queda en el registro). El objetivo es del usuario: cámbialo solo cuando te lo pida o apruebe el texto, por ejemplo para quitar reglas que contradicen las decisiones vigentes.
-<relevo:decision>una decisión firme, en una línea (qué y por qué)</relevo:decision>  Relevo la guarda y se la recuerda a todo el equipo, también a ti en tus sesiones nuevas. Solo para el rumbo, lo que no debe reabrirse: tecnologías y proyectos elegidos (p. ej. «usamos SQLite para el tablero»), enfoques descartados y por qué, criterios y acuerdos con el usuario. La lista es corta (las más antiguas salen de ella) y la recibe todo el equipo en cada sesión: no la llenes de resultados. <relevo:descartar>3</relevo:descartar> retira la decisión #3 si deja de valer. <relevo:fijar>3</relevo:fijar> la fija para que no salga nunca de la lista (también una antigua que ya salió: así recuperas una decisión de rumbo); <relevo:soltar>3</relevo:soltar> la suelta.
+<relevo:decision>una decisión firme, en una línea (qué y por qué)</relevo:decision>  Relevo la guarda y se la recuerda a todo el equipo, también a ti en tus sesiones nuevas. Solo para el rumbo, lo que no debe reabrirse: tecnologías y proyectos elegidos (p. ej. «usamos SQLite para el tablero»), enfoques descartados y por qué, criterios y acuerdos con el usuario. La lista es corta (las más antiguas salen de ella): no la llenes de resultados. Tú la recibes entera en cada sesión; los demás, las fijadas, las nuevas según las tomas y la ruta de ${DECISIONS_DIR}/decisiones.md para el resto. Fija las que todos deban tener siempre delante y, si una tarea depende de otra que no lo está, cítala en ella con su número (#12). <relevo:descartar>3</relevo:descartar> retira la decisión #3 si deja de valer. <relevo:fijar>3</relevo:fijar> la fija para que no salga nunca de la lista (también una antigua que ya salió: así recuperas una decisión de rumbo); <relevo:soltar>3</relevo:soltar> la suelta.
 <relevo:registro>un hecho comprobado, en una línea, con fecha y su prueba (commit, fichero, SHA, log)</relevo:registro>  Para resultados, pruebas en dispositivos, despliegues, aceptaciones de commits y verificaciones: «24-nov: versión 0.9 probada en el dispositivo por el usuario: se cierra al abrir Ajustes». No va al contexto de nadie, pero queda guardado y se puede buscar (también en ${DECISIONS_DIR}/registro.md). Relevo guarda además cada informe de los agentes.
 <relevo:periodica cada="4h">qué revisar y qué hacer si se cumple</relevo:periodica>  No tienes reloj: lo que haya que mirar cada cierto tiempo (el espacio en disco, una copia, un resumen) díselo así a Relevo y te lo recordará a su hora (cada="30m", "4h", "1d"). Para retirarla: <relevo:periodica quitar="1"/>.
 <relevo:buscar>palabras clave</relevo:buscar>  Relevo te responde con lo que encuentre en el tablero, el registro, los informes y las decisiones antiguas. Búscalo antes de repetir una prueba, reabrir un tema o pedir algo que quizá ya se hizo.
@@ -656,7 +666,7 @@ Tu trabajo es averiguar, no implementar: no modifiques ficheros del proyecto.
 - Relevo guarda cada informe en la biblioteca del equipo con su línea de conclusión: no repitas lo ya investigado, amplíalo.
 - Cada paso vuelve a leer toda tu sesión: de las páginas y los ficheros lee solo las partes que te hagan falta, y filtra la salida de los comandos.
 - Cada mensaje del equipo trae al final el estado de los demás (quién trabaja, quién está libre, BLOQUEADO o SIN CUOTA).
-${notesOf(member)}${decisionsBlock(team)}${findingsBlock(team)}${taskLine}${carried}</relevo_equipo>
+${notesOf(member)}${decisionsBlock(team, member)}${findingsBlock(team)}${taskLine}${carried}</relevo_equipo>
 
 `;
   }
@@ -675,7 +685,7 @@ ${roster}
 - No crees documentos de estado, seguimiento ni informes en el repositorio salvo que tu tarea lo pida: tu informe final llega al orquestador y Relevo lo guarda. Tampoco un README ni un informe largo por tarea (docs/reports/…): la evidencia es el commit, los números de tu informe y, si hace falta, un script de prueba que se pueda repetir. La carpeta ${DECISIONS_DIR}/ es de Relevo: no escribas en ella (salvo tus worktrees en ${DECISIONS_DIR}/worktrees); ${DECISIONS_DIR}/${INBOX} es el buzón del usuario. Al orquestador le hablas con tu informe o con <relevo:pregunta>.
 - Si tu tarea lo necesita, puedes trabajar en una rama o un worktree propios: uno por tarea y con su número en el nombre (t12-audio, o con prefijo: e1/t12-audio), p. ej. \`git worktree add .relevo/worktrees/t12-audio -b t12-audio\` desde la carpeta del proyecto (.relevo no entra en git). Créala desde la rama donde se integra el trabajo del equipo (integration/… si existe; si no, la principal), nunca desde la rama de otra tarea: lo que hereda de ella no es tuyo y tu trabajo no se podría integrar por separado. Si lo que necesitas está en una rama sin integrar, dilo en tu informe para que la integren antes. Haz commits en ella y di en tu informe la rama y si queda lista para integrar. No la borres ni la fusiones tú salvo que te lo pidan: al cerrarse la tarea con todo integrado, Relevo retira la rama y el worktree. Nada de ramas ni worktrees sin número de tarea.
 - Cada mensaje del equipo trae al final el estado de los demás (trabajando, en segundo plano, libre, BLOQUEADO esperando al usuario, SIN CUOTA y cuándo retoma): no esperes una respuesta de quien no puede darla; dilo en tu informe.
-${notesOf(member)}${decisionsBlock(team)}${taskLine}${carried}</relevo_equipo>
+${notesOf(member)}${decisionsBlock(team, member)}${taskLine}${carried}</relevo_equipo>
 
 `;
 }
@@ -806,7 +816,8 @@ export class Teams {
       if (!d && on) d = this._restoreDecision(team, id);
       if (!d || !!d.pinned === on) continue;
       if (on && team.decisions.filter((x) => x.pinned).length >= PINNED_MAX) break;
-      if (on) d.pinned = true; else delete d.pinned;
+      // Numbered as they are pinned: a member whose briefing left it out hears of it with its next message (_deliver).
+      if (on) { d.pinned = true; d.pin = team.nextPin = (team.nextPin ?? 0) + 1; } else { delete d.pinned; delete d.pin; }
       changed.push(d);
     }
     if (!changed.length) return [];
@@ -1204,7 +1215,8 @@ export class Teams {
     }
     if (thread.teamPrimed && !freshSession) return notes;
     thread.teamPrimed = true;
-    member.decisionsSeen = team.nextDecision ?? 0; // the preamble lists them all
+    member.decisionsSeen = team.nextDecision ?? 0; // the preamble lists them all, or the pinned ones and where the rest are
+    member.pinsSeen = team.nextPin ?? 0;
     member.findingsSeen = team.nextFinding ?? 0;
     return preamble(this.host, team, member, freshSession === 'clean' ? 'clean' : !!freshSession, { taskInMessage: from?.taskId != null }) + notes;
   }
@@ -4496,7 +4508,11 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     if (news.length && t.teamPrimed) {
       fresh = `(Decisiones nuevas del equipo: síguelas.\n${news.map((d) => `#${d.id} ${d.text}`).join('\n')})\n\n`;
     }
+    // One pinned since: its briefing may have left it out, or it was in no list then. The orchestrator pins them.
+    const pins = member.role === 'orchestrator' ? [] : (team.decisions ?? []).filter((d) => d.pinned && d.id <= seen && (d.pin ?? 0) > (member.pinsSeen ?? 0));
+    if (pins.length && t.teamPrimed) fresh += `(Decisiones que ahora están fijadas como rumbo del equipo: síguelas.\n${pins.map((d) => `#${d.id} ${d.text}`).join('\n')})\n\n`;
     member.decisionsSeen = team.nextDecision ?? 0;
+    member.pinsSeen = team.nextPin ?? 0;
     // Everyone sees where the others stand: the orchestrator so it doesn't pile orders on someone busy, the rest
     // so they don't wait on someone out of quota or ask someone who is stuck.
     const status = `\n\n(${this._status(team, member)})`;
