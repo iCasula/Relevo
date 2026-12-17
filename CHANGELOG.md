@@ -4,7 +4,7 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
-## Unreleased
+## 0.7.111 — 2026-12-17
 
 ### Added
 
@@ -15,6 +15,9 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 - **The orchestrator can ask to hear of a command only if it fails.** With `avisa="si falla"` in `<relevo:ejecutar>`, a
   run that goes well doesn't start a turn: its result waits, through a restart too, and comes with the orchestrator's
   next message. A failure, a refusal or a run that was cut still reaches it at once.
+- **Agents can run on a Mac with the same host as on Windows and Linux.** `Host/deploy/install-mac.sh` installs it as a
+  service that starts when you sign in and comes back on its own if it stops, with no administrator rights. Run again,
+  it keeps your settings; `--uninstall` takes it away and leaves the data.
 
 ### Changed
 
@@ -43,6 +46,9 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 - **An Antigravity agent no longer issues its first command twice.** Nothing is denied and run again in full access:
   the turn goes on in the same process. With an agy that doesn't run Relevo's hook it works as before, and the thread
   says what that leaves unchecked.
+- **The Mac app also runs one Antigravity reply at a time per thread.** A step allowed while another turn ran could cut
+  that turn's reply short or lose it. It now waits for the turn to end, and is dropped if the turn is cut or fails. It
+  comes with the next build of the app.
 - **Usage no longer overstates the cache of agents that speak ACP** (Gemini CLI, Grok Build and others): the cached
   share was worked out over the input and then applied to the whole turn.
 
