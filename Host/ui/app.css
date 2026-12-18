@@ -569,6 +569,7 @@ input[type=checkbox].check { accent-color: var(--accent); width: 14px; height: 1
 .team-chip { display: inline-flex; align-items: center; gap: 5px; height: 24px; padding: 0 9px; border-radius: 12px; border: 1px solid var(--separator); background: transparent; color: var(--text); font: inherit; font-size: 12px; cursor: pointer; white-space: nowrap; }
 .team-chip:hover { background: var(--fill-quaternary); }
 .team-chip.on { background: var(--fill-tertiary); border-color: transparent; font-weight: 600; }
+.team-chip.paused { border-style: dashed; color: var(--secondary); }
 .team-chip .spinner { width: 10px; height: 10px; }
 /* Narrow windows: the chips give way (their names shorten) so the team's controls stay in view. */
 .teambar > * { flex: none; }

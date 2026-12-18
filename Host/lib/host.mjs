@@ -19,7 +19,7 @@ import { usageReport } from './usage.mjs';
 import { LoginSession } from './login.mjs';
 import { quickCompletion, cleanTitle } from './quick.mjs';
 import { buildAccount, modelList, API_PRESETS, ACP_PRESETS, TYPES, SUBSCRIPTION_TYPES, isSubscription } from './accounts.mjs';
-import { Teams, fallbackOf, REFRESH, orderFlood, taskEffortFor, blankCommands } from './team.mjs';
+import { Teams, fallbackOf, REFRESH, orderFlood, taskEffortFor, blankCommands, isPaused } from './team.mjs';
 import { checkRequest, guardRoots } from './guard.mjs';
 import { APNs, validKey } from './apns.mjs';
 import { ActivityPusher } from './liveactivity.mjs';
@@ -112,7 +112,7 @@ export function notifyGroup(kind) {
 }
 
 export const HOST_FEATURES = ['notifyKinds', 'hostUpdate', 'teamChores', 'steer', 'renewIdle', 'askUser', 'effortSwitch', 'teamWorkDirs', 'daybreak', 'teamBoard', 'teamAudit', 'teamAuditModes', 'taskEffort', 'codexKey', 'hideAccounts', 'subscribeLimit', 'teamParked', 'teamGit', 'grok', 'teams', 'projects', 'threads', 'git', 'images', 'usage', 'login', 'settings', 'limitPlans', 'history', 'titles', 'accounts',
-  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'fileAttachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks', 'sendAck', 'editQueued', 'cleanSession', 'hideItems', 'threadOrder'];
+  'turns', 'worktrees', 'pullRequests', 'suggest', 'quickActions', 'attachments', 'fileAttachments', 'teamRename', 'teamDecisions', 'teamMemory', 'smartFallback', 'teamBudget', 'teamHeld', 'guard', 'push', 'waitHere', 'leadApproves', 'leadForcePush', 'renewSessions', 'earlySwitch', 'renewPerAgent', 'renewNow', 'teamAsks', 'sendAck', 'editQueued', 'cleanSession', 'hideItems', 'threadOrder', 'teamMemberPause'];
 /**
  * A long session rereads its whole context every turn (most of what a subscription spends): past this many tokens
  * the agent writes a handoff note and goes on in a fresh session. 0: only when it's nearly full (REFRESH.cap).
@@ -2808,6 +2808,12 @@ export class Host {
     // You chose to wait here the last time this thread ran out: it keeps waiting until you say otherwise.
     if (r.waitChosen) { this._waitForQuota(t); return; }
     if (plan.mode === 'ask') return;
+    // A team agent you paused to save quota: it stays stopped (you can still relay it or carry on from its thread).
+    if (t.team && isPaused(this.teams.memberOf(t))) {
+      this._append(t, { id: uuid(), kind: 'notice', text: i18n.t('Paused: it neither moves to another model nor carries on by itself when its quota comes back') });
+      this._changed(t);
+      return;
+    }
     const target = plan.mode === 'wait' ? null : this._planTarget(t, plan);
     if (!target) {
       // Waiting by choice, or nowhere else with quota: the same agent carries on when its quota comes back.
@@ -3072,7 +3078,7 @@ export class Host {
         leadForcePush: x.leadForcePush === true || undefined,
         asks: this.teams.openAsks(x).length ? this.teams.openAsks(x).map((q) => ({ id: q.id, text: q.text, by: q.by, at: q.at })) : undefined,
         heldList: this.teams.heldList(x), pausedBy: x.pausedBy ?? undefined, workDirs: x.workDirs ?? [],
-        members: x.members.map((m) => { const t = this.threads.get(m.threadId); return clean({ threadId: m.threadId, role: m.role, name: m.name, notes: m.notes, accountId: t?.accountId, model: t?.model ?? 'default', effort: (m.taskEffort ? m.taskEffort.base : t?.effort) ?? undefined, taskEffort: m.taskEffort?.effort ?? undefined, daybreak: t?.daybreak || undefined, task: m.task ?? undefined, stash: m.stash?.length || undefined, fallback: t ? fallbackOf(t.limitPlan) : undefined, home: t?.home && this.accountsById.has(t.home.accountId) ? { accountId: t.home.accountId, model: t.home.model || 'default' } : undefined, today: this.teams.todayOf(m) }); }) })),
+        members: x.members.map((m) => { const t = this.threads.get(m.threadId); return clean({ threadId: m.threadId, role: m.role, name: m.name, notes: m.notes, paused: isPaused(m) || undefined, accountId: t?.accountId, model: t?.model ?? 'default', effort: (m.taskEffort ? m.taskEffort.base : t?.effort) ?? undefined, taskEffort: m.taskEffort?.effort ?? undefined, daybreak: t?.daybreak || undefined, task: m.task ?? undefined, stash: m.stash?.length || undefined, fallback: t ? fallbackOf(t.limitPlan) : undefined, home: t?.home && this.accountsById.has(t.home.accountId) ? { accountId: t.home.accountId, model: t.home.model || 'default' } : undefined, today: this.teams.todayOf(m) }); }) })),
       hostSettings: { ...settings, limitPlanSummary: this._planSummary(settings.limitPlan), accounts: this._accountDefs() },
       hostPush: { configured: !!this._apnsConfig(), teamId: this.state.push?.apns?.teamId ?? null, keyId: this.state.push?.apns?.keyId ?? null,
         devices: Object.entries(this.state.push?.devices ?? {}).map(([id, d]) => { const la = this.state.push?.activities?.[id]; return { id, name: d.name, environment: d.environment, at: d.at, liveActivity: !!(la?.activityToken || la?.pushToStartToken) }; }) },

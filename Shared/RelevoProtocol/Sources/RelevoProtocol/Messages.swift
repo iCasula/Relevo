@@ -99,7 +99,8 @@ public struct RemoteSettingsChange: Codable, Hashable, Sendable {
 /// What `updateTeam` changes. Anything nil is left out of the message, and stays as it is on the host.
 public struct RemoteTeamChanges: Codable, Hashable, Sendable {
     /// A member's new name, subscription and model (always both: the host reads a missing model as the default),
-    /// reasoning effort ("" for the model's own) or instructions ("" for none).
+    /// reasoning effort ("" for the model's own) or instructions ("" for none). `paused` (Relevo hosts that list
+    /// "teamMemberPause"): pauses it to save quota, or makes it available again; never the orchestrator.
     public struct Member: Codable, Hashable, Sendable {
         public var threadId: UUID
         public var name: String?
@@ -107,14 +108,16 @@ public struct RemoteTeamChanges: Codable, Hashable, Sendable {
         public var model: String?
         public var effort: String?
         public var notes: String?
+        public var paused: Bool?
 
-        public init(threadId: UUID, name: String? = nil, accountId: UUID? = nil, model: String? = nil, effort: String? = nil, notes: String? = nil) {
+        public init(threadId: UUID, name: String? = nil, accountId: UUID? = nil, model: String? = nil, effort: String? = nil, notes: String? = nil, paused: Bool? = nil) {
             self.threadId = threadId
             self.name = name
             self.accountId = accountId
             self.model = model
             self.effort = effort
             self.notes = notes
+            self.paused = paused
         }
     }
 

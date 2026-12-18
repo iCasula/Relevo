@@ -325,6 +325,11 @@
 "1 message between agents is waiting" = "1 mensaje entre agentes espera";
 "%lld messages between agents are waiting" = "%lld mensajes entre agentes esperan";
 "Pause the team" = "Pausar el equipo";
+"Pause %@" = "Pausar a %@";
+"Resume %@" = "Reanudar a %@";
+"Paused when this turn ends" = "En pausa al acabar este turno";
+"Paused: the team gives it nothing" = "En pausa: el equipo no le da nada";
+"Swipe an agent to pause it: it stays in the team but gets nothing and spends no quota; what it is doing now, it finishes. Edit changes names, models, reasoning, instructions and who is in the team. The plan for when the quota runs out, the auditor and the periodic tasks, from Relevo on the computer." = "Desliza un agente para ponerlo en pausa: sigue en el equipo, pero no recibe nada ni gasta cuota; lo que esté haciendo ahora, lo acaba. Editar cambia nombres, modelos, razonamiento, indicaciones y quién está en el equipo. El plan para cuando se acabe la cuota, el auditor y las tareas periódicas, desde Relevo en el ordenador.";
 "While paused, messages between agents wait; whatever each one is doing finishes." = "En pausa, los mensajes entre agentes esperan; lo que cada uno está haciendo termina.";
 "The team no longer exists" = "El equipo ya no existe";
 "Add a milestone" = "Añadir un hito";

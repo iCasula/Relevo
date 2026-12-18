@@ -293,9 +293,9 @@ export function looksLikeRecord(text) {
   return /\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{7,64}\b/i.test(s) || /\bSHA-?256\b|\bFTP\b|\bdespleg|\brecuper[ao]/i.test(s);
 }
 /** What became of a message, as the orchestrator reads it: its instructions name these words, so they stay as they are. */
-const RESULT = { sent: 'entregada', queued: 'en cola (la lee al terminar su turno)', bounced: 'no entregada: estaba a mitad de un turno', parked: 'pendiente: se la doy cuando termine su turno', held: 'retenida (equipo en pausa)', gone: 'no entregada: su hilo no existe', stashed: 'guardada para su próxima tarea', answered: 'respondida en su pregunta', approved: 'permitido', denied: 'denegado', escalated: 'pasado al usuario', nothing: 'no tenía ningún permiso esperando (ya estaba decidido)', replaced: 'sustituida por otra más reciente', dropped: 'descartada: le diste otra orden' };
+const RESULT = { sent: 'entregada', queued: 'en cola (la lee al terminar su turno)', bounced: 'no entregada: estaba a mitad de un turno', parked: 'pendiente: se la doy cuando termine su turno', held: 'retenida (equipo en pausa)', gone: 'no entregada: su hilo no existe', stashed: 'guardada para su próxima tarea', answered: 'respondida en su pregunta', approved: 'permitido', denied: 'denegado', escalated: 'pasado al usuario', nothing: 'no tenía ningún permiso esperando (ya estaba decidido)', replaced: 'sustituida por otra más reciente', dropped: 'descartada: le diste otra orden', paused: 'no entregada: está en pausa (la ha parado el usuario)' };
 /** The same as you read it (the «Deliveries» notice in the chat, the board): English, translated where it is shown. */
-const DELIVERY = { sent: 'delivered', queued: 'queued (it reads it when its turn ends)', bounced: 'not delivered: it was in the middle of a turn', parked: 'pending: it gets it when its turn ends', held: 'held (team paused)', gone: 'not delivered: its thread does not exist', stashed: 'kept for its next task', answered: 'answered in its question', approved: 'allowed', denied: 'denied', escalated: 'passed on to the user', nothing: 'it had no permission waiting (it was already decided)', replaced: 'replaced by a more recent one', dropped: 'discarded: it was given another order' };
+const DELIVERY = { sent: 'delivered', queued: 'queued (it reads it when its turn ends)', bounced: 'not delivered: it was in the middle of a turn', parked: 'pending: it gets it when its turn ends', held: 'held (team paused)', gone: 'not delivered: its thread does not exist', stashed: 'kept for its next task', answered: 'answered in its question', approved: 'allowed', denied: 'denied', escalated: 'passed on to the user', nothing: 'it had no permission waiting (it was already decided)', replaced: 'replaced by a more recent one', dropped: 'discarded: it was given another order', paused: 'not delivered: it is paused (by the user)' };
 /** An order's type as the person reads it in the deliveries notice. */
 const ORDER_TYPES = { tarea: 'task', urgente: 'urgent order', investigar: 'research', respuesta: 'answer', auditor: 'auditor' };
 const orderType = (type) => (ORDER_TYPES[type] ? i18n.tc('order', ORDER_TYPES[type]) : type);
@@ -400,6 +400,12 @@ export function findMember(team, name) {
     ?? null;
 }
 
+/**
+ * You paused it to save quota: it stays in the team but takes no orders and starts no turn of its own (you can
+ * still write to it in its thread). Never the orchestrator: pausing it is pausing the team.
+ */
+export const isPaused = (m) => !!m?.paused && m.role !== 'orchestrator';
+
 /** A member's name as you typed it: one line, no quotes or angle brackets (it goes in para="…"), at most 32. */
 export function memberName(s) {
   return String(s ?? '').replace(/["“”'<>]/g, '').replace(/\s+/g, ' ').trim().slice(0, 32);
@@ -415,7 +421,8 @@ function rosterLine(host, team, m) {
   const what = m.role === 'researcher' ? ' · investiga (internet, documentación, código); no modifica ficheros'
     : m.role === 'orchestrator' ? ' · coordina' : '';
   const base = m.taskEffort ? m.taskEffort.base : t?.effort;
-  return `- ${m.name} (${a ? `${a.name} · ${host._modelName(a, t.model)}${base ? ` · esfuerzo ${EFFORT_ES[base] ?? base}` : ''}` : 'agente'})${what}${where}`;
+  const paused = isPaused(m) ? ' · EN PAUSA: el usuario lo ha parado para ahorrar cuota; no le des órdenes' : '';
+  return `- ${m.name} (${a ? `${a.name} · ${host._modelName(a, t.model)}${base ? ` · esfuerzo ${EFFORT_ES[base] ?? base}` : ''}` : 'agente'})${what}${where}${paused}`;
 }
 
 /** Effort levels, low to high, and how the orchestrator may say them (esfuerzo="alto"). */
@@ -659,7 +666,7 @@ Permisos: cuando un agente necesita permiso (escribir fuera de la carpeta del pr
 <relevo:denegar para="${executors[0]?.name ?? 'Ejecutor 1'}">por qué y qué hacer en su lugar</relevo:denegar>  si no debe hacerlo.
 <relevo:consultar para="${executors[0]?.name ?? 'Ejecutor 1'}">qué te preocupa</relevo:consultar>  se lo pasa al usuario, solo si no hay ninguna alternativa: credenciales, dinero, instalar o configurar el sistema. Ante la duda, deniégalo y da una alternativa. Ningún permiso espera: decide en menos de ${mins(PERMIT_WAIT)}; si no, o si el usuario no responde en ${mins(USER_PERMIT_WAIT)}, Relevo lo deniega y el agente busca otra forma.
 
-Cómo funciona la entrega: a un agente a mitad de un turno solo le llega lo urgente (y la respuesta a una duda suya); lo demás queda pendiente: cuando termine, te llega su informe con tu orden pendiente al lado, y si no le das otra en esa respuesta, Relevo se la entrega tal cual. Al final de cada mensaje que recibes, «Qué ha sido de tus mensajes» te dice si cada orden se entregó, está en cola o pendiente: no supongas que algo llegó sin verlo ahí. Relevo te enviará los informes, dudas y bloqueos de cada agente con su nombre delante («[${executors[0]?.name ?? 'Ejecutor 1'} · informe]», «… · pregunta») y al final el estado del equipo: de cada uno si trabaja (desde cuándo y en qué), espera un trabajo en segundo plano, está libre, BLOQUEADO esperando al usuario o SIN CUOTA (y cuándo retoma), y cuántos mensajes tuyos le esperan. A quien está SIN CUOTA o BLOQUEADO no le sirve una orden nueva: reparte su trabajo urgente a otro o espera. Reglas:
+Cómo funciona la entrega: a un agente a mitad de un turno solo le llega lo urgente (y la respuesta a una duda suya); lo demás queda pendiente: cuando termine, te llega su informe con tu orden pendiente al lado, y si no le das otra en esa respuesta, Relevo se la entrega tal cual. Al final de cada mensaje que recibes, «Qué ha sido de tus mensajes» te dice si cada orden se entregó, está en cola o pendiente: no supongas que algo llegó sin verlo ahí. Relevo te enviará los informes, dudas y bloqueos de cada agente con su nombre delante («[${executors[0]?.name ?? 'Ejecutor 1'} · informe]», «… · pregunta») y al final el estado del equipo: de cada uno si trabaja (desde cuándo y en qué), espera un trabajo en segundo plano, está libre, BLOQUEADO esperando al usuario o SIN CUOTA (y cuándo retoma), y cuántos mensajes tuyos le esperan. A quien está SIN CUOTA o BLOQUEADO no le sirve una orden nueva: reparte su trabajo urgente a otro o espera. Un agente EN PAUSA lo ha parado el usuario para ahorrar cuota: sigue en el equipo, pero no recibe órdenes (Relevo te las rechaza) ni gasta nada; reparte entre los disponibles y no le esperes. Cuando el usuario lo reanude, te lo diré. Reglas:
 - No acuses recibo ni contestes a informes de progreso («compilando…», «sigo con…»): si no hay nada nuevo que pedir, responde sin órdenes y espera.
 - No mandes nada a quien está a mitad de un turno salvo que sea urgente: espera a su informe (mira el estado del equipo). Quien solo espera un trabajo en segundo plano (una compilación, un emulador) sí recibe tus mensajes; si no tienes nada nuevo para él, deja que te informe cuando acabe.
 - Si Relevo te dice «Pendiente para…», no la repitas: le llega sola salvo que le des otra orden al leer su informe. Si te dice «no entregada», esa sí tienes que volver a darla.
@@ -1033,6 +1040,11 @@ export class Teams {
       if (RESERVED.has(norm(name))) throw new Error(i18n.t('"{name}" cannot be the name of an agent', { name }));
       renames.set(m, name);
     }
+    for (const c of changes.members ?? []) {
+      if (!c.paused) continue;
+      const m = team.members.find((x) => x.threadId === String(c.threadId).toUpperCase());
+      if (m?.role === 'orchestrator') throw new Error(i18n.t('The orchestrator cannot be paused: pause the whole team'));
+    }
     const finalName = (m) => renames.get(m) ?? m.name;
     const leaving = new Set((changes.remove ?? []).map((id) => String(id).toUpperCase()));
     const seen = new Set();
@@ -1105,6 +1117,7 @@ export class Teams {
         h.select(t, account.id, model, false, false, effort, c.clean === true);
         if (m.role !== 'orchestrator') news.push(`${m.name} pasa a ${account.name} · ${h._modelName(account, model)}${effort ? ` (esfuerzo ${effort})` : ''}${c.clean === true ? ', en una sesión nueva en limpio' : ''}`);
       }
+      if (c.paused !== undefined) this.setPaused(team, m, !!c.paused);
       // Daybreak: from its next turn (Codex only; the program its model accepts with this account).
       if (c.daybreak !== undefined && !!c.daybreak !== !!t.daybreak) {
         t.daybreak = !!c.daybreak || undefined;
@@ -1167,6 +1180,66 @@ export class Teams {
       this._deliver(team, leadMember, `${news.map((x) => `- ${x}`).join('\n')}\n\nTenlo en cuenta a partir de ahora.`, { name: 'Relevo', role: 'relevo', label: 'cambios en el equipo' });
     }
     return {};
+  }
+
+  /**
+   * You pause an agent to save quota, or take it back. In pause it stays in the team but gets no orders and
+   * starts no turn of its own (no handoff notes, no carrying on when its quota comes back, no relay to another
+   * model). A turn it is in goes on to its end: cutting it would lose what it is doing, and its thread's stop
+   * button is there for that. What was waiting for it (its queue, an order pending for its turn's end) isn't
+   * given, and the orchestrator hears so, with its next message, to give it to someone else. Its task stays
+   * its own on the board. On resuming, the orchestrator hears at once if it had no one else, else with its
+   * next message. Returns whether anything changed.
+   */
+  setPaused(team, member, on) {
+    const h = this.host;
+    if (member.role === 'orchestrator') throw new Error(i18n.t('The orchestrator cannot be paused: pause the whole team'));
+    if (!!on === isPaused(member)) return false;
+    const t = h.threads.get(member.threadId);
+    const r = t ? h._rt(t) : null;
+    const lead = team.members.find((m) => m.role === 'orchestrator');
+    const free = () => team.members.filter((m) => m.role !== 'orchestrator' && m !== member && !isPaused(m));
+    const task = member.taskId && member.task?.text && !['hecho', 'hecha'].includes(member.task.state) ? `T${member.taskId}` : null;
+    if (on) {
+      member.paused = { at: Date.now() / 1000 };
+      const dropped = [];
+      const undelivered = (match) => { for (const e of team.outbox ?? []) if (match(e)) { e.result = 'paused'; e.shown = false; } };
+      if (t) {
+        const mine = t.queued.filter((q) => q.team);
+        if (mine.length) {
+          t.queued = t.queued.filter((q) => !q.team);
+          for (const q of mine) { dropped.push(clip(oneLine(q.text), 120)); undelivered((e) => e.result === 'queued' && e.queueId === q.id); }
+        }
+      }
+      if (member.parked) {
+        const outId = member.parked.outId;
+        dropped.push(clip(oneLine(member.parked.text), 120));
+        undelivered((e) => e.result === 'parked' && e.id === outId);
+        member.parked = null;
+      }
+      // Stopped by its quota: it doesn't move to another model, nor carry on by itself when the quota comes back.
+      if (r && !r.isRunning && (r.pendingRelay || r.resumeAt)) h._clearLimitTimers(t);
+      const running = !!r?.isRunning;
+      const names = free().map((m) => m.name);
+      team.notes = [...(team.notes ?? []), [
+        `${member.name} está EN PAUSA: el usuario lo ha parado para ahorrar cuota. No le des órdenes (Relevo te las rechaza) y no le esperes.`,
+        running ? 'Acaba el turno que tiene en marcha y te llega su informe; después, nada más.' : null,
+        task ? `Su tarea ${task} sigue a su nombre en el tablero: si no puede esperar a que vuelva, páusala o dásela a otro.` : null,
+        dropped.length ? `No le llegó lo que tenía esperando: ${dropped.map((x) => `«${x}»`).join(' | ')}.` : null,
+        names.length ? `Disponibles: ${names.join(', ')}.` : 'No queda nadie disponible para trabajar: espera a que el usuario reanude a alguien.',
+      ].filter(Boolean).join(' ')];
+      if (t) { h._append(t, { id: h._uuid(), kind: 'notice', text: running ? i18n.t('Paused: it finishes the turn it is in, then the team gives it nothing more until you resume it. You can still write to it here.') : i18n.t('Paused: the team gives it nothing until you resume it. You can still write to it here.') }); h._changed(t); }
+    } else {
+      const alone = !free().length;
+      delete member.paused;
+      const text = `${member.name} vuelve a estar disponible: el usuario lo ha reanudado.${task ? ` Tiene a su nombre la tarea ${task} (${member.task.state}).` : ''}`;
+      if (t) { h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('Resumed: it is available to the team again') }); h._changed(t); }
+      // It was the only one who could work: the orchestrator may have stopped waiting for someone. Else it
+      // reads it with its next message, without a turn of its own.
+      if (alone && lead && team.status === 'active') this._deliver(team, lead, `${text} Era el único agente disponible: mira qué hay pendiente y repártelo.`, { name: 'Relevo', role: 'relevo', label: 'cambios en el equipo' });
+      else team.notes = [...(team.notes ?? []), text];
+    }
+    return true;
   }
 
   action(teamId, action) {
@@ -1463,7 +1536,7 @@ export class Teams {
       const since = Math.max(r.lastOutputAt ?? 0, r.turnStartedAt ?? 0);
       if (!since || nowS - since < LEAD_STALL || r.stallCutFor === r.turnStartedAt) continue;
       if (t.items.slice(-40).some((i) => i.kind === 'tool' && i.toolState === 'running')) continue;
-      const free = team.members.filter((m) => m !== lead).filter((m) => { const x = h.threads.get(m.threadId); return x && !this._busy(x) && !h._rt(x).limit; });
+      const free = team.members.filter((m) => m !== lead && !isPaused(m)).filter((m) => { const x = h.threads.get(m.threadId); return x && !this._busy(x) && !h._rt(x).limit; });
       if (!free.length && !t.queued?.length) continue;
       r.stallCutFor = r.turnStartedAt;
       const minutes = Math.round((nowS - since) / 60);
@@ -1879,6 +1952,14 @@ export class Teams {
   /** Relevo to the orchestrator: an order of its own that was not carried out as written, and why. */
   _complain(team, lead, text) {
     return this._deliver(team, lead, text, { name: 'Relevo', role: 'relevo', label: 'aviso' });
+  }
+
+  /** An order for an agent you paused: not given, and the orchestrator hears who it can use instead. */
+  _refusePaused(team, lead, type, to, body) {
+    const free = team.members.filter((m) => m.role !== 'orchestrator' && !isPaused(m));
+    const others = free.length ? `Usa a ${free.length === 1 ? '' : 'uno de '}los disponibles: ${free.map((m) => m.name).join(', ')}.` : 'No queda nadie disponible: espera a que el usuario reanude a alguien (te lo diré) o pídeselo con <relevo:pedir> si corre prisa.';
+    this._complain(team, lead, `No he dado la ${type === 'investigar' ? 'investigación' : type === 'urgente' ? 'orden urgente' : 'tarea'} a ${to.name}: está EN PAUSA (lo ha parado el usuario para ahorrar cuota). ${others}`);
+    return this._sent(team, type, to, body, 'paused');
   }
 
   /**
@@ -2522,6 +2603,7 @@ export class Teams {
     const r = h._rt(t);
     if (r.isRunning || r.approvals.size || r.backgroundTasks?.length || member.noteRequested) return false;
     const asked = !forTask && !!t.renewWanted; // you asked for it (renewNow): whatever its size
+    if (isPaused(member) && !asked) return false; // a handoff note is a turn, and a paused agent spends nothing
     const idle = !forTask && !asked && !!t.renewIdle; // idle with a big context (Host.watchIdleRenew)
     t.renewIdle = false;
     if (!forTask && !asked && !idle && (r.context?.used ?? 0) <= h._renewLimit(r, t)) return false;
@@ -2821,6 +2903,8 @@ export class Teams {
         const jobs = m.waitingFor.join(', ');
         m.waitingFor = null;
         if (!t || this._busy(t)) continue;
+        // Paused: no turn to relaunch it; the orchestrator hears what was cut.
+        if (isPaused(m)) { team.notes = [...(team.notes ?? []), `Relevo se reinició y paró lo que ${m.name} tenía en segundo plano (${jobs}). Está en pausa, así que no lo relanza: si hace falta, dáselo a otro.`]; continue; }
         this._setTask(m, 'en curso');
         h._startTurn(t, i18n.t('Relevo restarted and stopped what you had running in the background ({jobs}).', { jobs }), false, {
           from: { name: 'Relevo', role: 'relevo', label: 'reinicio' },
@@ -4171,6 +4255,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
         const to = o.to ? findMember(team, o.to) : executors.length === 1 ? executors[0] : null;
         if (!to || to.role === 'orchestrator') { complain(`No sé a quién va la tarea${o.to ? ` «${o.to}»` : ''}: pon para="…". El equipo: ${team.members.map((m) => m.name).join(', ')}.`); return; }
         if (!o.body) return;
+        if (isPaused(to)) return this._refusePaused(team, lead, o.type, to, o.body);
         // pesada="sí": it builds, runs QEMU or tests that compile. One heavy thing at a time, so while another goes on
         // (a long order of ejecutar, another member's heavy task or its check) it waits, kept, and goes after.
         const heavy = yes(o.attrs?.pesada ?? o.attrs?.larga);
@@ -4200,6 +4285,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       }
       case 'investigar': {
         if (!researcher) { complain('Este equipo no tiene investigador: busca tú o pide al usuario que lo añada.'); return; }
+        if (isPaused(researcher)) return this._refusePaused(team, lead, o.type, researcher, o.body);
         // para= names who else gets the report: an executor. Naming the researcher itself (or you) adds no one,
         // or its own report would come back to it and cost a turn.
         const forWhom = o.to ? findMember(team, o.to) : null;
@@ -4552,6 +4638,8 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
   /** A message to a member: now if it's idle, after its turn otherwise (merged with others waiting for it). */
   _deliver(team, member, text, from, resumed = false, urgent = false) {
     const h = this.host;
+    // Paused by you: nothing from the team reaches it, whoever sends it.
+    if (isPaused(member)) return 'paused';
     // Someone working only gets urgent orders: anything else would wait until its turn ends, maybe an hour,
     // and be stale by then. The orchestrator gets its report when it finishes and decides with that.
     const target = h.threads.get(member.threadId);
@@ -4873,6 +4961,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       const s = this._memberState(team, m);
       if (!s) return null;
       const label = m.role === 'orchestrator' ? `${m.name} (orquestador)` : m.name;
+      if (isPaused(m)) s.state = this.host._rt(s.t).isRunning ? `EN PAUSA al acabar su turno (no le des órdenes); ahora ${s.state}` : 'EN PAUSA: lo ha parado el usuario para ahorrar cuota; no le des órdenes';
       const task = m.task?.text ? ` · tarea «${clip(m.task.text, lead ? 90 : 60)}» (${m.task.state} desde las ${new Date(m.task.since * 1000).toLocaleTimeString('es-ES', { hour: '2-digit', minute: '2-digit' })})` : '';
       if (!lead) return `${label} ${s.state}${task}`;
       const waiting = s.t.queued.filter((q) => q.team).reduce((n, q) => n + (q.merged ? (q.text.match(/^\[/gm) ?? []).length : 1), 0);
@@ -4882,7 +4971,10 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     const paused = team.status === 'paused' ? (lead ? `EQUIPO EN PAUSA: tus órdenes se retienen sin entregar hasta que el usuario las revise (${team.held.length} retenidas). ` : 'EQUIPO EN PAUSA. ') : '';
     const news = lead ? this._outboxNews(team) : [];
     const out = news.length ? `\nQué ha sido de tus mensajes: ${news.join(' | ')}` : '';
-    return `${paused}Estado del equipo: ${parts.join(' | ')}${lead && board ? this._boardLine(team) : ''}${lead ? this._asksLine(team) : ''}${out}`;
+    const off = team.members.filter((m) => isPaused(m));
+    const crew = team.members.filter((m) => m.role !== 'orchestrator');
+    const available = lead && off.length ? `\nDisponibles: ${crew.length - off.length} de ${crew.length}${crew.length > off.length ? ` (${crew.filter((m) => !isPaused(m)).map((m) => m.name).join(', ')})` : ''}; en pausa: ${off.map((m) => m.name).join(', ')}.` : '';
+    return `${paused}Estado del equipo: ${parts.join(' | ')}${available}${lead && board ? this._boardLine(team) : ''}${lead ? this._asksLine(team) : ''}${out}`;
   }
 }
 

@@ -178,6 +178,7 @@ export const ES_HOST = {
   ', then ': ', luego ',
   'tell me': 'avisarme',
   'No other model in the plan has quota: the same agent carries on when it has quota again': 'Ningún otro modelo del plan tiene cuota: sigue el mismo agente cuando vuelva a tenerla',
+  'Paused: it neither moves to another model nor carries on by itself when its quota comes back': 'En pausa: no pasa a otro modelo ni sigue solo cuando vuelva su cuota',
   'Relevo handed over automatically to {account} · {model}': 'Relevo automático a {account} · {model}',
   'it will go back to {account} · {model} as soon as its quota is back': 'volverá a {account} · {model} en cuanto recupere la cuota',
   '{account} no longer offers {model}, the one in its plan': '{account} ya no ofrece {model}, el de su plan',

@@ -277,6 +277,9 @@ public struct RemoteTeamMember: Codable, Hashable, Identifiable, Sendable {
     public var task: Task?
     /// Messages kept for it until its next task.
     public var stash: Int?
+    /// You paused it to save quota (Relevo hosts that list "teamMemberPause"): it stays in the team, but the
+    /// orchestrator can't give it anything and it starts no turn of its own. Never the orchestrator.
+    public var paused: Bool?
     /// What it spent today.
     public var today: RemoteSpend?
     public var id: UUID { threadId }
