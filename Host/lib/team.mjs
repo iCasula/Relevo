@@ -114,6 +114,11 @@ export const taskOfRef = (name) => Number(/(?:^|[\/_.-])t(?:area)?[-_]?(\d{1,5})
 export const REFRESH = { share: 0.75, cap: 400_000 };
 /** The agent's own handoff note before a renewal: kept this long (seconds) and at most this many characters. */
 const NOTE_MAX = 6_000, NOTE_TTL = 24 * 3600;
+// A review, an answer or a message handed on to an agent goes whole up to this; past it, the start and where to
+// read the rest. Never cut short without saying so: an audit of 16 points read to the third is a wrong audit.
+export const LONG_MAX = 100_000;
+// Where the auditor's reviews and answers are kept whole, inside the project's .relevo folder.
+export const AUDITS_DIR = 'auditorias';
 /** Decisions the team keeps (the oldest go first past this). */
 const DECISIONS_MAX = 25; // besides the pinned ones
 const PINNED_MAX = 24;
@@ -1640,7 +1645,7 @@ export class Teams {
     }
     h.log?.(i18n.t('team: the turn of {name} ended with no reply; it gets the message again', { name: lead.name }));
     h._append(t, { id: h._uuid(), kind: 'notice', text: i18n.t('The turn ended with no reply at all (no text, no orders, no commands): Relevo gives it the message again') });
-    this._deliver(team, lead, `Tu turno anterior terminó sin ninguna respuesta: ni texto, ni órdenes, ni comandos (lo más probable, un fallo del servicio del modelo). Te vuelvo a pasar lo que estabas leyendo; respóndelo ahora:\n\n${clip(what, 8000)}`, { name: 'Relevo', role: 'relevo', label: 'reintento' });
+    this._deliver(team, lead, `Tu turno anterior terminó sin ninguna respuesta: ni texto, ni órdenes, ni comandos (lo más probable, un fallo del servicio del modelo). Te vuelvo a pasar lo que estabas leyendo; respóndelo ahora:\n\n${wholeText(what)}`, { name: 'Relevo', role: 'relevo', label: 'reintento' });
     h._changed(t);
   }
 
@@ -3172,21 +3177,22 @@ export class Teams {
           if (now - fs.statSync(file).mtimeMs < 3000) continue; // still being written
           const text = fs.readFileSync(file, 'utf8').trim();
           fs.mkdirSync(path.join(inbox, 'entregados'), { recursive: true });
-          fs.renameSync(file, path.join(inbox, 'entregados', `${new Date(now).toISOString().slice(0, 16).replace(/[:T]/g, '')}-${name}`));
+          const kept = path.join(inbox, 'entregados', `${new Date(now).toISOString().slice(0, 16).replace(/[:T]/g, '')}-${name}`);
+          fs.renameSync(file, kept);
           if (!text) continue;
           // An agent of the team that writes here (signing it: «e3-…», «T96 E3: …») is not the user: its message
           // goes to the orchestrator as its own, and it's told to use its report instead.
           const by = this._inboxAuthor(team, name, text);
           if (by) {
             this.addLog(team, 'informe', text, by.name, name);
-            this._deliver(team, lead, `${clip(text, 6000)}\n\n(Lo dejó ${by.name} en el buzón del usuario: es un mensaje suyo, no del usuario ni de su auditor.)`, { threadId: by.threadId, name: by.name, role: by.role, label: 'mensaje' });
+            this._deliver(team, lead, `${wholeText(text, kept)}\n\n(Lo dejó ${by.name} en el buzón del usuario: es un mensaje suyo, no del usuario ni de su auditor.)`, { threadId: by.threadId, name: by.name, role: by.role, label: 'mensaje' });
             this._deliver(team, by, `No escribas en ${DECISIONS_DIR}/${INBOX}: es el buzón del usuario y de su auditor externo. Tu mensaje (${name}) le ha llegado al orquestador como tuyo. Para hablar con él, termina tu turno con tu informe o con <relevo:pregunta>.`, { name: 'Relevo', role: 'relevo', label: 'aviso' });
             const lt = this._lead(team);
             if (lt) { this.host._append(lt, { id: this.host._uuid(), kind: 'notice', text: i18n.t("{name} wrote in the outside auditor's mailbox ({file}): delivered as a message of its own", { name: by.name, file: name }) }); this.host._changed(lt); }
             continue;
           }
-          this.addLog(team, 'auditoria', text, i18n.t('Outside auditor'), name);
-          this._deliver(team, lead, `${clip(text, 12_000)}\n\n(Del auditor externo del usuario. Trátalo como una indicación del usuario: contrástalo con el tablero y los hitos y corrige lo que tenga razón; si discrepas en algo importante, díselo al usuario con <relevo:pedir>.)`, { name: i18n.t('Outside auditor'), role: 'auditor', label: 'auditoría' });
+          this.addLog(team, 'auditoria', text, i18n.t('Outside auditor'), kept);
+          this._deliver(team, lead, `${wholeText(text, kept)}\n\n(Del auditor externo del usuario. Trátalo como una indicación del usuario: contrástalo con el tablero y los hitos y corrige lo que tenga razón; si discrepas en algo importante, díselo al usuario con <relevo:pedir>.)`, { name: i18n.t('Outside auditor'), role: 'auditor', label: 'auditoría' });
           const lt = this._lead(team);
           if (lt) { this.host._append(lt, { id: this.host._uuid(), kind: 'notice', text: i18n.t("The outside auditor's review has been delivered ({file})", { file: name }) }); this.host._changed(lt); }
         } catch (e) { this.host.log?.(i18n.t("the auditor's mailbox: {error}", { error: e.message })); }
@@ -3760,7 +3766,7 @@ ${team.members.map((m) => rosterLine(h, team, m)).join('\n')}
 Objetivo del usuario:
 ${team.goal}
 ${milestonesBlock(team, false, { active: this.activeMilestones(team) })}${decisionsBlock(team)}
-${this.boardText(team, 15)}${reports.length ? `Último informe de cada agente:\n${reports.join('\n')}\n` : ''}${this.logText(team, 20)}${lead ? userSaidBlock(h, lead) : ''}${previous ? `\nTu auditoría anterior (${new Date(previous.ts * 1000).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}): comprueba qué se ha hecho de lo que proponías.\n${clip(previous.text, 3000)}\n` : ''}${git ? `\nGit en la carpeta del proyecto:\n${git}\n` : ''}
+${this.boardText(team, 15)}${reports.length ? `Último informe de cada agente:\n${reports.join('\n')}\n` : ''}${this.logText(team, 20)}${lead ? userSaidBlock(h, lead) : ''}${previous ? `\nTu auditoría anterior (${new Date(previous.ts * 1000).toLocaleString('es-ES', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}${previous.ref ? `, entera en ${previous.ref}` : ''}): comprueba qué se ha hecho de lo que proponías.\n${clip(previous.text, 3000)}\n` : ''}${git ? `\nGit en la carpeta del proyecto:\n${git}\n` : ''}
 Contrasta lo que dicen los informes con el repositorio (git log, docs/, PROGRESS.md, docs/reviews/, ${DECISIONS_DIR}/registro.md): no te fíes solo de lo que te cuentan.
 
 ${ask ? `${ask.by} (el orquestador) te consulta:
@@ -3847,23 +3853,45 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
       next();
       return;
     }
+    // Whole on disk, so the log's copy and a message past LONG_MAX can say where to read it all.
+    const kept = this._keepAudit(team, ask ? 'respuesta' : 'auditoria', ask ? `${i18n.t('Question from {by}: "{text}"', { by: ask.by, text: ask.text })}\n\n${report}` : report);
+    const where = kept ?? 'el hilo del auditor (pídeselo al usuario)';
     if (ask) {
-      this.addLog(team, 'auditoria', `${i18n.t('Question from {by}: "{text}"', { by: ask.by, text: clip(ask.text, 400) })}\n\n${report}`, 'Auditor');
-      if (lead) this._deliver(team, lead, clip(report, 7000), { threadId: t.id, name: 'Auditor', role: 'auditor', label: 'respuesta' });
+      this.addLog(team, 'auditoria', `${i18n.t('Question from {by}: "{text}"', { by: ask.by, text: clip(ask.text, 400) })}\n\n${report}`, 'Auditor', kept);
+      if (lead) this._deliver(team, lead, wholeText(report, where), { threadId: t.id, name: 'Auditor', role: 'auditor', label: 'respuesta' });
       next();
       h._saveState();
       h._broadcastSnapshot();
       return;
     }
-    this.addLog(team, 'auditoria', report, 'Auditor');
+    this.addLog(team, 'auditoria', report, 'Auditor', kept);
     const conclusion = clip((/^\s*[*_#>\- ]*conclusi[oó]n:?\**\s*(.+)$/im.exec(report)?.[1] ?? report.split('\n').find((l) => l.trim()) ?? '').trim(), 240);
     if (lead) {
-      this._deliver(team, lead, `${clip(report, 7000)}\n\n(Revisión independiente del rumbo; la tienes también con <relevo:buscar>auditoría</relevo:buscar>. Contrástala con el tablero y los hitos: corrige prioridades, tareas e hitos en lo que tenga razón; si discrepas en algo importante, díselo al usuario con <relevo:pedir>.)`, { threadId: t.id, name: 'Auditor', role: 'auditor', label: 'auditoría' });
+      this._deliver(team, lead, `${wholeText(report, where)}\n\n(Revisión independiente del rumbo; la tienes también con <relevo:buscar>auditoría</relevo:buscar>${kept ? ` y entera en ${kept}` : ''}. Contrástala con el tablero y los hitos: corrige prioridades, tareas e hitos en lo que tenga razón; si discrepas en algo importante, díselo al usuario con <relevo:pedir>.)`, { threadId: t.id, name: 'Auditor', role: 'auditor', label: 'auditoría' });
     }
     if (leadThread) this._attention(leadThread, 'auditoria', i18n.t('Audit: {conclusion}', { conclusion }));
     next();
     h._saveState();
     h._broadcastSnapshot();
+  }
+
+  /**
+   * An audit or an answer of the auditor, whole, in the project's ${DECISIONS_DIR}/${AUDITS_DIR} (kept out of git): its
+   * path, or null when the team has no project folder or it can't be written.
+   */
+  _keepAudit(team, kind, text) {
+    const dir = this._decisionsDir(team);
+    if (!dir) return null;
+    try {
+      const folder = path.join(dir, AUDITS_DIR);
+      fs.mkdirSync(folder, { recursive: true });
+      this._ignoreInGit(path.dirname(dir));
+      const stamp = new Date().toLocaleString('sv-SE').slice(0, 19).replace(/[-:]/g, '').replace(' ', '-');
+      let file = path.join(folder, `${stamp}-${kind}.md`);
+      for (let n = 2; fs.existsSync(file); n++) file = path.join(folder, `${stamp}-${kind}-${n}.md`);
+      fs.writeFileSync(file, `${String(text ?? '').trim()}\n`);
+      return file;
+    } catch (e) { this.host.log?.(i18n.t('log to disk: {error}', { error: e.message })); return null; }
   }
 
   _lead(team) {
@@ -4988,6 +5016,17 @@ export function isWaitTool(name, title, input) {
 
 /** Tools the orchestrator and the researcher use without asking: reading and searching, never writing. */
 const READ_ONLY = new Set(['Read', 'Glob', 'Grep', 'LS', 'WebSearch', 'WebFetch', 'NotebookRead', 'TodoWrite', 'Task', 'Agent']);
+
+/**
+ * A long text handed on to an agent: whole up to LONG_MAX; past it, its start, a notice that it was cut and
+ * where to read it whole (`where`: a path, or a place said in words).
+ */
+export function wholeText(text, where = null) {
+  const s = String(text ?? '').trim();
+  if (s.length <= LONG_MAX) return s;
+  const n = (x) => x.toLocaleString('es-ES', { useGrouping: 'always' });
+  return `${clip(s, LONG_MAX)}\n\n[Recortado por Relevo: tiene ${n(s.length)} caracteres y aquí van los primeros ${n(LONG_MAX)}. ${where ? `Entero en ${where}.` : 'Lo que falta no está guardado aparte.'}]`;
+}
 
 /**
  * A report as the orchestrator reads it: markdown made plain (no headings, bold or table borders; a table row

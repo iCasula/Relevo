@@ -4,6 +4,17 @@ Notable changes to Relevo, newest first. Versions are the host's (`Host/VERSION`
 [GitHub release](https://github.com/iCasula/Relevo/releases). The format follows
 [Keep a Changelog](https://keepachangelog.com/en/1.1.0/).
 
+## Unreleased
+
+### Fixed
+
+- **The orchestrator reads the auditor's review whole.** Reviews and answers were cut at 7,000 characters with only a
+  trailing «…» to show it, so a review of 16 points could reach it only to the third. They now go whole up to 100,000
+  characters, and are kept whole in the project's `.relevo/auditorias/`; past that limit, the orchestrator gets the
+  start, a notice that it was cut and the path of the whole file. The same goes for what is left in the outside
+  auditor's mailbox (cut at 12,000 before, or 6,000 when an agent left it) and for a message given again after an empty
+  turn.
+
 ## 0.7.112 — 2026-12-18
 
 ### Added
