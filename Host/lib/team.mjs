@@ -114,11 +114,16 @@ export const taskOfRef = (name) => Number(/(?:^|[\/_.-])t(?:area)?[-_]?(\d{1,5})
 export const REFRESH = { share: 0.75, cap: 400_000 };
 /** The agent's own handoff note before a renewal: kept this long (seconds) and at most this many characters. */
 const NOTE_MAX = 6_000, NOTE_TTL = 24 * 3600;
-// A review, an answer or a message handed on to an agent goes whole up to this; past it, the start and where to
-// read the rest. Never cut short without saying so: an audit of 16 points read to the third is a wrong audit.
+// A message handed on to an agent (what is left in the mailbox, a message given again) goes whole up to this; past
+// it, the start and where to read the rest. Never cut short without saying so: a review read to its third point is
+// a wrong review.
 export const LONG_MAX = 100_000;
 // Where the auditor's reviews and answers are kept whole, inside the project's .relevo folder.
 export const AUDITS_DIR = 'auditorias';
+// What the orchestrator gets of a review kept in a file: its index, at most this long; an answer to its question
+// longer than ANSWER_WHOLE_MAX also comes as an index. The orchestrator reads the file for what it acts on, so its
+// conversation doesn't carry tens of thousands of characters it rereads with every call.
+export const INDEX_MAX = 2000, ANSWER_WHOLE_MAX = 6000;
 /** Decisions the team keeps (the oldest go first past this). */
 const DECISIONS_MAX = 25; // besides the pinned ones
 const PINNED_MAX = 24;
@@ -3773,7 +3778,7 @@ ${ask ? `${ask.by} (el orquestador) te consulta:
 «${ask.text}»
 
 Responde a eso en un único mensaje (unos 1.000-3.000 caracteres, sin tablas), para el orquestador: primero tu respuesta en una línea («Respuesta: …»), después la evidencia que la apoya (commits, ficheros, registro, resultados) y qué harías. Si ves algo más urgente que lo que pregunta, dilo al final en una línea. No hace falta una auditoría completa.
-` : `Tu respuesta es un único mensaje (unos 3.000-5.000 caracteres, sin tablas), para el orquestador:
+` : `Tu respuesta es un único mensaje (unos 3.000-5.000 caracteres, sin tablas), para el orquestador. Empieza por la conclusión y da a cada apartado su encabezado («## 1. Avance real», «## 2. Desvíos»…): el orquestador recibe la conclusión y la lista de encabezados, y lee entero en el fichero el apartado que va a tratar.
 Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más importante ahora?
 1. Avance real desde la auditoría anterior, con evidencia (commits, ficheros, resultados comprobados).
 2. Desvíos: tareas o líneas de trabajo que no sirven al hito en curso, repetidas, o abandonadas a medias; tareas del tablero que deberían cerrarse.
@@ -3858,7 +3863,8 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     const where = kept ?? 'el hilo del auditor (pídeselo al usuario)';
     if (ask) {
       this.addLog(team, 'auditoria', `${i18n.t('Question from {by}: "{text}"', { by: ask.by, text: clip(ask.text, 400) })}\n\n${report}`, 'Auditor', kept);
-      if (lead) this._deliver(team, lead, wholeText(report, where), { threadId: t.id, name: 'Auditor', role: 'auditor', label: 'respuesta' });
+      const text = report.length <= ANSWER_WHOLE_MAX || !kept ? wholeText(report, where) : indexedText('Respuesta del auditor a tu consulta', report, kept);
+      if (lead) this._deliver(team, lead, text, { threadId: t.id, name: 'Auditor', role: 'auditor', label: 'respuesta' });
       next();
       h._saveState();
       h._broadcastSnapshot();
@@ -3867,7 +3873,7 @@ Conclusión: una línea: ¿el equipo avanza hacia el objetivo? ¿Qué es lo más
     this.addLog(team, 'auditoria', report, 'Auditor', kept);
     const conclusion = clip((/^\s*[*_#>\- ]*conclusi[oó]n:?\**\s*(.+)$/im.exec(report)?.[1] ?? report.split('\n').find((l) => l.trim()) ?? '').trim(), 240);
     if (lead) {
-      this._deliver(team, lead, `${wholeText(report, where)}\n\n(Revisión independiente del rumbo; la tienes también con <relevo:buscar>auditoría</relevo:buscar>${kept ? ` y entera en ${kept}` : ''}. Contrástala con el tablero y los hitos: corrige prioridades, tareas e hitos en lo que tenga razón; si discrepas en algo importante, díselo al usuario con <relevo:pedir>.)`, { threadId: t.id, name: 'Auditor', role: 'auditor', label: 'auditoría' });
+      this._deliver(team, lead, `${kept ? indexedText('Auditoría nueva', report, kept) : wholeText(report, where)}\n\n(Revisión independiente del rumbo; la tienes también con <relevo:buscar>auditoría</relevo:buscar>. Contrástala con el tablero y los hitos: corrige prioridades, tareas e hitos en lo que tenga razón; si discrepas en algo importante, díselo al usuario con <relevo:pedir>.)`, { threadId: t.id, name: 'Auditor', role: 'auditor', label: 'auditoría' });
     }
     if (leadThread) this._attention(leadThread, 'auditoria', i18n.t('Audit: {conclusion}', { conclusion }));
     next();
@@ -5016,6 +5022,46 @@ export function isWaitTool(name, title, input) {
 
 /** Tools the orchestrator and the researcher use without asking: reading and searching, never writing. */
 const READ_ONLY = new Set(['Read', 'Glob', 'Grep', 'LS', 'WebSearch', 'WebFetch', 'NotebookRead', 'TodoWrite', 'Task', 'Agent']);
+
+/**
+ * The index of a report, from its own headings, never summed up by a model: its conclusion (or «Respuesta: …»
+ * line) and one line per section with its number and title, at most `max` characters. Markdown headings first
+ * (`## 3. Riesgos`); without two of them, the numbered lines that start a line (`3. Riesgos: …`, up to the first
+ * colon or dash); without those either, the start of the report. Headings inside code blocks are not headings.
+ */
+export function reportIndex(text, max = INDEX_MAX) {
+  const s = String(text ?? '').trim();
+  let fence = false;
+  const lines = s.split('\n').filter((l) => { if (/^\s*(```|~~~)/.test(l)) { fence = !fence; return false; } return !fence; });
+  const plain = (l) => l.replace(/^[ \t]*#{1,6}[ \t]+/, '').replace(/\*\*|__/g, '').replace(/^[ \t>*_-]+/, '').replace(/[ \t#]+$/, '').trim();
+  const lead = (l) => /^(conclusi[oó]n|respuesta)\b/i.test(plain(l));
+  const top = lines.find(lead);
+  const conclusion = top ? clip(plain(top), 400) : '';
+  let heads = lines.filter((l) => /^#{1,6}[ \t]+\S/.test(l) && !lead(l)).map(plain).filter(Boolean);
+  if (heads.length < 2) {
+    heads = lines.map((l) => /^(?:\*\*|__)?(\d{1,3})[.)][ \t]+(.+)$/.exec(l)).filter(Boolean)
+      .map(([, n, rest]) => `${n}. ${plain(rest).split(/:\s|\.\s|\s[—–-]\s/)[0].replace(/[.:]$/, '')}`);
+  }
+  if (!heads.length) return clip(s, max);
+  const head = `${conclusion ? `${conclusion}\n` : ''}Apartados (${heads.length}):\n`;
+  const width = Math.max(40, Math.min(120, Math.floor((max - head.length) / heads.length) - 3));
+  const out = [];
+  let used = head.length;
+  for (const [i, h] of heads.entries()) {
+    const line = `- ${clip(h, width)}`;
+    const more = `- … y ${heads.length - i} más (en el fichero)`;
+    if (used + line.length + 1 + (i < heads.length - 1 ? more.length + 1 : 0) > max) { out.push(more); break; }
+    out.push(line);
+    used += line.length + 1;
+  }
+  return `${head}${out.join('\n')}`;
+}
+
+/** A review handed on as its index: where it is whole, and to read there what the orchestrator acts on. */
+export function indexedText(what, report, file) {
+  const n = String(report ?? '').trim().length.toLocaleString('es-ES', { useGrouping: 'always' });
+  return `${what}: aquí va solo su índice. Entera (${n} caracteres) en ${file}\n\n${reportIndex(report)}\n\nAntes de opinar, encargar algo o cambiar el plan por uno de sus puntos, lee ese punto entero en el fichero. Para dar una opinión general, léelo entero.`;
+}
 
 /**
  * A long text handed on to an agent: whole up to LONG_MAX; past it, its start, a notice that it was cut and
