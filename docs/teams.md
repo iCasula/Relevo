@@ -28,7 +28,7 @@ flowchart TD
 | **Orchestrator** | Plans, hands out tasks, answers the others' questions, decides their permission requests and unblocks them. |
 | **Executors** (one to four) | Do the work, each in its own git worktree if you want. Every report starts with its state. |
 | **Researcher** | Only finds things out: existing libraries, open source projects, issues and docs, so nobody reinvents what is already solved. |
-| **Auditor** (optional) | A read-only model with fresh eyes that reviews whether the team is heading towards the goal. It runs when you ask or every few hours, and reports to the orchestrator. Any subscription can be the auditor, with the model and effort you choose in Edit team › Auditor: ideally another family than the orchestrator's. |
+| **Auditor** (optional) | A read-only model with fresh eyes that reviews whether the team is heading towards the goal. It runs when you ask or every few hours, and reports to the orchestrator. Every review and answer is kept whole in `.relevo/auditorias/`; the orchestrator gets the conclusion, the list of sections and that file's path, and reads in it a section whole before acting on it (a short answer comes whole). Any subscription can be the auditor, with the model and effort you choose in Edit team › Auditor: ideally another family than the orchestrator's. |
 
 Each member has its own subscription, model, reasoning level and instructions, and can have its own fallback for
 when its quota runs out. A team can be edited at any time without losing threads or sessions. An existing thread
